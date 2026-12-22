@@ -37,9 +37,11 @@ export function Reach988() {
   );
 }
 
+// 911 straight after 988, ahead of the lines for particular groups, so it is never far down the list.
 const LINES = [
   { href: 'tel:988', title: 'Call 988', detail: 'Suicide Crisis Helpline · Canada & US · 24/7' },
   { href: 'sms:988', title: 'Text 988', detail: 'If talking feels like too much' },
+  { href: 'tel:911', title: 'Call 911', detail: 'If you are in immediate danger', urgent: true },
   { href: 'tel:18006686868', title: 'Kids Help Phone', detail: '1-800-668-6868 · or text CONNECT to 686868 · young people in Canada' },
   { href: 'tel:18552423310', title: 'Hope for Wellness', detail: '1-855-242-3310 · Indigenous peoples in Canada · 24/7' },
 ];
@@ -48,7 +50,6 @@ export default function CrisisLines() {
   return (
     <div className="support-list">
       {LINES.map(l => <SupportLink key={l.href} {...l} />)}
-      <SupportLink href="tel:911" title="Call 911" detail="If you are in immediate danger" urgent />
     </div>
   );
 }

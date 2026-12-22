@@ -10,7 +10,7 @@ import { MakeRoom, SoftenAllow } from './exercises/AcceptanceExercise';
 import ValuesCompass from './exercises/ValuesCompass';
 import { ObserverSelf, PresentMoment } from './exercises/MindfulnessExercise';
 import OneSmallStep from './exercises/CommittedAction';
-import { ReachedEndContext } from './exercises/CompletionScreen';
+import { ReachedEndContext, SuspendedContext } from './exercises/CompletionScreen';
 
 type ExerciseComponent = React.FC<{ onComplete: () => void }>;
 
@@ -37,9 +37,11 @@ interface Props {
   onClose: () => void;
   /** The exercise reached its closing screen: counted once per opening, before anything is tapped. */
   onReachedEnd: () => void;
+  /** SOS is open over it: its clock (if it has one) stops, and it is hidden from screen readers. */
+  suspended?: boolean;
 }
 
-export default function ExerciseModal({ exercise, onClose, onReachedEnd }: Props) {
+export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspended = false }: Props) {
   const meta = categoryMeta[exercise.category];
   const Component = EXERCISE_MAP[exercise.component];
   const counted = useRef(false);
@@ -61,7 +63,7 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd }: Props
   const rationaleFirst = exercise.category !== 'breathing';
 
   return (
-    <div className="exercise-overlay exercise-modal">
+    <div className="exercise-overlay exercise-modal" aria-hidden={suspended || undefined}>
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           <button className="back-btn" onClick={onClose} aria-label="Close exercise">
@@ -83,11 +85,13 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd }: Props
           {rationaleFirst && rationale}
 
           <ReachedEndContext.Provider value={reachedEnd}>
-            {Component ? (
-              <Component onComplete={finish} />
-            ) : (
-              <div style={{ color: 'var(--text-3)', fontSize: 14 }}>Exercise coming soon.</div>
-            )}
+            <SuspendedContext.Provider value={suspended}>
+              {Component ? (
+                <Component onComplete={finish} />
+              ) : (
+                <div style={{ color: 'var(--text-3)', fontSize: 14 }}>Exercise coming soon.</div>
+              )}
+            </SuspendedContext.Provider>
           </ReachedEndContext.Provider>
 
           {!rationaleFirst && rationale}

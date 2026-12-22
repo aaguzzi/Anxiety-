@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PhysiologicalSigh } from './exercises/BreathingExercise';
 import { Settings } from '../types';
 import CrisisLines, { PhoneIcon, SupportLink } from './CrisisLines';
-import { canDial, telHref } from '../lib/phone';
+import { canDial, showDial, telHref } from '../lib/phone';
 
 type Step = 'breathe' | 'ground' | 'accept' | 'after' | 'support' | 'calmer';
 
@@ -58,6 +58,15 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
     <button className="btn btn-ghost w-full sos-skip" onClick={() => setStep(to)}>{label}</button>
   );
 
+  // A step's own main button (Next, Continue, Done) follows its words. Where the words are longer than
+  // the screen (large text), it stays in view at the bottom of the step, just above 'Call 988', and
+  // the words scroll under it: neither the footer nor the text can push it out of sight.
+  const mainBar = (label: string, go: () => void) => (
+    <div className="sos-main-bar">
+      <button className="btn btn-primary w-full" onClick={go}>{label}</button>
+    </div>
+  );
+
   return (
     <div className="exercise-overlay sos-overlay">
       <div className="exercise-overlay-inner">
@@ -77,28 +86,34 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
           {step === 'breathe' && (
             <>
               <div className="sos-heading">This feeling will pass.</div>
-              {/* The circle comes first, so it is on the first screen even with large text; the 911
-                  warning comes straight after what to do, ahead of the longer explanation. */}
-              <PhysiologicalSigh onComplete={() => setStep('ground')} autoStart reps={3} />
+              {/* The circle comes first, so it is on the first screen even with large text. What to do
+                  stays the same under it the whole time (the count is inside the circle), so the 911
+                  warning and 'Skip breathing' after it are on the first screen of a small phone and
+                  never move. */}
+              <PhysiologicalSigh
+                onComplete={() => setStep('ground')}
+                autoStart
+                reps={3}
+                guide="Breathe with the circle. Two breaths in through your nose, one long breath out."
+              />
               <p className="sos-caveat">If you have new chest pain, trouble breathing, or you're not safe where you are, call 911.</p>
-              <p className="sos-sub mt-2">Breathe with the circle. Two breaths in through your nose, one long breath out.</p>
-              {skip('Skip breathing', 'ground')}
+              {/* The way on from breathing stays in view like a step's main button. */}
+              <div className="sos-main-bar sos-skip-bar">{skip('Skip breathing', 'ground')}</div>
             </>
           )}
 
           {step === 'ground' && (
             <div className="sos-center">
               <div className="sos-step-num">{GROUND_PROMPTS[groundIdx].n}</div>
-              <div key={groundIdx} className="meditation-text">{GROUND_PROMPTS[groundIdx].text}</div>
-              <button
-                className="btn btn-primary w-full mt-6"
-                onClick={() => {
-                  if (groundIdx < GROUND_PROMPTS.length - 1) setGroundIdx(i => i + 1);
-                  else setStep('accept');
-                }}
-              >
-                Next
-              </button>
+              {/* Every prompt takes the room of the longest, so Next stays in one place from 5 to 1. */}
+              <div className="sos-prompts">
+                {GROUND_PROMPTS.map(p => <div key={`room-${p.n}`} className="meditation-text sos-prompt-room" aria-hidden="true">{p.text}</div>)}
+                <div key={`now-${groundIdx}`} className="meditation-text">{GROUND_PROMPTS[groundIdx].text}</div>
+              </div>
+              {mainBar('Next', () => {
+                if (groundIdx < GROUND_PROMPTS.length - 1) setGroundIdx(i => i + 1);
+                else setStep('accept');
+              })}
               {skip('Skip grounding', 'accept')}
             </div>
           )}
@@ -109,16 +124,14 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
               <div className="sos-lines">
                 {ACCEPT_LINES.map(line => <p key={line} className="sos-line">{line}</p>)}
               </div>
-              <button className="btn btn-primary w-full mt-6" onClick={() => setStep('after')}>
-                Continue
-              </button>
+              {mainBar('Continue', () => setStep('after'))}
             </div>
           )}
 
           {step === 'after' && (
             <div className="sos-center">
               <div className="sos-heading">How are you now?</div>
-              <div className="options-stack w-full mt-6">
+              <div className="options-stack w-full mt-6 sos-options">
                 <button className="option-btn" onClick={() => setStep('calmer')}>
                   <span className="option-emoji">🌿</span>
                   <span className="option-text">A little calmer</span>
@@ -136,26 +149,26 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
           )}
 
           {step === 'calmer' && (
-            <div className="completion-screen">
+            <div className="completion-screen sos-done">
               <span className="completion-icon">🌊</span>
               <div className="completion-title">You rode the wave.</div>
               <div className="completion-msg">
                 You didn't have to make the anxiety disappear — you made room for it, and it moved. That's a skill, and you just practiced it.
               </div>
-              <button className="btn btn-primary mt-6" onClick={onClose}>Done</button>
+              {mainBar('Done', onClose)}
             </div>
           )}
 
           {step === 'support' && (
             <div>
               <div className="sos-heading">You don't have to do this alone</div>
-              <p className="sos-sub">Reaching out is a strong, values-based step.</p>
+              <p className="sos-sub sos-support-sub">Reaching out is a strong, values-based step.</p>
               {hasContact && (
                 <div className="support-list">
                   <SupportLink
                     href={telHref(settings.contactPhone)}
                     title={`Call ${settings.contactName.trim() || 'my trusted contact'}`}
-                    detail={settings.contactPhone}
+                    detail={showDial(settings.contactPhone)}
                   />
                 </div>
               )}
@@ -168,16 +181,14 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
           )}
         </div>
 
-        {/* Outside the scrolling area, so a person can always reach someone in one tap. */}
-        {step !== 'support' && (
-          <div className="sos-footer">
-            <a className="btn btn-outline w-full sos-footer-btn" href="tel:988">
-              {/* The icon is part of the line, so with large text the words get the button's whole width;
-                  when even that would take three lines, the button just says 'Call 988'. */}
-              <span><PhoneIcon />Call 988<span className="sos-footer-more"> · talk to someone now</span></span>
-            </a>
-          </div>
-        )}
+        {/* Outside the scrolling area, on every step including 'Get help', so a person can always reach
+            someone in one tap. One line at any text size ('Call 988' alone when the rest would wrap), so
+            it takes as little as it can from the step above it. */}
+        <div className="sos-footer">
+          <a className="btn btn-outline w-full sos-footer-btn" href="tel:988">
+            <span><PhoneIcon />Call 988<span className="sos-footer-more"> · talk to someone now</span></span>
+          </a>
+        </div>
       </div>
     </div>
   );

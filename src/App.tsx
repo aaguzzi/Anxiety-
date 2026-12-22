@@ -294,6 +294,7 @@ export default function App() {
           exercise={activeExercise}
           onClose={() => setActiveExercise(null)}
           onReachedEnd={() => recordPractice(activeExercise.id)}
+          suspended={overlay === 'sos'}
         />
       )}
 
@@ -312,11 +313,12 @@ export default function App() {
       )}
 
       {/* SOS is on every screen but its own: a round button above the tabs, and a pill in the top-right
-          corner of exercises, the player, Settings, Check-in history and Voice & sounds, whose bottoms
-          are taken by their own buttons. Opening it closes whatever was open. */}
-      {overlay !== 'sos' && settings.onboarded && (
+          corner of the welcome screen, exercises, the player, Settings, Check-in history and Voice &
+          sounds, whose bottoms are taken by their own buttons. Opening it closes the player and the
+          panels; an exercise stays underneath, paused, and is there again when SOS is closed. */}
+      {overlay !== 'sos' && (
         <button
-          className={`sos-fab${activeExercise || activeMeditation || overlay !== 'none' ? ' sos-pill' : ''}`}
+          className={`sos-fab${activeExercise || activeMeditation || overlay !== 'none' || !settings.onboarded ? ' sos-pill' : ''}${settings.onboarded ? '' : ' sos-over-welcome'}`}
           onClick={() => {
             setActiveMeditation(null);
             setVoiceFromSettings(false);
@@ -360,7 +362,8 @@ export default function App() {
         <HistoryView checkins={checkins} onClose={() => setOverlay('none')} />
       )}
 
-      {!settings.onboarded && (
+      {/* SOS opened from the welcome screen takes its place; closing SOS comes back to it. */}
+      {!settings.onboarded && overlay !== 'sos' && (
         <WelcomeSheet onAccept={() => setSettings(prev => ({ ...prev, onboarded: true }))} />
       )}
     </div>

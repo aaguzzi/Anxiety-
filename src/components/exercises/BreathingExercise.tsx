@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ExerciseProps } from '../../types';
-import CompletionScreen, { useStepStart } from './CompletionScreen';
+import CompletionScreen, { useStepStart, useSuspended } from './CompletionScreen';
 
 type Phase = 'ready' | 'inhale' | 'hold-in' | 'exhale' | 'hold-out' | 'done';
 
@@ -71,11 +71,17 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
   const phases = skipHolds ? config.phases.filter(p => !p.phase.startsWith('hold')) : config.phases;
   const currentPhase = started ? phases[phaseIdx] : { phase: 'ready' as Phase, duration: 0, label: 'Ready' };
 
+  // SOS opened over the exercise: the clock stops, and the person comes back to it paused.
+  const suspended = useSuspended();
   useEffect(() => {
-    if (!started || paused) return;
+    if (suspended && started) setPaused(true);
+  }, [suspended]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!started || paused || suspended) return;
     const t = setInterval(() => setCount(c => c - 1), 1000);
     return () => clearInterval(t);
-  }, [started, paused]);
+  }, [started, paused, suspended]);
 
   useEffect(() => {
     if (!started || count > 0) return;
@@ -210,7 +216,8 @@ const SIGH_REST = 60;
 
 // In SOS (autoStart) it starts at once and moves on by itself when done; in the Toolbox it waits
 // for Begin, can be paused, and ends on its own closing screen.
-export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5 }: ExerciseProps & { autoStart?: boolean; reps?: number }) {
+// `guide` (SOS) is said under the circle the whole time, in place of each breath's own words.
+export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, guide }: ExerciseProps & { autoStart?: boolean; reps?: number; guide?: string }) {
   const [running, setRunning] = useState(autoStart);
   const [paused, setPaused] = useState(false);
   const [finished, setFinished] = useState(false);
@@ -219,11 +226,17 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5 }: E
   const [count, setCount] = useState(SIGH_STEPS[0].duration);
   const totalReps = reps;
 
+  // SOS opened over the exercise (the Toolbox one): the clock stops, and it is paused on return.
+  const suspended = useSuspended();
   useEffect(() => {
-    if (!running || paused) return;
+    if (suspended && running) setPaused(true);
+  }, [suspended]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!running || paused || suspended) return;
     const t = setInterval(() => setCount(c => c - 1), 1000);
     return () => clearInterval(t);
-  }, [running, paused]);
+  }, [running, paused, suspended]);
 
   useEffect(() => {
     if (!running || count > 0) return;
@@ -268,7 +281,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5 }: E
   const label = !running ? 'Ready' : paused ? 'Paused' : current.label;
   const detail = !running
     ? 'Two breaths in through your nose, then one long breath out. Tap Begin when you\'re ready.'
-    : paused ? 'Resume when you\'re ready. It starts again from the first inhale.' : current.detail;
+    : paused ? 'Resume when you\'re ready. It starts again from the first inhale.' : guide ?? current.detail;
 
   return (
     <div className="breathing-scene" ref={sceneRef}>
@@ -297,7 +310,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5 }: E
       <div className="breathing-phase">
         <span className="breathing-phase-label">{label}</span>
         <div className="breathing-phase-detail">{detail}</div>
-        {moving && count > 0 && <div className="breathing-countdown" style={{ marginTop: 8 }}>{count}</div>}
+        {moving && count > 0 && <div className="breathing-countdown">{count}</div>}
       </div>
 
       <div className="breathing-cycle-info">

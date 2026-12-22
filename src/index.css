@@ -480,6 +480,8 @@ html, body, #root {
   line-height: 1.5;
 }
 
+.breathing-phase-detail + .breathing-countdown { margin-top: 8px; }
+
 .breathing-cycle-info {
   font-size: 14px;
   color: var(--text-3);
@@ -1514,6 +1516,27 @@ html, body, #root {
 
 .sos-skip { min-height: 48px; margin-top: 8px; padding: 12px 16px; font-size: 15px; }
 
+/* A step's main button, on a band of the page colour: in place under the step's words, or, when the
+   words run past the bottom of the screen, held there above the 988 footer with the words scrolling
+   under it (SOSFlow's mainBar). */
+.sos-main-bar {
+  position: sticky;
+  bottom: -24px; /* flush with the bottom of the scrolling area, over its 24px padding */
+  z-index: 1;
+  align-self: stretch;
+  margin-top: 16px;
+  padding: 8px 0;
+  background: var(--bg);
+}
+
+.sos-main-bar + .sos-skip { margin-top: 0; }
+.sos-main-bar > .sos-skip { margin-top: 0; }
+/* 'Skip breathing' is the breathing step's way on: 8px under the 911 warning, as before, and held in
+   view like a main button, so it is never left as a sliver at the bottom of the screen. */
+.sos-main-bar.sos-skip-bar { margin-top: 0; padding-top: 8px; }
+.sos-done .sos-main-bar { display: flex; justify-content: center; }
+.sos-done .sos-main-bar .btn { width: auto; }
+
 .sos-heading {
   font-size: 26px;
   font-weight: 800;
@@ -1546,6 +1569,11 @@ html, body, #root {
 }
 
 .sos-lines { margin-top: 20px; }
+
+/* The five grounding prompts share one place, as tall as the longest, so Next does not move. */
+.sos-prompts { display: grid; width: 100%; }
+.sos-prompts > * { grid-area: 1 / 1; }
+.sos-prompt-room { visibility: hidden; }
 
 .sos-line {
   font-size: 18px;
@@ -2035,7 +2063,8 @@ a.btn { text-decoration: none; }
 
 .sos-fab { z-index: 250; }
 
-/* The SOS flow has no SOS pill over it and keeps its 988 button in a footer below the scroll. */
+/* The SOS flow has no SOS pill over it and keeps its 988 button in a footer below the scroll.
+   (.sos-main-bar's bottom offset matches this padding.) */
 .sos-overlay .exercise-scroll { padding-bottom: 24px; }
 
 .exercise-scroll { padding-bottom: 110px; }
@@ -2080,11 +2109,21 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   color: white;
 }
 
-/* The breathing circle sits right under the heading, closer together than in the Toolbox, so
-   the circle and what to do are on the first screen even at large text. */
-.sos-overlay .breathing-scene { gap: 16px; padding: 8px 0 16px; }
-.sos-overlay .breathing-ring-wrap { width: 180px; height: 180px; }
+/* The breathing circle sits right under the heading, closer together than in the Toolbox, so the
+   circle, what to do, the 911 warning and 'Skip breathing' are on the first screen of a small phone,
+   and the circle and what to do are even at large text. The ring is as big as it gets (128 + 40). */
+.sos-overlay .breathing-scene { position: relative; gap: 8px; padding: 0; }
+.sos-overlay .breathing-ring-wrap { width: 168px; height: 168px; }
 .sos-overlay .breathing-cycle-info { color: var(--text-2); }
+/* The count is in the middle of the circle, so nothing under it moves when it comes and goes. */
+.sos-overlay .breathing-countdown {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  pointer-events: none;
+}
 
 .sos-caveat {
   font-size: 13px;
@@ -2102,9 +2141,42 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   container-type: inline-size;
 }
 
-/* Very large text on a narrow phone: 'Call 988' alone, on one line, rather than three lines. */
-@container (max-width: calc(43px + 8.2em)) {
+/* 'Call 988 · talk to someone now' only where it fits on one line (15.4em of words and icon, and
+   the button's 43px of padding and border, with room to spare for a wider font); otherwise just
+   'Call 988', so the footer is always one line and takes as little as it can from the step. */
+@container (max-width: calc(43px + 16em)) {
   .sos-footer-more { display: none; }
+}
+
+/* Large text, measured as the height of the SOS screen in lines of text: what each step needs (its
+   words and its own buttons) has the room, and the spacing around it gives way first.
+   36em: 640px high from about 111% text, 800px from about 140%. */
+.sos-overlay .exercise-overlay-inner { container: sos / size; }
+@container sos (max-height: 36em) {
+  .sos-overlay .exercise-top-bar { padding-top: 8px; padding-bottom: 4px; }
+  .sos-overlay .breathing-scene { gap: 4px; }
+  .sos-overlay .sos-caveat { margin-top: 4px; }
+  .sos-overlay .sos-skip-bar { padding-top: 0; }
+  .sos-footer { padding-top: 4px; padding-bottom: 8px; }
+  .sos-overlay .sos-heading { margin-bottom: 4px; }
+  .sos-overlay .sos-center { padding-top: 4px; }
+  .sos-overlay .sos-lines { margin-top: 8px; }
+  .sos-overlay .sos-line { margin-bottom: 8px; }
+  .sos-overlay .sos-main-bar { margin-top: 4px; }
+  .sos-overlay .sos-options { margin-top: 12px; gap: 8px; }
+  .sos-overlay .sos-options .option-btn { padding: 10px 14px; }
+  .sos-overlay .sos-done { padding: 4px 16px 16px; gap: 8px; }
+  .sos-overlay .support-list { margin-top: 12px; }
+}
+/* 28em: 640px high from about 143% text. The big grounding number is said in its prompt ('Notice 4
+   things...'), the options' pictures repeat their words, the wave over 'You rode the wave' is a
+   picture of it, and the line under 'You don't have to do this alone' is encouragement: they make
+   way for the step's own words and buttons and the first call. */
+@container sos (max-height: 28em) {
+  .sos-overlay .sos-step-num,
+  .sos-overlay .sos-options .option-emoji,
+  .sos-overlay .sos-done .completion-icon,
+  .sos-overlay .sos-support-sub { display: none; }
 }
 
 .sos-footer-btn {
@@ -2143,7 +2215,12 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 
 .welcome-overlay { z-index: 300; }
 
-.welcome-scroll { padding-top: 48px; }
+/* The welcome screen has the SOS pill like every other screen: above the sheet, in the corner its
+   empty top bar keeps free, so the words never scroll under it. */
+.sos-fab.sos-over-welcome { z-index: 301; }
+.welcome-top-bar { flex-shrink: 0; min-height: 60px; }
+
+.welcome-scroll { padding-top: 0; }
 
 .welcome-icon {
   font-size: 44px;

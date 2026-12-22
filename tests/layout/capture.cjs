@@ -1259,7 +1259,8 @@ scene('sos', {}, async s => {
   await s.ticks({ frozen: false });
   await s.tap(s.btn('Skip breathing', s.ov()));
   for (const n of [5, 4, 3, 2, 1]) {
-    await s.page.locator('.sos-step-num', { hasText: String(n) }).waitFor();
+    // At large text the big number makes way (each prompt says it): wait for it in the page, seen or not.
+    await s.page.locator('.sos-step-num', { hasText: String(n) }).waitFor({ state: 'attached' });
     await s.shot(`sos-ground-${n}`);
     if (n > 1) await s.tap(s.btn('Next', s.ov()));
   }

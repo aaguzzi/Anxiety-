@@ -5,6 +5,9 @@ interface Props {
 export default function WelcomeSheet({ onAccept }: Props) {
   return (
     <div className="exercise-overlay welcome-overlay">
+      {/* Holds the top-right corner for the SOS pill (App.tsx), as on every other screen, so the
+          words never scroll under it. */}
+      <div className="exercise-top-bar welcome-top-bar" />
       <div className="exercise-scroll welcome-scroll">
         <span className="welcome-icon">🌿</span>
         <div className="exercise-title">Welcome</div>

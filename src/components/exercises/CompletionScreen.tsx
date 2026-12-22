@@ -8,6 +8,13 @@ import { createContext, ReactNode, useContext, useId, useLayoutEffect, useRef } 
 export const ReachedEndContext = createContext<() => void>(() => {});
 export const useReachedEnd = () => useContext(ReachedEndContext);
 
+/**
+ * True while SOS is open over the exercise. An exercise with a clock stops it, so it cannot run on
+ * and finish (and be counted) unseen under SOS; the person comes back to it paused.
+ */
+export const SuspendedContext = createContext(false);
+export const useSuspended = () => useContext(SuspendedContext);
+
 // The exercise's scroll area, and how far the element's top is below the top of its visible part.
 function offsetInScroll(el: HTMLElement | null) {
   const sc = el?.closest<HTMLElement>('.exercise-scroll');

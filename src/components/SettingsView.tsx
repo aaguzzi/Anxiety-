@@ -3,7 +3,7 @@ import { Settings } from '../types';
 import { applyReminder, remindersSupported, ReminderResult } from '../lib/reminders';
 import { formatTime12 } from '../lib/dates';
 import CrisisLines from './CrisisLines';
-import { canDial, showDial } from '../lib/phone';
+import { canDial, dialNote, showDial } from '../lib/phone';
 import MeditationSettings from './MeditationSettings';
 import { AppUpdate } from '../lib/update';
 import { APP_VERSION_NAME } from '../version';
@@ -120,7 +120,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
                 placeholder="Phone number"
                 aria-label="Phone number"
                 aria-describedby={settings.contactPhone.trim() ? 'contact-dial' : undefined}
-                maxLength={30}
+                maxLength={48}
                 value={settings.contactPhone}
                 onChange={e => { const v = e.target.value; onChange(prev => ({ ...prev, contactPhone: v })); }}
               />
@@ -128,7 +128,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
               {settings.contactPhone.trim() && (
                 <div id="contact-dial" className="settings-row-sub mt-2">
                   {canDial(settings.contactPhone)
-                    ? <>Will dial: <strong>{showDial(settings.contactPhone)}</strong></>
+                    ? <>Will dial: <strong>{showDial(settings.contactPhone)}</strong>{dialNote(settings.contactPhone) && <> · {dialNote(settings.contactPhone)}</>}</>
                     : 'No number to dial yet: type it with its digits.'}
                 </div>
               )}
