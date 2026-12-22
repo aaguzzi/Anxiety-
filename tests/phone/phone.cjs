@@ -9,7 +9,7 @@ const check = (name, ok, detail = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}
 const SETTINGS = { onboarded: true, voiceChoice: 'ruth', speechSpeed: 0.75, pauseScale: 1, voiceQuality: 'best', voiceSoftness: 0.3, voiceSpace: 0,
   sounds: { rain: { on: true, volume: 0.5 } }, anthropicKey: 'sk-ant-test', voiceBench: { rtf: 0.1, cores: 8, ramMb: 8000 } };
 const S0 = 'You are having a wave of panic, and you opened this.';
-const S2 = 'Put both feet flat on the floor, and press them down.';
+const S2 = 'If you can, put both feet flat on the floor, and press them down.';
 const SCRIPT = 'TITLE: Evening Unwind\n' + ['one', 'two', 'three', 'four'].map(w => `This is spoken line number ${w}.\n[pause 2]`).join('\n');
 
 (async () => {

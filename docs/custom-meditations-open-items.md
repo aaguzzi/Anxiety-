@@ -69,8 +69,20 @@ skipped and must be resolved before the feature ships to other people.
   led breaths, long silences) and the prompt says what matters most when points pull against each
   other. In a blind ranking against the scripts from the two earlier versions it came first for five
   of six requests and second for the other. Lengths come out within a few percent of what was asked.
+  It was then revised against a research report on written meditation scripts. The revision adds:
+  never draw attention to the heartbeat; led breaths only a little slower than usual, never deep or
+  held; an exit, said once before anything hard; for sleep, an early word that there is no ending to
+  stay awake for; no promise of calm or sleep. In two blind samples of seven requests, the revision
+  beat the earlier prompt in 21 of 28 judgements, and judges flagged its scripts as unsafe once,
+  against 13 times. It was weakest on a values meditation about health worry (it lost 3 of 4 there).
   It has not yet been run through the real API in the app, and nobody has listened to a generated
   script.
+- **Eight built-in meditations were reworded from the same report**: Panic Right Now, Making Room,
+  Leaves on a Stream, Kindness After a Hard Day, Morning Intention, Letting the Day Go, Drifting
+  Toward Sleep and Body Scan. The changes drop the heart and chest focus, the "full breath", and
+  the promise that sensations will pass, and they add a way back when it gets too strong. Blind
+  judges preferred the new wording for seven of them. The changed lines are voiced afresh on the
+  phone the first time they play.
 - **Screens under an open player or panel are not inert.** With a keyboard, and probably a screen
   reader, the tab underneath can still be operated (for example its Voice & sounds card while a
   meditation is playing, which leaves the player unpaused). Making the covered content inert wants
