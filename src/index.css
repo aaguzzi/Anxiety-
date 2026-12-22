@@ -108,11 +108,11 @@ html, body, #root {
   -webkit-overflow-scrolling: touch;
 }
 
-/* While a text field on a tab is being typed in (the keyboard is up), the bar and the round SOS
-   button step aside, so they cannot sit over the field or its button (App.tsx sets kb-open). They
-   come back when the field loses focus or the keyboard is put away. */
+/* While a text field on a tab is being typed in (the keyboard is up), the bar and the SOS button over
+   the tab (round, or the pill on Check-In) step aside, so they cannot sit over the field or its button
+   (App.tsx sets kb-open). They come back when the field loses focus or the keyboard is put away. */
 .app.kb-open > .nav,
-.app.kb-open > .sos-fab:not(.sos-pill) {
+.app.kb-open > .sos-fab.sos-on-tab {
   display: none;
 }
 
@@ -1171,16 +1171,32 @@ html, body, #root {
 
 /* ─── Questionnaire ───────────────────────────────── */
 .checkin-wrap {
-  padding: 24px 24px 32px;
+  padding: 10px 24px 32px;
   display: flex;
   flex-direction: column;
   min-height: 100%;
 }
 
+/* The top row of each step (with its progress) and of the results: the band the SOS pill floats over
+   on this tab (.sos-fab.sos-pill: 10px from the top, 48px tall, 16px from the right), whose right end
+   an invisible copy of the pill keeps free, so the pill is never on a step's words or buttons where
+   the step opens, at any text size. The question starts 64px down, as it did before the pill. */
+.checkin-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+.checkin-sos-space {
+  min-height: 48px;
+  margin-right: -8px; /* the page's sides are 24px; the pill sits 16px from the edge */
+}
+
 .progress-bar {
+  flex: 1;
   display: flex;
   gap: 6px;
-  margin-bottom: 36px;
 }
 
 .progress-seg {
@@ -1214,11 +1230,18 @@ html, body, #root {
   gap: 10px;
 }
 
+/* A picture and the words beside it. At large text the card's sides and the gap narrow (18px and
+   14px up to about 140% text, 10px at 200%), so the words keep more of the line; where even so the
+   longest word would not fit beside the picture, the words go under it, at the card's full width
+   (flex-wrap: the words never get narrower than their longest word, .option-text). Font size 16px:
+   the words' size, for the em here. */
 .option-btn {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  padding: 16px 18px;
+  gap: 8px clamp(8px, calc(26px - 0.5em), 14px);
+  padding: 16px clamp(10px, calc(34px - 0.75em), 18px);
+  font-size: 16px;
   background: var(--surface);
   border: 2px solid transparent;
   border-radius: var(--radius);
@@ -1243,16 +1266,24 @@ html, body, #root {
   line-height: 1;
 }
 
+/* The words take the rest of the line, but never less than their longest word (min-width: auto), so
+   at large text on a narrow screen a word like 'uncomfortable' or 'Overwhelmed' moves the words under
+   the picture rather than being split or running out of the card. Never wider than the card: a word
+   wider than the whole card (not seen down to 300 wide at 200% text) breaks inside it
+   (overflow-wrap: break-word). No hyphenation: it would split words that fit whole on the next line. */
 .option-text {
+  flex: 1 1 0;
+  max-width: 100%;
   font-size: 16px;
   font-weight: 500;
   color: var(--text-1);
   line-height: 1.3;
+  overflow-wrap: break-word;
 }
 
 /* ─── Results ─────────────────────────────────────── */
 .results-wrap {
-  padding: 32px 24px;
+  padding: 10px 24px 32px; /* its top row (.checkin-top) keeps the SOS pill's corner free */
 }
 
 .results-hero {
@@ -2527,10 +2558,10 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   }
 }
 
-/* The pill form, in the top-right corner of exercises, the player and the overlays (Settings,
-   Check-in history, Voice & sounds), centred on their 60px top bars and 48px tall to tap.
-   The meditation player keeps an invisible copy of this pill in its top bar (.player-sos-space) to
-   hold the corner free: change the two together. */
+/* The pill form, in the top-right corner of exercises, the player, the overlays (Settings, Check-in
+   history, Voice & sounds), Welcome and the Check-In tab, centred on their 60px top bars and 48px
+   tall to tap. The player, the history and Check-In keep an invisible copy of this pill at the end of
+   their top rows (.sos-space) to hold the corner free: change the two together. */
 .sos-fab.sos-pill {
   top: 10px;
   bottom: auto;
@@ -3097,20 +3128,24 @@ span.chip { cursor: default; }
 
 .player-voice-btn svg { flex-shrink: 0; }
 
-/* An invisible copy of the SOS pill that floats over the right of this bar (.sos-fab.sos-pill:
-   right 16px, padding 0 16px, 13px heavy label; keep the two in step). Being the same text in the
-   same font, it is as wide as the pill at every text size, so the voice button wraps its label
-   rather than running under the pill. */
-.player-sos-space {
+/* An invisible copy of the SOS pill, at the right end of a top row the pill floats over
+   (.sos-fab.sos-pill: right 16px, padding 0 16px, 13px heavy label; keep the two in step). Being the
+   same text in the same font, it is as wide as the pill at every text size, so what shares the row
+   (the player's voice button, the check-in progress) makes way rather than running under the pill. */
+.sos-space {
   flex-shrink: 0;
-  margin-left: auto;
-  margin-right: -4px; /* the bar's padding is 20px; the pill sits 16px from the edge */
+  display: inline-flex;
+  align-items: center;
   padding: 0 16px;
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.04em;
   visibility: hidden;
+}
+.player-sos-space {
+  margin-left: auto;
+  margin-right: -4px; /* the bar's padding is 20px; the pill sits 16px from the edge */
 }
 
 .player-voice {

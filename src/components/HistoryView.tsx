@@ -117,7 +117,7 @@ export default function HistoryView({ checkins, onClose }: Props) {
             </button>
           )}
           {/* Holds the corner free for the SOS pill that floats over it. */}
-          <span className="player-sos-space history-sos-space" aria-hidden="true">SOS</span>
+          <span className="sos-space player-sos-space history-sos-space" aria-hidden="true">SOS</span>
         </div>
         <div className="exercise-scroll" ref={scrollRef}>
           <div className="exercise-title">Check-in history</div>

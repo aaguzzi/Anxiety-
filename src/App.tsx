@@ -213,6 +213,15 @@ export default function App() {
     .filter(([day]) => day.startsWith(monthPrefix))
     .reduce((n, [, ids]) => n + ids.filter(id => id !== 'sos').length, 0);
 
+  // SOS is on every screen but its own. Over a tab it is the round button above the tab bar, except
+  // on Check-In, whose steps' own buttons (Continue, the answers, Open SOS and Call 988 on the results)
+  // are where that button floats: there, as on everything that covers the tabs (exercises, the player,
+  // Settings, Check-in history, Voice & sounds, Welcome), it is the pill in the top-right corner,
+  // which those screens' top rows keep free. Over a tab, either form steps aside while a field is
+  // typed in (.app.kb-open), as it floats over the words and the field.
+  const sosOverTab = !activeExercise && !activeMeditation && overlay === 'none' && settings.onboarded;
+  const sosClass = `sos-fab${!sosOverTab || tab === 'checkin' ? ' sos-pill' : ''}${sosOverTab ? ' sos-on-tab' : ''}${settings.onboarded ? '' : ' sos-over-welcome'}`;
+
   const recordPractice = useCallback((exerciseId: string) => {
     // Read the date at completion time, not render time, so a session that crosses midnight lands on the right day.
     const day = localDateKey();
@@ -312,13 +321,12 @@ export default function App() {
         />
       )}
 
-      {/* SOS is on every screen but its own: a round button above the tabs, and a pill in the top-right
-          corner of the welcome screen, exercises, the player, Settings, Check-in history and Voice &
-          sounds, whose bottoms are taken by their own buttons. Opening it closes the player and the
-          panels; an exercise stays underneath, paused, and is there again when SOS is closed. */}
+      {/* SOS is on every screen but its own (sosClass above says in which form). Opening it closes the
+          player and the panels; an exercise stays underneath, paused, and is there again when SOS is
+          closed. */}
       {overlay !== 'sos' && (
         <button
-          className={`sos-fab${activeExercise || activeMeditation || overlay !== 'none' || !settings.onboarded ? ' sos-pill' : ''}${settings.onboarded ? '' : ' sos-over-welcome'}`}
+          className={sosClass}
           onClick={() => {
             setActiveMeditation(null);
             setVoiceFromSettings(false);

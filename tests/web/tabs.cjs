@@ -9,6 +9,9 @@ const fs = require('fs');
 //   after 'For right now' (the three newest, 'Show all'); the Voice & sounds card lines up;
 // - check-in: every step (each question, the results) opens at its top at large text, wherever the
 //   step before was scrolled to; after a hard check-in, Open SOS is on the results' first screen;
+//   SOS is the pill in the top-right corner there, on none of a step's words or controls as it opens,
+//   at any size; the answers' words (and SOS's) stay inside their cards, unsplit, at 300-340 wide and
+//   180-200% text, going under the picture where the longest word does not fit beside it;
 // - Meditate: 'Show fewer' and 'Show less' leave their button where it was;
 // - Home: the featured practice before the update notice, whose link is only 'Update'; a week with
 //   no check-ins says so and offers one, and still shows the week's practice; the day is chosen with
@@ -300,7 +303,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     await zoom(page, k);
     const toEnd = () => page.evaluate(() => { const s = document.querySelector('.screen'); s.scrollTop = s.scrollHeight; });
     const opened = () => page.evaluate(() => {
-      const s = document.querySelector('.screen'), first = document.querySelector('.q-text, .results-wrap > :first-child');
+      const s = document.querySelector('.screen'), first = document.querySelector('.q-text, .results-wrap > :not(.checkin-top)');
       return { scrollTop: Math.round(s.scrollTop), top: Math.round(first.getBoundingClientRect().top - s.getBoundingClientRect().top) };
     });
     const late = [];
@@ -323,6 +326,157 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     check(`${w}x640, ${k * 100}% text: after a hard check-in, Open SOS is on the results' first screen`, sos.top >= 0 && sos.bottom <= sos.navTop, sos);
     if (w === 360 && k === 2) await page.screenshot({ path: `${OUT}/t08-checkin-results-360-200.png` });
     await page.close();
+  }
+
+  // ── Check-in: the SOS button is the pill in the top-right corner (the round one sat on Continue, the
+  //    answers and the results' Open SOS and Call 988), and each step's top row keeps that corner free:
+  //    as each step opens, the pill is on none of its words or controls, at any size, and the question
+  //    starts where it did (64px down). Open SOS and Call 988 after a hard check-in take taps at both
+  //    ends. With the layout capture's text size (multiplied as the page loads, as Android does).
+  {
+    const C = require('../layout/capture.cjs');
+    const wrong = [];
+    for (const [w, text] of [[360, 1], [320, 1], [412, 1], [360, 1.3], [320, 1.3], [360, 2], [320, 2], [300, 2]]) {
+      const c = await C.openScene(browser, { id: 'c', w, h: 640, text }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x640, ${text * 100}%`;
+      // Whatever of the step is under the pill, as it is now (nothing scrolled), and the pill itself.
+      const look = (step, own = []) => page.evaluate(([step, own]) => {
+        const pill = document.querySelector('.sos-fab');
+        if (!pill) return `${step}: no SOS button`;
+        const p = pill.getBoundingClientRect(), sc = document.querySelector('.screen');
+        const out = [];
+        if (!pill.classList.contains('sos-pill') || p.height < 48 || p.width < 48 || p.top > 12) out.push(`not the 48px pill at the top: ${JSON.stringify([Math.round(p.width), Math.round(p.height), Math.round(p.top)])}`);
+        if (sc.scrollTop !== 0) out.push(`opened scrolled ${sc.scrollTop}`);
+        const hit = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2);
+        if (hit !== pill) out.push('the pill is not on top');
+        const wrap = document.querySelector('.checkin-wrap, .results-wrap');
+        const parts = 'button, a, input, textarea, .progress-bar, .q-text, .q-sub, .intensity-display, .intensity-ends span, .distress-title, .distress-text, .results-hero > *, .home-section-title, .option-text, .option-emoji';
+        for (const e of wrap.querySelectorAll(parts)) {
+          const r = e.getBoundingClientRect();
+          if (r.width && r.height && r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top) {
+            out.push(`on '${(e.getAttribute('aria-label') || e.textContent || e.className).trim().slice(0, 24)}'`);
+          }
+        }
+        const q = document.querySelector('.q-text');
+        if (q && q.getBoundingClientRect().top - sc.getBoundingClientRect().top > 65) out.push(`question pushed down to ${Math.round(q.getBoundingClientRect().top)}`);
+        // The given buttons take a tap at the middle of each side (3px in: they are rounded), wherever that
+        // is on screen above the tab bar (at 200% text Call 988 can start below it, a scroll away).
+        for (const name of own) {
+          const b = [...wrap.querySelectorAll('button, a')].find(e => e.textContent.trim() === name);
+          const r = b.getBoundingClientRect();
+          const mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2;
+          const navTop = document.querySelector('.nav').getBoundingClientRect().top;
+          const corners = [[r.left + 3, my], [r.right - 3, my], [mx, r.top + 3], [mx, r.bottom - 3]].filter(([, y]) => y < navTop);
+          const missed = corners.filter(([x, y]) => { const h = document.elementFromPoint(x, y); return !h || !b.contains(h); });
+          if (missed.length) out.push(`${name}: a tap at ${JSON.stringify(missed.map(m => m.map(Math.round)))} reaches ${missed.map(([x, y]) => { const h = document.elementFromPoint(x, y); return h && (h.closest('.sos-fab') ? 'SOS' : h.className); }).join(', ')}`);
+        }
+        return out.length ? `${step}: ${out.join('; ')}` : null;
+      }, [step, own]);
+      try {
+        await s.load();
+        await s.tab('Check-In');
+        const found = [];
+        const note = x => { if (x) found.push(x); };
+        note(await look('level'));
+        await page.locator('.intensity-slider').fill('9');
+        await s.tap(s.btn('Continue'));
+        for (const [step, answer] of [['question 1', 'Overwhelmed or panicky'], ['question 2', 'Racing or looping thoughts'], ['question 3', 'To calm my body down']]) {
+          await page.waitForTimeout(350);
+          note(await look(step));
+          await s.tap(page.locator('.option-btn', { hasText: answer }), answer);
+        }
+        await page.locator('.distress-card').waitFor();
+        await page.waitForTimeout(150);
+        note(await look('results after a hard check-in', ['Open SOS', 'Call 988']));
+        if (w === 360 && text === 2) await page.screenshot({ path: `${OUT}/t11-checkin-results-pill-360-200.png` });
+        await s.tap(s.btn('Take the check-in again'));
+        await page.waitForTimeout(150);
+        await page.locator('.intensity-slider').fill('3');
+        await s.tap(s.btn('Continue'));
+        for (const answer of ['Caught in anxious thoughts', 'Racing or looping thoughts', 'To get distance from my thoughts']) {
+          await page.waitForTimeout(350);
+          await s.tap(page.locator('.option-btn', { hasText: answer }), answer);
+        }
+        await page.getByText("Here's what might help").waitFor();
+        await page.waitForTimeout(150);
+        note(await look('results'));
+        if (c.blocked.length) found.push(`a tap did not reach ${JSON.stringify(c.blocked)}`);
+        if (found.length) wrong.push(`${where}: ${found.join(' | ')}`);
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check('Check-in at 100%, 130% and 200% text, 300-412 wide: SOS is the 48px pill at the top right, and as each step and the results open it is on none of their words or controls; the questions start where they did; Open SOS and Call 988 take taps at both ends',
+      wrong.length === 0, wrong.join('; '));
+  }
+
+  // ── Check-in and SOS answers at large text on narrow screens: the words stay inside their cards
+  //    (where the longest word does not fit beside the picture, the words go under it), no word is
+  //    split, and nothing pans sideways. At 100% and 130% the words stay beside the picture.
+  {
+    const C = require('../layout/capture.cjs');
+    const wrong = [];
+    // Each answer: its words' ink against the card's inside, words split across lines, and whether the
+    // words are beside the picture or under it.
+    const answers = page => page.evaluate(() => [...document.querySelectorAll('.option-btn')].filter(b => b.getClientRects().length).map(b => {
+      const t = b.querySelector('.option-text'), em = b.querySelector('.option-emoji');
+      const card = b.getBoundingClientRect(), cs = getComputedStyle(b);
+      const inner = { left: card.left + parseFloat(cs.borderLeftWidth), right: card.right - parseFloat(cs.borderRightWidth) };
+      const node = t.firstChild, r = document.createRange();
+      let ink = [Infinity, -Infinity], split = [], lastTop = null;
+      for (let i = 0; i < node.length; i++) {
+        r.setStart(node, i); r.setEnd(node, i + 1);
+        const rect = r.getClientRects()[0];
+        if (!rect) continue;
+        if (node.data[i] !== ' ') ink = [Math.min(ink[0], rect.left), Math.max(ink[1], rect.right)];
+        if (lastTop !== null && Math.abs(rect.top - lastTop) > 3 && !/[\s\-—]/.test(node.data[i - 1]) && node.data[i] !== ' ') split.push(node.data.slice(Math.max(0, i - 6), i + 6));
+        lastTop = rect.top;
+      }
+      const e = em && getComputedStyle(em).display !== 'none' ? em.getBoundingClientRect() : null;
+      return { text: t.textContent, out: Math.round(Math.max(inner.left - ink[0], ink[1] - inner.right)), split, beside: !e || (e.right <= t.getBoundingClientRect().left && e.bottom > t.getBoundingClientRect().top) };
+    }));
+    const pans = page => page.evaluate(() => [...document.querySelectorAll('.screen, .exercise-scroll, .sos-overlay *')].some(e => e.scrollWidth > e.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowX)) || document.documentElement.scrollWidth > innerWidth);
+    for (const [w, text] of [[300, 2], [320, 2], [340, 2], [300, 1.8], [320, 1.8], [340, 1.8], [360, 1.3], [320, 1.3], [360, 1], [320, 1]]) {
+      const c = await C.openScene(browser, { id: 'o', w, h: 640, text }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x640, ${text * 100}%`;
+      const large = text >= 1.8;
+      const judge = (step, list) => {
+        for (const a of list) {
+          if (a.out > 0) wrong.push(`${where}, ${step}: '${a.text}' runs ${a.out}px out of its card`);
+          if (a.split.length) wrong.push(`${where}, ${step}: '${a.text}' split at ${JSON.stringify(a.split)}`);
+          if (!large && !a.beside) wrong.push(`${where}, ${step}: '${a.text}' is not beside its picture`);
+        }
+      };
+      try {
+        await s.load();
+        await s.tab('Check-In');
+        await s.tap(s.btn('Continue'));
+        for (const step of ['question 1', 'question 2', 'question 3']) {
+          await page.waitForTimeout(350);
+          judge(step, await answers(page));
+          if (await pans(page)) wrong.push(`${where}, ${step}: pans sideways`);
+          if (w === 320 && text === 2 && step === 'question 1') await page.screenshot({ path: `${OUT}/t12-checkin-answers-320-200.png` });
+          await page.locator('.option-btn').last().evaluate(e => e.click());
+        }
+        await page.getByText("Here's what might help").waitFor();
+        await s.tap(page.locator('.sos-fab'), 'SOS');
+        for (const b of ['Skip breathing', 'Skip grounding', 'Continue']) { await page.waitForTimeout(300); await s.tap(s.btn(b), b); }
+        await page.getByText('How are you now?').waitFor();
+        await page.waitForTimeout(300);
+        judge('SOS, How are you now?', await answers(page));
+        if (await pans(page)) wrong.push(`${where}, SOS: pans sideways`);
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("Check-in and SOS answers, 300-340 wide at 180% and 200% text: every answer's words inside its card, no word split, nothing panning sideways; at 100% and 130% the words beside the picture",
+      wrong.length === 0, wrong.join('; '));
   }
 
   // ── Meditate: closing up the list or a long request leaves the button where it was

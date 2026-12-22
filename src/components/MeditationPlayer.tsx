@@ -472,6 +472,9 @@ export default function MeditationPlayer({
     const top = body.scrollTop;
     const line = `${busy ? 'busy' : index}${note ? '+note' : ''}`;
     const fresh = line !== placedRef.current;
+    // The first line after 'Preparing the voice…', whose long form ('This one takes up to a minute…')
+    // can need the words scrolled on a small screen at large text.
+    const afterPreparing = fresh && !busy && placedRef.current.startsWith('busy');
     placedRef.current = line;
 
     if (fresh) aimRef.current = null;
@@ -481,9 +484,14 @@ export default function MeditationPlayer({
     if (!userScrolledRef.current) {
       let onWithVoice = false;
       if (end - start <= room) {
-        // It fits: scroll as little as needed to show it all.
-        if (start < top) target = start;
-        else if (end > top + room) target = end - room;
+        // It fits: scroll as little as needed to show it all. The first line after the message is
+        // placed as if the scroll were at the top, so the title (and 'Read by') is in view again
+        // whenever it fits with the line, rather than left where the message needed it; from line to
+        // line the words only move as much as the new line needs, so the title does not come and go.
+        const from = afterPreparing ? 0 : top;
+        if (start < from) target = start;
+        else if (end > from + room) target = end - room;
+        else target = from;
       } else {
         // Taller than the area: its start first, then on with the voice, a row at a time, keeping
         // the row being said about two thirds of the way down.
@@ -621,7 +629,7 @@ export default function MeditationPlayer({
             <span>Voice &amp; sounds</span>
           </button>
           {/* Keeps the corner free for the SOS button that floats there, at any text size. */}
-          <span className="player-sos-space" aria-hidden="true">SOS</span>
+          <span className="sos-space player-sos-space" aria-hidden="true">SOS</span>
         </div>
 
         {/* The words scroll in their own area; the controls are below it and never move. */}

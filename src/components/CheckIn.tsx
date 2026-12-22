@@ -14,6 +14,11 @@ interface Props {
 
 type Phase = 'intensity' | 'questions' | 'results';
 
+// The top row of every step (beside its progress) and of the results ends in an invisible copy of the
+// SOS pill that floats over this tab's top-right corner (App.tsx), so the pill never sits on a step's
+// words or buttons where the step opens, at any text size. The questions start where they did.
+const SOS_SPACE = <span className="sos-space checkin-sos-space" aria-hidden="true">SOS</span>;
+
 const LEVEL_WORDS = ['Calm', 'Calm', 'Mild', 'Mild', 'Noticeable', 'Moderate', 'Moderate', 'Strong', 'Strong', 'Intense', 'Overwhelming'];
 
 export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUpdateNote }: Props) {
@@ -111,10 +116,13 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   if (phase === 'intensity') {
     return (
       <div className="checkin-wrap" ref={wrapRef}>
-        <div className="progress-bar">
-          {[0, ...questions].map((_, i) => (
-            <div key={i} className={`progress-seg ${i === 0 ? 'done' : ''}`} />
-          ))}
+        <div className="checkin-top">
+          <div className="progress-bar">
+            {[0, ...questions].map((_, i) => (
+              <div key={i} className={`progress-seg ${i === 0 ? 'done' : ''}`} />
+            ))}
+          </div>
+          {SOS_SPACE}
         </div>
         <div className="q-text">How strong is your anxiety right now?</div>
         <div className="q-sub">There's no right answer. Just notice.</div>
@@ -148,6 +156,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   if (phase === 'results') {
     return (
       <div className="results-wrap" ref={wrapRef}>
+        <div className="checkin-top">{SOS_SPACE}</div>
         {/* After a hard check-in, the way to help comes first: the results open at their top, and at
             large text the heading below would otherwise fill the first screen. */}
         {highDistress && (
@@ -208,10 +217,13 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
 
   return (
     <div className="checkin-wrap" ref={wrapRef}>
-      <div className="progress-bar">
-        {[0, ...questions].map((_, i) => (
-          <div key={i} className={`progress-seg ${i <= currentQ + 1 ? 'done' : ''}`} />
-        ))}
+      <div className="checkin-top">
+        <div className="progress-bar">
+          {[0, ...questions].map((_, i) => (
+            <div key={i} className={`progress-seg ${i <= currentQ + 1 ? 'done' : ''}`} />
+          ))}
+        </div>
+        {SOS_SPACE}
       </div>
 
       <div className="q-text">{q.text}</div>

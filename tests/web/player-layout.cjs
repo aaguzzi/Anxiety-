@@ -3,7 +3,8 @@ const { chromium } = require('playwright');
 // never cover a control, the controls stay on screen and in one place from line to line (a tap where
 // Pause just was is still Pause), a line too long for the screen shows that it goes on and moves up as
 // it is spoken, the "picking up where you left off" offer is in view, every background sound is in
-// view, the SOS button keeps clear of 'Voice & sounds', and the finish and voice-error screens scroll.
+// view, the SOS button keeps clear of 'Voice & sounds', the finish and voice-error screens scroll, and
+// after a slow voice's long 'Preparing the voice…' the first line opens with the title in view again.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -230,6 +231,63 @@ const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
     if (w === 320) await page.screenshot({ path: `${OUT}/p07-resumed-320-200.png` });
     check(`${w}x${h}, ${k * 100}% text: 'Start from the beginning' is in view above the controls and takes its own tap`, offer.own && offer.top >= offer.area[0] && offer.bottom <= offer.area[1], JSON.stringify(offer));
     await page.close();
+  }
+
+  // ── A natural voice that is slow to prepare shows the long 'Preparing the voice… This one takes up
+  //    to a minute…', which at 320 wide and 130% text needs the words scrolled. The first spoken line
+  //    is then placed so the title shows again (it fits with the line there), rather than left half
+  //    scrolled away for the whole meditation; from line to line after that, the words only move as
+  //    much as a new line needs. With the layout capture's text size and the stand-in phone.
+  {
+    const C = require('../layout/capture.cjs');
+    for (const [w, k] of [[320, 1.3], [360, 1.3], [320, 1]]) {
+      const c = await C.openScene(browser, { id: 'p', w, h: 640, text: k }, {});
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x640, ${k * 100}% text`;
+      const state = () => page.evaluate(() => {
+        const body = document.querySelector('.player-body'), v = body.getBoundingClientRect();
+        const title = document.querySelector('.player-title').getBoundingClientRect();
+        const line = document.querySelector('.player-caption > span').getBoundingClientRect();
+        return {
+          scrollTop: Math.round(body.scrollTop), titleShown: title.top >= v.top - 1, lineShown: line.top >= v.top - 1 && line.bottom <= v.bottom + 1,
+          // the title and the line fit in the words' area together
+          fitsTogether: line.bottom - title.top <= v.height + 1, status: document.querySelector('.player-caption').textContent.slice(0, 40),
+        };
+      });
+      try {
+        await s.load();
+        await s.tab('Meditate');
+        await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+        await s.hold('NeuralVoice.startSession');
+        await s.tap(page.locator('.saved-med-main', { hasText: 'Three-Minute Breathing Space' }), 'Three-Minute Breathing Space');
+        await s.text('This one takes up to a minute');
+        await page.waitForTimeout(300);
+        const preparing = await state();
+        if (w === 320 && k === 1.3) await page.screenshot({ path: `${OUT}/p08-preparing-320-130.png` });
+        await s.release('NeuralVoice.startSession');
+        await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+        await page.waitForTimeout(400);
+        const first = await state();
+        if (w === 320 && k === 1.3) await page.screenshot({ path: `${OUT}/p09-first-line-320-130.png` });
+        if (w === 320 && k === 1.3) check(`${where}: the long 'Preparing the voice…' needs the words scrolled (what this checks)`, preparing.scrollTop > 0, JSON.stringify(preparing));
+        check(`${where}: after 'Preparing the voice…', the first line and the meditation's title are both in view`,
+          first.lineShown && (first.titleShown || !first.fitsTogether) && !/Preparing/.test(first.status), JSON.stringify({ preparing, first }));
+        // An ordinary change of line, with the words scrolled a little (as a longer line before it would
+        // leave them): they stay, rather than jumping back to the top each time.
+        await page.locator('.player-body').evaluate(b => { b.scrollTop = Math.min(24, b.scrollHeight - b.clientHeight); });
+        await page.waitForTimeout(150);
+        const scrolled = await state();
+        await s.tap(s.btn('Next line'));
+        await page.waitForTimeout(400);
+        const next = await state();
+        check(`${where}: from one line to the next, the words stay where they were when the new line fits there`,
+          next.lineShown && Math.abs(next.scrollTop - scrolled.scrollTop) <= 1, JSON.stringify({ scrolled, next }));
+      } catch (e) {
+        check(`${where}: the slow voice's first line`, false, String(e.message).split('\n')[0]);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
   }
 
   check('no page errors', errors.length === 0, errors.join('; '));
