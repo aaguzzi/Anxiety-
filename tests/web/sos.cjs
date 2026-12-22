@@ -5,8 +5,12 @@ const path = require('path');
 // SOS and the ways to it: the trusted contact dials the number that was meant, and Settings says
 // what is left out (parseDial and dialNote, checked directly on every way of writing a number in
 // dial-corpus.cjs: extensions however they are written, letters in any case, a helpline's name or
-// hours after its number, any kind of dash or space, two numbers; and on 'Get help' and in Settings
-// for contacts saved as '211 (United Way)', '116 123 (24/7)' and '1 800 273 Talk'),
+// hours after its number, any kind of dash or space, two numbers, an address before it, exit codes;
+// on every generated way of writing a person's mobile and landline in each country it covers, with
+// every kind of note after it (dial-variants.cjs); that no digit is ever left out without Settings
+// saying so, over both; and on 'Get help' and in Settings for contacts saved as '211 (United Way)',
+// '116 123 (24/7)', '1 800 273 Talk', 'Call or text 988, 24/7', '011 44 (0)20 7946 0958' and
+// '13 Park Rd, 0412 345 678'),
 // every SOS step fits the screen at 200% text on a 320/360-wide phone (no sideways panning, the
 // breathing circle and 988 on the first screen, 'Get help' a full-size target apart from 'Skip', each
 // step's way on in full view above the one-line 988 footer, Next in one place from 5 to 1), the
@@ -45,6 +49,9 @@ const NOTE_PART = (code) => {
     ext: `The ${v} after it is not dialled. For an extension, write "ext ${v}".`,
     left: 'The digits after it are not dialled.',
     first: 'Only the first number is dialled.',
+    before: 'The digits before it are not dialled.',
+    trunk: 'The 0 after the country code is not dialled.',
+    same: 'The digits after it are the same number.',
   }[k];
 };
 const noteText = code => code ? code.split('+').map(NOTE_PART).join(' ') : '';
@@ -55,6 +62,73 @@ check(`parseDial reads ${DIALS.length} ways of writing a number`, wrong.length =
 const wrongSaid = DIALS.filter(([raw, , , note]) => phone.dialNote(raw) !== noteText(note))
   .map(([raw, , , note]) => `${JSON.stringify(raw)} -> "${phone.dialNote(raw)}", not "${noteText(note)}"`);
 check(`Settings says what is left out, for each of the ${DIALS.length}`, wrongSaid.length === 0, wrongSaid.join('; '));
+
+// Every way of writing a mobile and a landline in each country the corpus covers (at home, from
+// abroad after '+', 00, 011, 0011, 010 or 001, with the trunk 0 after the country code or not, in
+// any grouping), and the corpus's helplines, each followed by every kind of note the corpus has, or
+// with something before it (tests/web/dial-variants.cjs): what is dialled, and what Settings says. A rule written for one way
+// of writing numbers is checked here against all the others.
+const VARIANTS = require('./dial-variants.cjs');
+{
+  const bad = [], badSaid = [];
+  for (const [raw, number, ext, note] of VARIANTS) {
+    const d = phone.parseDial(raw);
+    if (d.number !== number || d.ext !== ext) bad.push(`${JSON.stringify(raw)} -> ${d.number}${d.ext ? ',' + d.ext : ''}, not ${number}${ext ? ',' + ext : ''}`);
+    else if (phone.dialNote(raw) !== noteText(note)) badSaid.push(`${JSON.stringify(raw)} -> "${phone.dialNote(raw)}", not "${noteText(note)}"`);
+  }
+  check(`parseDial dials every digit of ${VARIANTS.length} ways of writing a person's mobile or landline in ${VARIANTS.countries.length} countries, or a helpline, with a note after it or not`,
+    bad.length === 0, bad.length ? `${bad.length} wrong: ${bad.slice(0, 20).join('; ')}` : '');
+  check(`Settings says what is left out, for each of the ${VARIANTS.length}`, badSaid.length === 0, badSaid.length ? `${badSaid.length} wrong: ${badSaid.slice(0, 20).join('; ')}` : '');
+}
+
+// Nothing in the field is left out without a word: whenever the digits dialled (number, then
+// extension) are not every digit in the field in order, Settings' note says what was left out:
+// digits before the number, the trunk 0 after its country code, or digits after it. The digits of
+// the field are matched in order to the digits dialled; a digit dialled that matches none must be a
+// letter read as a key (and the note says letters are), and a digit of the field matching none must
+// sit where the note says digits were left out. Over the corpus and every generated way.
+function unnamed(raw, d = phone.parseDial(raw), said = phone.dialNote(raw)) {
+  const F = raw.normalize('NFKC').replace(/\D/g, '');
+  const D = d.number.replace(/\D/g, '') + d.ext;
+  const keys = /Letters are dialled as the keys/.test(said);
+  const named = { before: /before it/.test(said), inside: /0 after the country code/.test(said), after: /after it|first number/.test(said) };
+  // st: 0 before any digit is matched, 1 just after a match, 2 after a match with digits left out since.
+  const can = allow => {
+    const memo = new Map();
+    const go = (i, j, st) => {
+      const key = (i * 256 + j) * 4 + st;
+      if (memo.has(key)) return memo.get(key);
+      let ok = false;
+      if (i === F.length && j === D.length) ok = st !== 2 || allow.after;
+      else {
+        if (i < F.length && j < D.length && F[i] === D[j] && (st !== 2 || allow.inside)) ok = go(i + 1, j + 1, 1);
+        if (!ok && i < F.length && (st !== 0 || allow.before)) ok = go(i + 1, j, st === 0 ? 0 : 2);
+        if (!ok && j < D.length && keys) ok = go(i, j + 1, st);
+      }
+      memo.set(key, ok);
+      return ok;
+    };
+    return go(0, 0, 0);
+  };
+  if (!can({ before: true, inside: true, after: true })) return `${JSON.stringify(raw)} dials ${D}, digits that are not in it`;
+  return can(named) ? '' : `${JSON.stringify(raw)} dials ${d.number}${d.ext ? ',' + d.ext : ''} and says "${said}": digits left out are not named`;
+}
+{
+  const silent = [...DIALS, ...VARIANTS].map(([raw]) => unnamed(raw)).filter(Boolean);
+  check(`digits not dialled are always named in Settings, over ${DIALS.length + VARIANTS.length} ways of writing a number`, silent.length === 0, silent.length ? `${silent.length}: ${silent.slice(0, 20).join('; ')}` : '');
+  // The check itself finds what it is for: a number dialled without its area code, or without the
+  // digits after a comma, and said nothing about.
+  const fake = (raw, number, said) => unnamed(raw, { ...phone.parseDial(raw), number, ext: '' }, said);
+  check('the check finds digits left out silently', !!fake('(06-20) 123-4567', '1234567', '') && !!fake('416-555-0199, 24/7', '4165550199', '')
+    && !fake('416-555-0199, 24/7', '4165550199', 'The digits after it are not dialled.') && !!fake('+44 (0)20 7946 0958', '+442079460958', ''));
+}
+check('a number spelled with the same number in digits beside it shows those digits, not grouped as North American',
+  phone.showDial('1800 Respect (1800 737 732)') === '1800737732' && phone.showDial('1800 Respect') === '18007377328' && phone.showDial('1 800 Suicide') === '1 800 784 2433' && phone.showDial('+14165550199') === '+1 416 555 0199',
+  [phone.showDial('1800 Respect (1800 737 732)'), phone.showDial('1800 Respect'), phone.showDial('1 800 Suicide'), phone.showDial('+14165550199')].join(' | '));
+check('with nothing to dial, Settings says which word stopped the number',
+  phone.noDialNote('12 Health') === 'No number to dial yet: only "12" can be read, and "Health" is not dialled as keys. Write the number in digits.'
+  && phone.noDialNote('Mum') === 'No number to dial yet: type it with its digits.' && phone.noDialNote('41') === 'No number to dial yet: type it with its digits.',
+  [phone.noDialNote('12 Health'), phone.noDialNote('Mum'), phone.noDialNote('41')].join(' | '));
 check('the link pauses before the extension', phone.telHref('+1 (416) 555-0199 ext. 2041') === 'tel:+14165550199,2041', phone.telHref('+1 (416) 555-0199 ext. 2041'));
 check('a field with no digits is not offered as a call', !phone.canDial('Mum') && phone.canDial('911'));
 check('Settings shows the number grouped, with the extension', phone.showDial('+1 (416) 555-0199 ext. 2041') === '+1 416 555 0199, then extension 2041', phone.showDial('+1 (416) 555-0199 ext. 2041'));
@@ -473,6 +547,10 @@ const sosStep = page => page.evaluate(() => {
     said.push((await dial.textContent()).trim());
     check("Settings: '211 (United Way)' will dial 211, and '416-555-0199 (Mon-Fri 9-5)' is not offered 'ext 95'",
       said[0] === 'Will dial: 211' && said[1] === 'Will dial: 416 555 0199 · The digits after it are not dialled.', JSON.stringify(said));
+    // With nothing that can be dialled, it says which word stopped the number, not to type digits already typed.
+    await page.getByRole('textbox', { name: 'Phone number' }).fill('12 Health');
+    const stopped = (await dial.textContent()).trim();
+    check("Settings: '12 Health' says the word was not dialled as keys", stopped === 'No number to dial yet: only "12" can be read, and "Health" is not dialled as keys. Write the number in digits.', stopped);
     await page.close();
   }
 
@@ -482,6 +560,11 @@ const sosStep = page => page.evaluate(() => {
   for (const [saved, href, detail, said] of [
     ['116 123 (24/7)', 'tel:116123', '116123', 'Will dial: 116123 · The digits after it are not dialled.'],
     ['1 800 273 Talk', 'tel:18002738255', '1 800 273 8255', 'Will dial: 1 800 273 8255 · Letters are dialled as the keys they are on.'],
+    // hours after a comma are not sent as tones after the pause; a number from abroad after 011 is
+    // dialled whole; an address before the number is not dialled, and said so
+    ['Call or text 988, 24/7', 'tel:988', '988', 'Will dial: 988 · The digits after it are not dialled.'],
+    ['011 44 (0)20 7946 0958', 'tel:011442079460958', '011442079460958', 'Will dial: 011442079460958 · The 0 after the country code is not dialled.'],
+    ['13 Park Rd, 0412 345 678', 'tel:0412345678', '0412345678', 'Will dial: 0412345678 · The digits before it are not dialled.'],
   ]) {
     for (const k of [1, 2]) {
       const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Help line', contactPhone: saved } });
