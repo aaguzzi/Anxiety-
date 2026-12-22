@@ -116,6 +116,14 @@ const SCRIPT = 'Here is your script:\n**TITLE: Settling After Work**\nLine one h
   for (let i = 0; i < 20 && await meditationsDone() === 0; i++) await page.waitForTimeout(100); // saved just after the screen shows
   check('reaching the end counts as practice, before Finish is tapped', await meditationsDone() === 1, await page.evaluate(() => localStorage.getItem('ac-history')));
   check('the finish screen keeps the close button', await page.getByRole('button', { name: 'Close meditation' }).isVisible());
+  // Listened to again in the same opening: counted once, as an exercise's 'Go again' is
+  await page.getByRole('button', { name: 'Play again', exact: true }).click();
+  await page.getByText('Welcome back.').waitFor({ state: 'detached', timeout: 3000 });
+  await caption('Line one here.').waitFor({ timeout: 5000 });
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Next line' }).click();
+  await page.getByText('Welcome back.').waitFor({ timeout: 3000 });
+  await page.waitForTimeout(400);
+  check("'Play again' to the end again does not count the opening twice", await meditationsDone() === 1, await page.evaluate(() => localStorage.getItem('ac-history')));
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
   check('Finish closes the player, and the practice is counted once', await page.locator('.player-overlay').count() === 0 && await meditationsDone() === 1);
 

@@ -1,7 +1,9 @@
 const { chromium } = require('playwright');
 // The meditation player's layout on small screens and with the phone's text size at 200%: the words
-// never cover a control, the controls stay on screen, every background sound is in view, the SOS
-// button keeps clear of 'Voice & sounds', and the finish and voice-error screens scroll.
+// never cover a control, the controls stay on screen and in one place from line to line (a tap where
+// Pause just was is still Pause), a line too long for the screen shows that it goes on and moves up as
+// it is spoken, the "picking up where you left off" offer is in view, every background sound is in
+// view, the SOS button keeps clear of 'Voice & sounds', and the finish and voice-error screens scroll.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -55,11 +57,12 @@ const inspect = page => page.evaluate(() => {
 async function open(browser, w, h, o = {}) {
   const page = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: true });
   page.on('pageerror', e => o.errors.push(e.message));
-  await page.addInitScript(({ med, fails }) => {
+  await page.addInitScript(({ med, fails, positions }) => {
     if (!sessionStorage.getItem('seeded')) {
       localStorage.clear();
       localStorage.setItem('ac-settings', JSON.stringify({ onboarded: true, sounds: { white: { on: true, volume: 0.5 } } }));
       localStorage.setItem('ac-meditations', JSON.stringify([med]));
+      if (positions) localStorage.setItem('ac-med-positions', JSON.stringify(positions));
       sessionStorage.setItem('seeded', '1');
     }
     // Each line is spoken until the test moves on; or the phone's voice fails.
@@ -67,12 +70,36 @@ async function open(browser, w, h, o = {}) {
       if (fails) setTimeout(() => u.onerror && u.onerror(Object.assign(new Event('error'), { error: 'synthesis-failed' })), 50);
     };
     window.speechSynthesis.cancel = () => {};
-  }, { med: MED, fails: !!o.fails });
+    // The clock, moved on when asked (how far into a line the voice is).
+    const now = Date.now;
+    window.__later = 0;
+    Date.now = () => now() + window.__later;
+  }, { med: MED, fails: !!o.fails, positions: o.positions && Object.fromEntries(Object.entries(o.positions).map(([id, index]) => [id, { index, at: Date.now() }])) });
   await page.goto(URL);
   await page.getByRole('button', { name: 'Meditate', exact: true }).click();
-  await page.locator('.saved-med-main', { hasText: 'A Gentle Practice' }).click();
+  await page.locator('.saved-med-main', { hasText: o.title || 'A Gentle Practice' }).click();
   return page;
 }
+
+// Where Pause is, what a tap where it was a moment ago now reaches, and where the line is against
+// the words' area (its start and end in view or not), with the cue that it goes on.
+const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
+  const q = s => document.querySelector(s);
+  const pause = q('.player-btn-main').getBoundingClientRect();
+  const body = q('.player-body'), v = body.getBoundingClientRect(), text = q('.player-caption span');
+  const top = v.top + text.offsetTop - body.scrollTop;
+  let reached = null;
+  if (wasAt) {
+    const hit = document.elementFromPoint(wasAt[0], wasAt[1]);
+    const b = hit && hit.closest('button, input');
+    reached = b ? (b.getAttribute('aria-label') || b.textContent.trim() || b.className) : (hit ? hit.className || hit.tagName : null);
+  }
+  return {
+    at: [Math.round((pause.left + pause.right) / 2), Math.round((pause.top + pause.bottom) / 2)], reached,
+    startInView: top >= v.top - 1, endInView: top + text.offsetHeight <= v.bottom + 1,
+    goesOn: q('.player-transport').classList.contains('line'), line: text.textContent.slice(0, 30),
+  };
+}, wasAt);
 
 (async () => {
   const browser = await chromium.launch();
@@ -134,6 +161,76 @@ async function open(browser, w, h, o = {}) {
   }));
   check('200%: the voice-error screen has its close button', await page.getByRole('button', { name: 'Close meditation' }).isVisible());
   await page.close();
+
+  // ── Pause in one place for the whole meditation, at large text and at the normal size: a tap where
+  //    it was on the line before is still Pause, never 'Start over', the seek bar or a sound
+  for (const [w, h, k] of [[360, 640, 2], [320, 640, 2], [360, 640, 1.3], [360, 640, 1]]) {
+    page = await open(browser, w, h, { errors, title: 'Panic, Right Now' });
+    await page.locator('.player-caption span:not(.player-status)').waitFor({ timeout: 5000 });
+    await page.waitForTimeout(300);
+    await zoom(page, k);
+    await page.waitForTimeout(200);
+    const spots = new Set(), missed = [];
+    let was = null;
+    for (let i = 0; i < 17; i++) {
+      const p = await lineAndPause(page, was);
+      spots.add(p.at.join(','));
+      if (was && p.reached !== 'Pause') missed.push(`line ${i}: ${p.reached}`);
+      if (!p.startInView) missed.push(`line ${i} opens with its start out of view`);
+      was = p.at;
+      if (w === 320 && k === 2 && i === 4) await page.screenshot({ path: `${OUT}/p05-player-320-200-long-line.png` });
+      await page.getByRole('button', { name: 'Next line' }).click();
+      await page.waitForTimeout(120);
+      if (await page.getByText('Welcome back.').count()) break;
+    }
+    check(`${w}x${h}, ${k * 100}% text: Pause stays in one place from line to line, where the last tap found it`, spots.size === 1 && missed.length === 0, `${[...spots].join(' ')} ${missed.join('; ')}`);
+    await page.close();
+  }
+
+  // ── A line too long for the words' area: it opens at its start, says it goes on, and moves up as
+  //    it is spoken until its end is in view. Scrolled back by the listener, the next line still
+  //    opens at its start.
+  for (const [w, h] of [[360, 640], [320, 640]]) {
+    page = await open(browser, w, h, { errors });
+    await page.locator('.player-caption span:not(.player-status)').waitFor({ timeout: 5000 });
+    await zoom(page, 2);
+    await page.waitForTimeout(300);
+    const first = await lineAndPause(page);
+    check(`${w}x${h}, 200%: a line taller than the words' area opens at its start, with the cue that it goes on`, first.startInView && !first.endInView && first.goesOn, JSON.stringify(first));
+    if (w === 320) await page.screenshot({ path: `${OUT}/p06-long-line-goes-on-320-200.png` });
+    await page.evaluate(() => { window.__later += 60000; }); // the voice has said it all
+    await page.waitForTimeout(1200);
+    const said = await lineAndPause(page);
+    check(`${w}x${h}, 200%: as it is spoken it moves up until its end is in view, and the cue goes`, said.endInView && !said.goesOn, JSON.stringify(said));
+    const body = await page.locator('.player-body').boundingBox();
+    await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
+    await page.mouse.wheel(0, -400);
+    await page.waitForTimeout(300);
+    await page.getByRole('button', { name: 'Next line' }).click();
+    await page.getByRole('button', { name: 'Next line' }).click();
+    await page.waitForTimeout(300);
+    const next = await lineAndPause(page);
+    check(`${w}x${h}, 200%: after the listener scrolls back, the next long line still opens at its start`, next.startInView && /When the rehearsing/.test(next.line), JSON.stringify(next));
+    await page.close();
+  }
+
+  // ── Picking up where they left off: the note and 'Start from the beginning' are in view above the
+  //    line, never under the controls
+  for (const [w, h, k] of [[360, 640, 2], [320, 640, 2], [360, 640, 1]]) {
+    page = await open(browser, w, h, { errors, title: 'Panic, Right Now', positions: { 'starter-panic': 8 } });
+    await page.locator('.player-resumed').waitFor({ timeout: 5000 });
+    await page.locator('.player-caption span:not(.player-status)').waitFor({ timeout: 5000 });
+    await zoom(page, k);
+    await page.waitForTimeout(300);
+    const offer = await page.locator('.player-resumed button').evaluate(el => {
+      const r = el.getBoundingClientRect(), v = document.querySelector('.player-body').getBoundingClientRect();
+      const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), area: [Math.round(v.top), Math.round(v.bottom)], own: hit === el };
+    });
+    if (w === 320) await page.screenshot({ path: `${OUT}/p07-resumed-320-200.png` });
+    check(`${w}x${h}, ${k * 100}% text: 'Start from the beginning' is in view above the controls and takes its own tap`, offer.own && offer.top >= offer.area[0] && offer.bottom <= offer.area[1], JSON.stringify(offer));
+    await page.close();
+  }
 
   check('no page errors', errors.length === 0, errors.join('; '));
   console.log(results.join('\n'));

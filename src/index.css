@@ -421,12 +421,14 @@ html, body, #root {
 /* ─── Breathing ───────────────────────────────────── */
 /* Close enough together that 'Begin' is on the first screen of a small phone, under the circle,
    so the screen does not change shape when the exercise starts. */
+/* At large text on a short screen the exercise sets --scene-gap, --scene-top and --ring-zoom so
+   that Begin, and then Pause and Stop, are on the first screen (useFirstScreen). */
 .breathing-scene {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-  padding: 8px 0 24px;
+  gap: var(--scene-gap, 20px);
+  padding: var(--scene-top, 8px) 0 24px;
 }
 
 /* The ring is at most 200px (the circle's largest size plus 40). */
@@ -437,7 +439,10 @@ html, body, #root {
   display: flex;
   align-items: center;
   justify-content: center;
+  zoom: var(--ring-zoom, 1); /* the circle and ring inside keep their proportions */
 }
+/* The Sigh's circle is at most 128px, its ring 168px. */
+.sigh-ring-wrap { width: 168px; height: 168px; }
 
 .breathing-ring {
   position: absolute;
@@ -457,13 +462,20 @@ html, body, #root {
   text-align: center;
 }
 
-.breathing-phase-label {
+.breathing-phase-label,
+.breathing-phase-label-room {
   font-size: 24px;
   font-weight: 700;
   color: var(--text-1);
   display: block;
   margin-bottom: 4px;
 }
+
+/* The words of every moment of the exercise in one place, as tall as the longest (see Steady). */
+.breathing-steady { display: grid; }
+.breathing-steady > * { grid-area: 1 / 1; }
+.breathing-phase-label-room,
+.breathing-phase-detail-room { visibility: hidden; }
 
 .breathing-countdown {
   font-size: 52px;
@@ -472,15 +484,27 @@ html, body, #root {
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+/* Keeps its place between phases and while paused. */
+.breathing-countdown.is-hidden { visibility: hidden; }
+/* An unseen copy that only says how tall the count will be. */
+.breathing-countdown.breathing-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
 
-.breathing-phase-detail {
+.breathing-phase-detail,
+.breathing-phase-detail-room {
   font-size: 14px;
   color: var(--text-2);
   margin-top: 6px;
   line-height: 1.5;
 }
 
-.breathing-phase-detail + .breathing-countdown { margin-top: 8px; }
+.breathing-phase-detail + .breathing-countdown,
+.breathing-phase-detail-box + .breathing-countdown { margin-top: 8px; }
 
 .breathing-cycle-info {
   font-size: 14px;
@@ -588,9 +612,15 @@ html, body, #root {
 }
 
 /* ─── Leaves on Stream ────────────────────────────── */
+/* Tall enough for a leaf of five lines of its words at any text size (the leaf's 12px words and
+   1.3 line height are set here, so 1lh is one of its lines; 38px: the leaf's padding and room
+   above and below it). A longer thought makes the stream taller (LeavesOnStream). */
 .stream-wrap {
   position: relative;
   height: 140px;
+  height: max(140px, calc(5lh + 38px));
+  font-size: 12px;
+  line-height: 1.3;
   border-radius: var(--radius);
   overflow: hidden;
   background: linear-gradient(
@@ -619,30 +649,34 @@ html, body, #root {
   background: linear-gradient(90deg, transparent, rgba(91, 143, 168, 0.2), transparent);
 }
 
+/* The person's thought in full, wrapping onto more lines rather than cut short. One width from
+   start to end (max-content, at most 85% of the stream), so it does not re-wrap as it drifts.
+   --p (0 to 1) places it from the top to the bottom of the stream, always inside it. */
 .leaf {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
+  top: calc(var(--p, 0.5) * 100%);
+  transform: translateY(calc(var(--p, 0.5) * -100%));
   background: var(--cat-grounding-ink); /* white words on it: 6.2:1 */
-  border-radius: 60% 0 60% 0;
+  border-radius: 60% 0 60% 0 / 1.6em 0 1.6em 0; /* a leaf's corners however many lines it has */
   padding: 7px 14px;
   font-size: 12px;
+  line-height: 1.3;
   font-weight: 500;
   color: white;
-  white-space: nowrap;
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-align: center;
+  width: max-content;
+  max-width: 85%;
+  overflow-wrap: anywhere;
   animation: leafFloat var(--leaf-dur, 8s) ease-in-out forwards;
   pointer-events: none;
 }
 
 @keyframes leafFloat {
-  0%   { left: -220px; opacity: 0; transform: translateY(-50%) rotate(-3deg); }
+  0%   { left: -220px; opacity: 0; transform: translateY(calc(var(--p, 0.5) * -100%)) rotate(-3deg); }
   8%   { opacity: 1; }
-  50%  { transform: translateY(-56%) rotate(3deg); }
+  50%  { transform: translateY(calc(var(--p, 0.5) * -100% - 3px)) rotate(3deg); }
   92%  { opacity: 1; }
-  100% { left: calc(100% + 20px); opacity: 0; transform: translateY(-50%) rotate(-2deg); }
+  100% { left: calc(100% + 20px); opacity: 0; transform: translateY(calc(var(--p, 0.5) * -100%)) rotate(-2deg); }
 }
 
 .thought-input-row {
@@ -2067,7 +2101,7 @@ a.btn { text-decoration: none; }
    (.sos-main-bar's bottom offset matches this padding.) */
 .sos-overlay .exercise-scroll { padding-bottom: 24px; }
 
-.exercise-scroll { padding-bottom: 110px; }
+.exercise-scroll { --scroll-end: 110px; padding-bottom: var(--scroll-end); }
 
 /* 5-4-3-2-1's tick: a 30px circle to see (drawn by ::before) in a 48px button to tap. The negative
    margin keeps the row laid out as for the 30px circle, clear of the field beside it. */
@@ -2289,6 +2323,33 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   gap: 12px;
 }
 
+/* Pause and Stop never go below the screen: where large text pushes them down, they stay at its
+   bottom edge (over the words, which scroll under them) until scrolled to. Everything above them
+   keeps one size for the whole exercise, so they stay in one place. */
+.exercise-modal .breathing-controls {
+  position: sticky;
+  /* The scroll area's sticky edge is inside its bottom padding; this puts them at its very bottom. */
+  bottom: calc(-1 * var(--scroll-end));
+  z-index: 1;
+  align-self: stretch;
+  justify-content: center;
+  margin: -8px -24px -12px;
+  padding: 8px 24px 12px;
+  background: var(--bg);
+}
+/* The words they cover then fade into them, rather than being cut across. Within the gap above them
+   when nothing is under them. */
+.exercise-modal .breathing-controls::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: calc(var(--scene-gap, 20px) - 4px);
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
+  pointer-events: none;
+}
+
 .breathing-controls .btn { min-width: 120px; }
 
 /* Deleting is set apart by its form (red outline and text), not a filled red that would sit next to
@@ -2307,7 +2368,7 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
     animation: none !important;
     opacity: 1;
     left: 50%;
-    transform: translate(-50%, -50%);
+    transform: translate(-50%, calc(var(--p, 0.5) * -100%));
   }
 }
 
@@ -2500,14 +2561,18 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 .player-end > .completion-screen { flex: 1 0 auto; padding-top: 8px; }
 .player-end .btn { max-width: 100%; white-space: normal; }
 
+/* The words' own scrolling area, between the top bar and the controls. Positioned, so that what is
+   in it is placed against it (offsetTop) when a line is scrolled into view. */
 .player-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none; /* the player places each line itself */
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 8px 28px 0; /* the bottom space is the sounds' own, so the controls can stick to the very bottom */
+  padding: 8px 28px 0; /* the bottom space is the sounds' own */
   text-align: center;
 }
 
@@ -2536,6 +2601,16 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   flex-shrink: 0;
 }
 
+/* On a short screen (most phones with their bars), a smaller orb leaves room above the controls for
+   the words and the first rows of background sounds. */
+@media (max-height: 700px) {
+  .player-orb {
+    width: clamp(56px, calc(120px - 3em), 72px);
+    height: clamp(56px, calc(120px - 3em), 72px);
+    margin: clamp(8px, calc(38px - 1.5em), 14px) 0 clamp(8px, calc(36px - 1.5em), 12px);
+  }
+}
+
 .player-orb.breathing { animation: orbBreath 9s ease-in-out infinite; }
 
 @keyframes orbBreath {
@@ -2543,8 +2618,8 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   45%      { transform: scale(1.08); opacity: 0.7; }
 }
 
-/* Takes the spare height when there is some, and is never shorter than its words, so a long line or
-   large text moves the controls down instead of running over them. */
+/* Takes the spare height when there is some (the sounds then sit just above the controls), and is
+   never shorter than its words: a line taller than the words' area scrolls in it. */
 .player-caption {
   flex: 1 0 auto;
   min-height: 96px;
@@ -2580,19 +2655,46 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   transition: width 600ms ease;
 }
 
-/* Seek bar, clock and buttons. When the words above need scrolling, this stays at the bottom of the
-   screen, so Pause is always there and in the same place; the words scroll under it. */
+/* Seek bar, clock and buttons: a footer below the words' area, outside its scrolling, so Pause and
+   the buttons beside it are in one place for every line at every text size (nothing below them
+   changes; what changes above them, the clock, only moves the seek bar). */
 .player-transport {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  align-self: stretch;
-  margin: 0 -28px;
+  position: relative;
+  flex-shrink: 0;
   padding: 4px 28px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
   background: var(--bg);
+}
+
+/* The line on screen goes on below the words' area: the words fade into the controls, with a
+   chevron pointing on down (the player then moves the line up as it is spoken, and it can be
+   scrolled). Neither takes taps. */
+.player-transport.line::before,
+.player-transport.below::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 40px;
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
+  pointer-events: none;
+}
+/* Only the sounds are further down: a softer edge, so what is cut there looks meant. */
+.player-transport.below::before { height: 20px; }
+.player-transport.line::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 2px);
+  width: 28px;
+  height: 14px;
+  margin-left: -14px;
+  /* --text-3 */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 14'%3E%3Cpath d='M4 3l10 8 10-8' fill='none' stroke='%23636976' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  pointer-events: none;
 }
 
 .player-time {
@@ -2883,7 +2985,7 @@ span.chip { cursor: default; }
 .player-restart:disabled { opacity: 0.4; }
 
 .player-resumed {
-  margin-bottom: 8px;
+  margin: -4px 0 4px;
   font-size: 13px;
   color: var(--text-2);
 }
@@ -2907,7 +3009,7 @@ span.chip { cursor: default; }
 .player-sounds {
   width: 100%;
   margin-top: 6px;
-  padding-bottom: 28px;
+  padding-bottom: 16px;
 }
 
 .player-sounds-label {

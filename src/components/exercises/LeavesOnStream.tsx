@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen from './CompletionScreen';
 
@@ -6,7 +6,8 @@ interface Leaf {
   id: number;
   text: string;
   duration: number;
-  topOffset: number;
+  /** Where it floats, from the top (0) to the bottom (1) of the stream, always inside it. */
+  place: number;
 }
 
 export default function LeavesOnStream({ onComplete }: ExerciseProps) {
@@ -15,6 +16,23 @@ export default function LeavesOnStream({ onComplete }: ExerciseProps) {
   const [count, setCount] = useState(0);
   const [done, setDone] = useState(false);
   const nextId = useRef(0);
+  // A thought too long for the stream (more than five lines on its leaf) makes the stream taller,
+  // so it is shown in full; it then stays that tall, so the field under it moves only that once.
+  const streamRef = useRef<HTMLDivElement>(null);
+  const [streamHeight, setStreamHeight] = useState(0);
+  useLayoutEffect(() => {
+    const stream = streamRef.current;
+    if (!stream) return;
+    const fit = () => {
+      const tallest = Math.max(0, ...[...stream.querySelectorAll<HTMLElement>('.leaf')].map(l => l.offsetHeight));
+      if (tallest + 24 > stream.clientHeight) setStreamHeight(h => Math.max(h, tallest + 24));
+    };
+    fit();
+    // Its size can still change once on screen (the text size, fonts).
+    const resized = new ResizeObserver(fit);
+    stream.querySelectorAll('.leaf').forEach(l => resized.observe(l));
+    return () => resized.disconnect();
+  }, [leaves]);
 
   function addLeaf() {
     const text = thought.trim();
@@ -23,7 +41,7 @@ export default function LeavesOnStream({ onComplete }: ExerciseProps) {
       id: nextId.current++,
       text,
       duration: 7 + Math.random() * 4,
-      topOffset: 30 + Math.random() * 40,
+      place: 0.2 + Math.random() * 0.6,
     };
     setLeaves(prev => [...prev, leaf]);
     setCount(c => c + 1);
@@ -56,7 +74,7 @@ export default function LeavesOnStream({ onComplete }: ExerciseProps) {
         Type each thought — worry, judgment, sensation, anything — and place it on a leaf. Watch it float away without holding on.
       </p>
 
-      <div className="stream-wrap">
+      <div className="stream-wrap" ref={streamRef} style={streamHeight ? { minHeight: streamHeight } : undefined}>
         <div className="stream-line" />
         <div className="stream-line-2" />
         {leaves.map(leaf => (
@@ -64,7 +82,7 @@ export default function LeavesOnStream({ onComplete }: ExerciseProps) {
             key={leaf.id}
             className="leaf"
             style={{
-              top: `${leaf.topOffset}%`,
+              '--p': leaf.place,
               '--leaf-dur': `${leaf.duration}s`,
             } as React.CSSProperties}
           >

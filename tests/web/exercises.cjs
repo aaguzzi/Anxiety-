@@ -1,6 +1,8 @@
 const { chromium } = require('playwright');
 // The Toolbox exercises: the breathing exercises open ready to start, with 'Begin' on the first
-// screen; no exercise slides sideways at large text or on a narrow phone; a closing screen opens
+// screen (at 130% text too), and once started keep Pause and Stop on screen and in one place (at
+// 200% too); Leaves on a Stream shows the whole thought on its leaf; no exercise slides sideways at
+// large text or on a narrow phone; a closing screen opens
 // at its top and counts the practice as soon as it appears (so the round button counts it too);
 // steps can be stepped back through without losing what was typed; a button that waits for an
 // answer says what it needs; and every main button is the same navy.
@@ -99,7 +101,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
   const noteColours = async (page, where) => { for (const c of await offColour(page)) colours.push(`${where}: ${c}`); };
 
   // ── The breathing exercises open ready to start, with Begin on the first screen
-  for (const [w, h, k] of [[360, 640, 1], [320, 640, 1], [360, 740, 1.3]]) {
+  for (const [w, h, k] of [[360, 640, 1], [320, 640, 1], [360, 740, 1.3], [360, 640, 1.3], [320, 640, 1.3]]) {
     const page = await open(browser, w, h, errors);
     const late = [];
     for (const title of ['Physiological Sigh', 'Box Breathing', '4-7-8 Breathing']) {
@@ -116,6 +118,70 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       await page.waitForTimeout(150);
     }
     check(`${w}x${h}, ${k * 100}% text: each breathing exercise says 'Ready', with Begin (and the breath-hold choice) on the first screen`, late.length === 0, late.join('; '));
+    await page.close();
+  }
+
+  // ── Once started, Pause and Stop are on screen without scrolling, take their own taps, and stay in
+  //    one place from breath to breath and when paused (Resume where Pause was)
+  for (const [w, h, k] of [[360, 640, 1], [360, 640, 1.3], [320, 640, 1.3], [360, 640, 2], [320, 640, 2]]) {
+    const page = await open(browser, w, h, errors);
+    const off = [], moved = [];
+    for (const title of ['Physiological Sigh', 'Box Breathing', '4-7-8 Breathing']) {
+      await openExercise(page, title, k);
+      await tapAfterScrolling(page, btn(page, 'Begin'));
+      await page.waitForTimeout(100);
+      await zoom(page, k); // what starting brought (Pause, Stop, the count) at the same text size
+      await page.evaluate(() => { window.__speed = 6; });
+      const spots = new Set();
+      for (let i = 0; i < 12; i++) {
+        await page.waitForTimeout(250);
+        const m = await page.evaluate(() => {
+          const sc = document.querySelector('.exercise-modal .exercise-scroll').getBoundingClientRect();
+          return ['.btn-secondary', '.btn-ghost'].map(sel => {
+            const el = document.querySelector(`.exercise-modal .breathing-controls ${sel}`);
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            return { name: el.textContent, top: Math.round(r.top), seen: r.top >= sc.top && r.bottom <= sc.bottom + 0.5 && !!hit && (hit === el || el.contains(hit)) };
+          });
+        });
+        if (m.some(b => !b.seen)) off.push(`${title}: ${JSON.stringify(m)}`);
+        spots.add(m[0].top);
+        if (i === 7) await ov(page).locator('.breathing-controls .btn-secondary').tap(); // Pause
+      }
+      await page.evaluate(() => { window.__speed = 1; });
+      if (spots.size > 1) moved.push(`${title}: ${[...spots].join(', ')}`);
+      if (w === 360 && k === 2 && title === 'Physiological Sigh') await page.screenshot({ path: `${OUT}/e05-sigh-running-360-200.png` });
+      await ov(page).locator('.back-btn').click();
+      await page.waitForTimeout(150);
+    }
+    check(`${w}x${h}, ${k * 100}% text: once started, Pause and Stop are on screen and take their own taps`, off.length === 0, off.slice(0, 3).join('; '));
+    check(`${w}x${h}, ${k * 100}% text: Pause stays in one place from breath to breath, and Resume is where Pause was`, moved.length === 0, moved.join('; '));
+    await page.close();
+  }
+
+  // ── Leaves on a Stream: the whole thought is on its leaf, wrapping, inside the stream
+  for (const [w, k] of [[360, 1], [320, 1], [360, 2], [320, 2]]) {
+    const page = await open(browser, w, 640, errors);
+    await openExercise(page, 'Leaves on a Stream', k);
+    const cut = [];
+    for (const t of ['I will mess this up', 'Everyone noticed how nervous I was in the meeting this morning',
+      'My heart is racing and I keep thinking that something terrible is about to happen to my family while I am away, and that I will not cope']) {
+      await ov(page).locator('.thought-input').fill(t);
+      await btn(page, 'Add leaf').tap();
+      await page.waitForTimeout(100);
+      await zoom(page, k);
+      await page.waitForTimeout(600);
+      const leaf = await page.evaluate(t => {
+        const s = document.querySelector('.stream-wrap').getBoundingClientRect();
+        const l = [...document.querySelectorAll('.leaf')].find(x => x.textContent === t);
+        const r = l.getBoundingClientRect(), cs = getComputedStyle(l);
+        return { whole: l.scrollWidth <= l.clientWidth + 1 && l.scrollHeight <= l.clientHeight + 1 && cs.textOverflow !== 'ellipsis' && cs.whiteSpace !== 'nowrap',
+          inside: r.top >= s.top - 8 && r.bottom <= s.bottom + 8, size: `${l.offsetWidth}x${l.offsetHeight} in ${Math.round(s.height)}` };
+      }, t);
+      if (!leaf.whole || !leaf.inside) cut.push(`'${t.slice(0, 24)}…': ${JSON.stringify(leaf)}`);
+    }
+    if (w === 360 && k === 2) await page.screenshot({ path: `${OUT}/e06-leaves-360-200.png` });
+    check(`${w} wide, ${k * 100}% text: Leaves on a Stream shows the whole thought on its leaf, inside the stream`, cut.length === 0, cut.join('; '));
     await page.close();
   }
 

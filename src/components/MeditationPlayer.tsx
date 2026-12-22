@@ -42,6 +42,9 @@ export default function MeditationPlayer({
   // Where the listener is dragging the position slider to, in seconds, until it settles.
   const [scrub, setScrub] = useState<number | null>(null);
   const [, setTick] = useState(0);
+  // What is below the words' area, out of view: the rest of the line on screen ('line': a fade and
+  // a chevron above the controls say so), or only the sounds ('below': a softer fade).
+  const [below, setBelow] = useState<'line' | 'below' | ''>('');
   const speed = settings.speechSpeed;
   const pauseScale = settings.pauseScale;
 
@@ -72,7 +75,18 @@ export default function MeditationPlayer({
   const scrubTimer = useRef<number | undefined>(undefined);
   const bodyRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
-  const transportRef = useRef<HTMLDivElement>(null);
+  const resumedRef = useRef<HTMLDivElement>(null);
+  const soundsRef = useRef<HTMLDivElement>(null);
+  // The listener has scrolled the words themselves (or touched them) since the line began, and
+  // whether that took them on past the line, down to the sounds.
+  const userScrolledRef = useRef(false);
+  const atSoundsRef = useRef(false);
+  // Which line (and whether the "picking up" note was with it) the words were last placed for, and
+  // where they were last scrolled to for it.
+  const placedRef = useRef('');
+  const aimRef = useRef<number | null>(null);
+  // Reaching the end counts once per opening.
+  const countedRef = useRef(false);
 
   const lineId = (i: number) => `${meditation.id}-${i}`;
 
@@ -96,17 +110,20 @@ export default function MeditationPlayer({
     setIndexState(i);
   }
 
-  const { totalSeconds, startsAt, lengths } = useMemo(() => {
+  const { totalSeconds, startsAt, lengths, spoken } = useMemo(() => {
     const starts: number[] = [];
     const each: number[] = [];
+    // How long the voice takes to say each line, without the silence after it.
+    const saying: number[] = [];
     let t = 0;
     segments.forEach(s => {
       const seconds = estimateSeconds([s], speed, pauseScale);
       starts.push(t);
       each.push(seconds);
+      saying.push(Math.max(1, estimateSeconds([{ ...s, pause: 0 }], speed, pauseScale)));
       t += seconds;
     });
-    return { totalSeconds: Math.max(1, t), startsAt: starts, lengths: each };
+    return { totalSeconds: Math.max(1, t), startsAt: starts, lengths: each, spoken: saying };
   }, [segments, speed, pauseScale]);
 
   async function run(from: number, delayMs = 0) {
@@ -423,30 +440,120 @@ export default function MeditationPlayer({
     else if (status === 'playing' || status === 'paused') savePosition(meditation.id, index);
   }, [status, index, meditation.id]);
 
-  // Reaching the end counts as practice, however the player is left afterwards (Finish, ✕ or Back).
+  // Reaching the end counts as practice once per opening, however the player is left afterwards
+  // (Finish, ✕ or Back); a replay with 'Play again' does not count again, as in exercises and SOS.
+  // (Each opening is a new player: App keys it by the meditation and unmounts it on closing.)
   useEffect(() => {
-    if (status === 'done') onComplete();
+    if (status !== 'done' || countedRef.current) return;
+    countedRef.current = true;
+    onComplete();
   }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const busy = status === 'preparing';
 
-  // When the words don't all fit above the controls (large text, a small screen, a long title),
-  // scroll the new line (and the "picking up where you left off" note under it) into view above
-  // them, the title making way. Not while the listener has scrolled on past the words (to the
-  // sounds), and never so far that the line's first words go out of view.
-  useLayoutEffect(() => {
-    const body = bodyRef.current, caption = captionRef.current, transport = transportRef.current;
-    if (!body || !caption || !transport) return;
-    const view = body.getBoundingClientRect();
-    const top = caption.getBoundingClientRect().top;
-    if (top < view.top) return;
-    const note = transport.previousElementSibling;
-    // Layout sizes, not the fading-in line's drawn box (which starts a few pixels lower).
-    const text = caption.firstElementChild as HTMLElement | null;
-    const bottom = note && note !== caption ? note.getBoundingClientRect().bottom : top + (text ?? caption).offsetHeight;
-    const hidden = bottom - Math.min(view.bottom, transport.getBoundingClientRect().top);
-    if (hidden > 1) body.scrollTop += Math.min(hidden, top - view.top);
-  }, [index, busy, showResumed]);
+  /**
+   * Keeps the words in view in their own area above the controls (which never move). A new line
+   * opens with its start in view (the "picking up where you left off" note above it, when shown),
+   * the title making way if needed. A line taller than the area then moves up a row at a time as
+   * it is spoken, so the row being said stays in view, and while more of it is below, the bottom
+   * of the area fades. When the listener scrolls the words, they are left where the listener put
+   * them until the next line, which again opens at its start, unless they have gone on down to
+   * the sounds.
+   */
+  function placeWords() {
+    const body = bodyRef.current, caption = captionRef.current;
+    const text = caption?.firstElementChild as HTMLElement | null | undefined;
+    if (!body || !caption || !text) return;
+    const note = resumedRef.current;
+    // Layout positions within the words (offsetTop), not the fading-in line's drawn box.
+    const start = (note ?? text).offsetTop;
+    const end = text.offsetTop + text.offsetHeight;
+    const room = body.clientHeight;
+    const top = body.scrollTop;
+    const line = `${busy ? 'busy' : index}${note ? '+note' : ''}`;
+    const fresh = line !== placedRef.current;
+    placedRef.current = line;
+
+    if (fresh) aimRef.current = null;
+
+    let target = top;
+    if (fresh && !atSoundsRef.current) userScrolledRef.current = false;
+    if (!userScrolledRef.current) {
+      let onWithVoice = false;
+      if (end - start <= room) {
+        // It fits: scroll as little as needed to show it all.
+        if (start < top) target = start;
+        else if (end > top + room) target = end - room;
+      } else {
+        // Taller than the area: its start first, then on with the voice, a row at a time, keeping
+        // the row being said about two thirds of the way down.
+        const row = parseFloat(getComputedStyle(text).lineHeight) || text.offsetHeight;
+        const c = lineClockRef.current;
+        const said = c.banked + (c.since === null ? 0 : (Date.now() - c.since) / 1000);
+        const progress = busy ? 0 : Math.min(1, said / (spoken[index] ?? 1));
+        const reached = text.offsetTop - start + progress * text.offsetHeight;
+        const ahead = Math.ceil(Math.max(0, reached - room * 0.65) / row) * row;
+        target = start + Math.min(ahead, end - start - room);
+        onWithVoice = ahead > 0;
+      }
+      // Only when the place to be changes (a step already on its way is left to finish).
+      if (target !== aimRef.current && Math.abs(target - top) > 1) {
+        // A step on with the voice glides; a new line, or a size that changed, is placed at once.
+        const glide = onWithVoice && aimRef.current !== null && target > aimRef.current
+          && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (glide) {
+          body.scrollTo({ top: target, behavior: 'smooth' });
+        } else {
+          body.scrollTop = target;
+          // A glide still under way can add one last frame after this: put it back.
+          requestAnimationFrame(() => {
+            if (placedRef.current === line && aimRef.current === target && !userScrolledRef.current) body.scrollTop = target;
+          });
+        }
+      }
+      aimRef.current = target;
+    }
+    setBelow(end > target + room + 1 ? 'line' : body.scrollHeight > target + room + 1 ? 'below' : '');
+  }
+
+  // After every change on screen (a new line, the clock moving on through it, the note going).
+  useLayoutEffect(placeWords);
+  const placeRef = useRef(placeWords);
+  placeRef.current = placeWords;
+
+  // Sizes that change without a render here (the text size, fonts arriving), and the listener's
+  // own scrolling: a scroll by touch, wheel or keys (not a tap) hands the words to them until the
+  // next line.
+  const ended = status === 'done' || status === 'error';
+  useEffect(() => {
+    const body = bodyRef.current, caption = captionRef.current;
+    if (ended || !body || !caption) return;
+    const mine = () => { userScrolledRef.current = true; };
+    const onScroll = () => {
+      const text = caption.firstElementChild as HTMLElement | null;
+      if (!text) return;
+      const bottom = body.scrollTop + body.clientHeight;
+      const end = text.offsetTop + text.offsetHeight;
+      setBelow(end > bottom + 1 ? 'line' : body.scrollHeight > bottom + 1 ? 'below' : '');
+      const sounds = soundsRef.current;
+      if (userScrolledRef.current && sounds) atSoundsRef.current = end <= bottom && sounds.offsetTop < bottom - 24;
+    };
+    const resized = new ResizeObserver(() => placeRef.current());
+    resized.observe(body);
+    resized.observe(caption);
+    const events = ['touchmove', 'wheel', 'keydown'] as const;
+    events.forEach(e => body.addEventListener(e, mine, { passive: true }));
+    body.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      resized.disconnect();
+      events.forEach(e => body.removeEventListener(e, mine));
+      body.removeEventListener('scroll', onScroll);
+      // The words' area is going (the end screen): 'Play again' starts it afresh.
+      userScrolledRef.current = false;
+      atSoundsRef.current = false;
+      placedRef.current = '';
+    };
+  }, [ended]);
 
   // Keeps the clock moving through each sentence and the silence after it.
   useEffect(() => {
@@ -517,6 +624,7 @@ export default function MeditationPlayer({
           <span className="player-sos-space" aria-hidden="true">SOS</span>
         </div>
 
+        {/* The words scroll in their own area; the controls are below it and never move. */}
         <div className="player-body" key="body" ref={bodyRef}>
           <div className="player-title">{meditation.title}</div>
           <div className="player-voice">
@@ -524,6 +632,14 @@ export default function MeditationPlayer({
           </div>
 
           <div className={`player-orb ${status === 'playing' ? 'breathing' : ''}`} />
+
+          {/* Above the line, so it opens in view with it whatever the line's length. */}
+          {showResumed && (
+            <div className="player-resumed" ref={resumedRef}>
+              Picking up where you left off.{' '}
+              <button onClick={startOver}>Start from the beginning</button>
+            </div>
+          )}
 
           <div className="player-caption" aria-live="polite" ref={captionRef}>
             {busy ? (
@@ -537,58 +653,7 @@ export default function MeditationPlayer({
             )}
           </div>
 
-          {showResumed && (
-            <div className="player-resumed">
-              Picking up where you left off.{' '}
-              <button onClick={startOver}>Start from the beginning</button>
-            </div>
-          )}
-
-          {/* Stays on screen (at the bottom) when the words above need scrolling. */}
-          <div className="player-transport" ref={transportRef}>
-            <input
-              type="range"
-              className="slider player-seek"
-              aria-label="Position in the meditation"
-              aria-valuetext={`${clock(shown)} of ${clock(totalSeconds)}`}
-              min={0}
-              max={Math.round(totalSeconds)}
-              step={1}
-              value={Math.round(shown)}
-              disabled={busy}
-              onChange={e => onScrub(Number(e.target.value))}
-            />
-            <div className="player-time">
-              <span>{clock(shown)}</span>
-              <button className="player-restart" onClick={startOver} disabled={busy || (index === 0 && status === 'paused')}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
-                  <path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                Start over
-              </button>
-              <span>{clock(totalSeconds)}</span>
-            </div>
-
-            <div className="player-controls">
-              <button className="player-btn" onClick={() => skip(-1)} disabled={busy} aria-label="Previous line">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
-              </button>
-              {status === 'paused' ? (
-                <button className="player-btn player-btn-main" onClick={resume} aria-label="Resume">
-                  <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
-                </button>
-              ) : (
-                <button className="player-btn player-btn-main" onClick={pause} disabled={busy} aria-label="Pause">
-                  <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z" /></svg>
-                </button>
-              )}
-              <button className="player-btn" onClick={() => skip(1)} disabled={busy} aria-label="Next line">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
-              </button>
-            </div>
-          </div>
-
-          <div className="player-sounds">
+          <div className="player-sounds" ref={soundsRef}>
             <div className="player-sounds-label">Background sounds</div>
             <div className="player-sounds-row">
               {SOUND_LAYERS.map(layer => {
@@ -605,6 +670,51 @@ export default function MeditationPlayer({
                 );
               })}
             </div>
+          </div>
+        </div>
+
+        {/* Seek bar, clock and buttons: a fixed footer, so Pause is in one place for every line.
+            While the line goes on below the words' area, a fade above it says so. */}
+        <div className={`player-transport ${below}`.trim()}>
+          <input
+            type="range"
+            className="slider player-seek"
+            aria-label="Position in the meditation"
+            aria-valuetext={`${clock(shown)} of ${clock(totalSeconds)}`}
+            min={0}
+            max={Math.round(totalSeconds)}
+            step={1}
+            value={Math.round(shown)}
+            disabled={busy}
+            onChange={e => onScrub(Number(e.target.value))}
+          />
+          <div className="player-time">
+            <span>{clock(shown)}</span>
+            <button className="player-restart" onClick={startOver} disabled={busy || (index === 0 && status === 'paused')}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+                <path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Start over
+            </button>
+            <span>{clock(totalSeconds)}</span>
+          </div>
+
+          <div className="player-controls">
+            <button className="player-btn" onClick={() => skip(-1)} disabled={busy} aria-label="Previous line">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
+            </button>
+            {status === 'paused' ? (
+              <button className="player-btn player-btn-main" onClick={resume} aria-label="Resume">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
+              </button>
+            ) : (
+              <button className="player-btn player-btn-main" onClick={pause} disabled={busy} aria-label="Pause">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z" /></svg>
+              </button>
+            )}
+            <button className="player-btn" onClick={() => skip(1)} disabled={busy} aria-label="Next line">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
+            </button>
           </div>
         </div>
       </div>
