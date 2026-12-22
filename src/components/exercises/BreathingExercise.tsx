@@ -428,11 +428,27 @@ const SIGH_PAUSED = 'Resume when you\'re ready. It starts again from the first i
 // so each of the two inhales visibly fills it.
 const SIGH_SIZES = [104, 128, 60];
 const SIGH_REST = 60;
+/** The room the circle and the ring around it take at their largest (128 + 40). */
+export const SIGH_BOX = 168;
+
+/**
+ * The circle's and the ring's sizes (the ring 40px wider than the circle) for each breath, in a box
+ * smaller than SIGH_BOX (SOS at large text on a short phone, see SOSFlow): the circle at rest and
+ * breathed out keeps its 60px, so the count in it keeps its size, and how far it swings out, and the
+ * ring around it, give way in step. In the full box, the sizes as they are.
+ */
+export function sighSizes(box = SIGH_BOX) {
+  const swing = Math.min(1, Math.max(0, (box - SIGH_REST) / (SIGH_BOX - SIGH_REST)));
+  const circle = (size: number) => +(SIGH_REST + (size - SIGH_REST) * swing).toFixed(1);
+  return { circle, ring: (size: number) => +(circle(size) + 40 * swing).toFixed(1) };
+}
 
 // In SOS (autoStart) it starts at once and moves on by itself when done; in the Toolbox it waits
 // for Begin, can be paused, and ends on its own closing screen.
 // `guide` (SOS) is said under the circle the whole time, in place of each breath's own words.
-export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, guide }: ExerciseProps & { autoStart?: boolean; reps?: number; guide?: string }) {
+// `box` (SOS): the room for the circle, where large text on a short phone needs some of it (see
+// sighSizes).
+export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, guide, box = SIGH_BOX }: ExerciseProps & { autoStart?: boolean; reps?: number; guide?: React.ReactNode; box?: number }) {
   const [running, setRunning] = useState(autoStart);
   const [paused, setPaused] = useState(false);
   const [finished, setFinished] = useState(false);
@@ -502,19 +518,20 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
   const moving = running && !paused;
   const current = SIGH_STEPS[step];
   const size = moving ? SIGH_SIZES[step] : SIGH_REST;
+  const fit = sighSizes(box);
   const transition = `${moving ? current.duration : 0.8}s ease-in-out`;
   const label = !running ? 'Ready' : paused ? 'Paused' : current.label;
-  const detail = !running ? SIGH_READY : paused ? SIGH_PAUSED : guide ?? current.detail;
+  const detail = !running ? SIGH_READY : paused ? SIGH_PAUSED : current.detail;
 
   return (
     <div className="breathing-scene" ref={sceneRef} style={squeezed(squeeze)}>
       <div className="breathing-stage">
-        <div className="breathing-ring-wrap sigh-ring-wrap">
+        <div className="breathing-ring-wrap sigh-ring-wrap" style={box < SIGH_BOX ? { width: box, height: box } : undefined}>
           <div
             className="breathing-ring"
             style={{
-              width: size + 40,
-              height: size + 40,
+              width: fit.ring(size),
+              height: fit.ring(size),
               color: '#6B9E7A',
               transition: `width ${transition}, height ${transition}`,
             }}
@@ -522,8 +539,8 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
           <div
             className="breathing-circle"
             style={{
-              width: size,
-              height: size,
+              width: fit.circle(size),
+              height: fit.circle(size),
               backgroundColor: '#6B9E7A59', // a soft fill (35%) inside a solid edge (3.98:1 on the page)
               boxShadow: 'inset 0 0 0 2px #4E7F5C',
               transition: `width ${transition}, height ${transition}`,
@@ -550,7 +567,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
           // name as tall as the longest of the three, so nothing under it moves when one wraps.
           <>
             <Steady className="breathing-phase-label" shown={label} all={SIGH_STEPS.map(s => s.label)} />
-            <div className="breathing-phase-detail">{detail}</div>
+            <div className="breathing-phase-detail">{guide ?? detail}</div>
           </>
         ) : (
           <>

@@ -15,9 +15,11 @@ const path = require('path');
 // breathing circle and 988 on the first screen, 'Get help' a full-size target apart from 'Skip', each
 // step's way on in full view above the one-line 988 footer, Next in one place from 5 to 1), the
 // breathing step's words, 'Call 911' and 'Skip breathing' on the first screen at normal size, 'Chest
-// pain or not safe? Call 911' (a 48px tel:911 link) in full view with 'Skip breathing' and 988 on the
-// first screen of four phones at 100%, 150% and 200% text with the breath's name above them and
-// nothing under it moving from breath to breath, the count inside the
+// pain, trouble breathing, or not safe? Call 911' (a 48px tel:911 link) in full view with 'Skip
+// breathing' 8px under it and 988 on the first screen of six phones from 320x568 to 412x915 at every
+// text size from 100% to 200%, with the breath's name clear above them, what the sigh is above them
+// wherever the circle can give way enough, nothing under them moving from breath to breath, and a line
+// along their top while words run on under them, the count inside the
 // breathing circle through a whole sigh at any text size, 988 pinned on 'Get
 // help' too, the round SOS button clears the tab bar at any text size, the SOS pill is on Welcome,
 // Settings, Check-in history and Voice & sounds, opening SOS from them closes them cleanly, and
@@ -318,8 +320,8 @@ const sosStep = page => page.evaluate(() => {
     await page.close();
   }
 
-  // ── At normal text size: the breathing step's words, 'Call 911' and 'Skip breathing' on the first
-  // screen, staying put from one breath to the next
+  // ── At normal text size: the breathing step's words (what the sigh is first), 'Call 911' and
+  // 'Skip breathing' 8px under it on the first screen, staying put from one breath to the next
   for (const w of [360, 320]) {
     const page = await open(browser, w, 640, errors);
     await page.locator('.sos-fab').click();
@@ -338,8 +340,8 @@ const sosStep = page => page.evaluate(() => {
     });
     const first = await at();
     if (w === 360) await page.screenshot({ path: `${OUT}/s00-sos-breathe-360-100.png` });
-    check(`${w} wide, 100%: 'Breathe with the circle…', 'Call 911' and 'Skip breathing' are on the first screen, above 988`,
-      /Breathe with the circle/.test(first.words) && first.wordsEnd <= first.call[0] && first.call[1] <= first.skip[0] && first.skip[1] <= first.footer, JSON.stringify(first));
+    check(`${w} wide, 100%: 'Two breaths in, one long breath out…', 'Call 911' and 'Skip breathing' (8px under it) are on the first screen, above 988`,
+      /^Two breaths in, one long breath out\. .*with the circle\.$/.test(first.words) && first.wordsEnd <= first.call[0] && first.call[1] + 8 <= first.skip[0] && first.skip[1] <= first.footer, JSON.stringify(first));
     await page.getByText('Top-up inhale').waitFor({ timeout: 6000 });
     const later = await at();
     check(`${w} wide, 100%: the words, 'Call 911' and 'Skip breathing' stay in place from one breath to the next`,
@@ -347,19 +349,32 @@ const sosStep = page => page.evaluate(() => {
     await page.close();
   }
 
-  // ── The first SOS screen at 100%, 150% and 200% text, the phone's own way (every font size and px
-  // line height multiplied as the style sheet loads, tests/layout/capture.cjs), on four phones:
-  // 'Chest pain or not safe? Call 911' (tel:911, a 48px target) in full view and not covered, with
-  // 'Skip breathing' under it and 'Call 988' pinned below; the breath's name clear above them; the
-  // words that go on under them fading into them. At 200% on the two short phones, nothing under the
-  // breath's name moves when 'Top-up inhale' comes (it wraps on the narrower one).
+  // ── The first SOS screen at every text size from 100% to 200%, the phone's own way (every font size
+  // and px line height multiplied as the style sheet loads, tests/layout/capture.cjs), on six phones
+  // from 320x568 and 360x560 to 412x915:
+  // - when to call 911 instead, by name (chest pain, trouble breathing, not safe), as a tel:911 link
+  //   at least 48px tall, in full view and not covered, with 'Skip breathing' at least 8px under it
+  //   and 'Call 988' pinned below;
+  // - the breath's name clear of 911, 'Skip breathing' and their fade: 'First inhale', and
+  //   'Top-up inhale' too when it comes, with nothing under it moving;
+  // - what the sigh is ('Two breaths in, one long breath out.') in full view above their fade
+  //   wherever the circle can give way enough for it: everywhere but the two shortest phones at 175%
+  //   and over, where the breath's name is what has the room;
+  // - the circle's full room (168px) at 100% text, and never less than 100px;
+  // - a line along the top of the bar whenever words run on under it, none where nothing is under
+  //   it, kept up to date as it scrolls: gone at the end, back at the top.
+  // Then a 360x640 phone at 200% made 412x915 and back (a window resized): the circle's room and the
+  // line follow.
   {
     const C = require('../layout/capture.cjs');
+    const PHONES = [[320, 568], [320, 640], [360, 560], [360, 640], [393, 851], [412, 915]];
+    const TEXT = [1, 1.15, 1.3, 1.5, 1.75, 2];
     const RUNS = [];
-    for (const [w, h] of [[320, 640], [360, 640], [393, 851], [412, 915]]) for (const k of [1, 1.5, 2]) RUNS.push([w, h, k]);
+    for (const [w, h] of PHONES) for (const k of TEXT) RUNS.push([w, h, k]);
     const firstScreen = page => page.evaluate(() => {
       const q = s => document.querySelector(s);
-      const sc = q('.sos-overlay .exercise-scroll').getBoundingClientRect();
+      const scroll = q('.sos-overlay .exercise-scroll');
+      const sc = scroll.getBoundingClientRect();
       const footer = q('.sos-footer').getBoundingClientRect();
       const call = q('.sos-overlay a[href="tel:911"]');
       const skip = [...document.querySelectorAll('.sos-overlay button')].find(b => b.textContent.trim() === 'Skip breathing');
@@ -391,20 +406,51 @@ const sosStep = page => page.evaluate(() => {
       }
       const fadeH = fade ? parseFloat(fade.height) : 0;
       const top = bar ? bar.getBoundingClientRect().top : sc.bottom;
+      // What the sigh is: its words, as laid out.
+      const howto = q('.sos-overlay .sos-howto');
+      const hr = document.createRange();
+      if (howto) hr.selectNodeContents(howto);
+      const hb = howto && hr.getBoundingClientRect();
+      // What is under the bar: the breathing's words (their lines, not the space under them), or its
+      // boxes at all.
+      const scene = q('.sos-overlay .breathing-scene');
+      const texts = document.createTreeWalker(scene, NodeFilter.SHOW_TEXT);
+      let wordsEnd = -Infinity;
+      for (let t; (t = texts.nextNode());) {
+        if (!t.textContent.trim() || getComputedStyle(t.parentElement).visibility !== 'visible') continue;
+        const tr = document.createRange();
+        tr.selectNodeContents(t);
+        for (const l of tr.getClientRects()) wordsEnd = Math.max(wordsEnd, l.bottom);
+      }
       const R = n => Math.round(n);
       return {
         text: call ? call.textContent.replace(/\s+/g, ' ').trim() : null,
         call: r && { top: R(r.top), bottom: R(r.bottom), h: R(r.height), inView: inView(r), hit: hits(call) && hits(call.querySelector('.sos-911-call') || call) },
         skip: { top: R(k.top), bottom: R(k.bottom), h: R(k.height), inView: inView(k), hit: hits(skip) },
+        gap: Math.round((k.top - r.bottom) * 10) / 10,
         footer: { top: R(footer.top), bottom: R(footer.bottom), onScreen: footer.top >= sc.bottom - 0.5 && footer.bottom <= innerHeight + 0.5, call988: /Call 988/.test(q('.sos-footer').textContent) },
         bar: R(top), fade: fade && /gradient/.test(fade.backgroundImage) ? fadeH : 0,
         // Its ink above the bar, and above the fade too.
         name: { text: label.textContent, ink: R(inkBottom), aboveBar: inkBottom <= top + 0.5, clear: inkBottom <= top - fadeH + 0.5 },
+        howto: howto && { text: howto.textContent, bottom: R(hb.bottom), clear: hb.bottom <= top - fadeH + 0.5 },
+        room: R(q('.sos-overlay .breathing-ring-wrap').getBoundingClientRect().height),
         guideTop: R(q('.sos-overlay .breathing-phase-detail').getBoundingClientRect().top),
-        runsOn: q('.sos-overlay .exercise-scroll').scrollHeight > q('.sos-overlay .exercise-scroll').clientHeight,
+        wordsUnder: wordsEnd > top + 0.5,
+        nothingUnder: scene.getBoundingClientRect().bottom <= top + 0.5,
+        line: !!bar && /inset/.test(getComputedStyle(bar).boxShadow) && !/rgba\(0, 0, 0, 0\)/.test(getComputedStyle(bar).boxShadow),
+        runsOn: scroll.scrollHeight > scroll.clientHeight,
       };
     });
-    const runs = await Promise.all(RUNS.map(async ([w, h, k]) => {
+    // The line along the bar's top, at the end of the scroll and back at its top.
+    const lineAt = (page, where) => page.evaluate(async where => {
+      const scroll = document.querySelector('.sos-overlay .exercise-scroll');
+      scroll.scrollTop = where === 'end' ? scroll.scrollHeight : 0;
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await new Promise(r => setTimeout(r, 50));
+      const bar = document.querySelector('.sos-skip-bar');
+      return /inset/.test(getComputedStyle(bar).boxShadow);
+    }, where);
+    const one = async ([w, h, k]) => {
       const page = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: true });
       page.on('pageerror', e => errors.push(e.message));
       await page.addInitScript(() => {
@@ -420,38 +466,74 @@ const sosStep = page => page.evaluate(() => {
       await page.getByText('This feeling will pass.').waitFor();
       await page.waitForTimeout(400); // the overlay slides in
       const first = await firstScreen(page);
-      await page.screenshot({ path: `${OUT}/s07-sos-911-${w}x${h}-${k * 100}.png` });
-      let later = null;
-      if (k === 2 && h === 640) {
-        await page.getByText('Top-up inhale', { exact: true }).waitFor({ timeout: 8000 });
-        later = await firstScreen(page);
-        await page.screenshot({ path: `${OUT}/s07-sos-911-${w}x${h}-${k * 100}-topup.png` });
-      }
+      await page.screenshot({ path: `${OUT}/s07-sos-911-${w}x${h}-${Math.round(k * 100)}.png` });
+      await page.getByText('Top-up inhale', { exact: true }).waitFor({ timeout: 8000 });
+      const later = await firstScreen(page);
+      if (k === 2) await page.screenshot({ path: `${OUT}/s07-sos-911-${w}x${h}-${k * 100}-topup.png` });
+      const scrolled = first.line ? { end: await lineAt(page, 'end'), top: await lineAt(page, 'top') } : null;
       await page.close();
-      return { w, h, k, first, later };
-    }));
-    for (const { w, h, k, first: m, later } of runs) {
-      const pc = `${w}x${h}, ${k * 100}%`;
-      check(`${pc}: 'Chest pain or not safe? Call 911' (tel:911, at least 48px tall) is in full view on the first SOS screen, not covered, with 'Skip breathing' under it and 'Call 988' pinned below`,
-        m.text === 'Chest pain or not safe? Call 911' && m.call && m.call.inView && m.call.hit && m.call.h >= 48 &&
-        m.skip.inView && m.skip.hit && m.skip.h >= 48 && m.skip.top >= m.call.bottom - 0.5 && m.footer.onScreen && m.footer.call988, JSON.stringify(m));
-      check(`${pc}: the breath's name is clear above 911 and 'Skip breathing' (and their fade), and words that go on under them fade into them`,
-        m.name.clear && m.fade >= 8, JSON.stringify({ name: m.name, bar: m.bar, fade: m.fade, runsOn: m.runsOn }));
-      if (later) {
-        // On the narrower phone it takes two lines, and the start of the fade may touch the second.
-        check(`${pc}: when 'Top-up inhale' comes, its words are above 911 and 'Skip breathing', not under them, and nothing under it moves`,
-          later.name.text === 'Top-up inhale' && later.name.aboveBar && (w === 320 || later.name.clear) && later.guideTop === m.guideTop && later.call.top === m.call.top && later.skip.top === m.skip.top,
-          JSON.stringify({ first: { name: m.name, guide: m.guideTop, call: m.call.top, skip: m.skip.top }, later: { name: later.name, guide: later.guideTop, call: later.call.top, skip: later.skip.top, bar: later.bar } }));
-      }
+      return { w, h, k, first, later, scrolled };
+    };
+    const runs = [];
+    for (let i = 0; i < RUNS.length; i += 12) runs.push(...await Promise.all(RUNS.slice(i, i + 12).map(one)));
+    const short = (w, h) => h <= 568;
+    const unseen = [], lines = [];
+    for (const { w, h, k, first: m, later, scrolled } of runs) {
+      const pc = `${w}x${h}, ${Math.round(k * 100)}%`;
+      check(`${pc}: 'Chest pain, trouble breathing, or not safe? Call 911' (tel:911, at least 48px tall) is in full view on the first SOS screen, not covered, with 'Skip breathing' at least 8px under it and 'Call 988' pinned below`,
+        m.text === 'Chest pain, trouble breathing, or not safe? Call 911' && m.call && m.call.inView && m.call.hit && m.call.h >= 48 &&
+        m.skip.inView && m.skip.hit && m.skip.h >= 48 && m.gap >= 8 && m.footer.onScreen && m.footer.call988, JSON.stringify(m));
+      check(`${pc}: 'First inhale' is clear above 911 and 'Skip breathing' (and their fade), and the circle has ${k === 1 ? 'its full room (168px)' : 'at least 100px of room'}`,
+        m.name.text === 'First inhale' && m.name.clear && m.fade >= 8 && (k === 1 ? m.room === 168 : m.room >= 100), JSON.stringify({ name: m.name, bar: m.bar, fade: m.fade, room: m.room }));
+      check(`${pc}: when 'Top-up inhale' comes, it is clear above 911 and 'Skip breathing' (and their fade), and nothing under it moves`,
+        later.name.text === 'Top-up inhale' && later.name.clear && later.guideTop === m.guideTop && later.call.top === m.call.top && later.skip.top === m.skip.top && later.room === m.room,
+        JSON.stringify({ first: { name: m.name, guide: m.guideTop, call: m.call.top, skip: m.skip.top, room: m.room }, later: { name: later.name, guide: later.guideTop, call: later.call.top, skip: later.skip.top, bar: later.bar, room: later.room } }));
+      if (!(short(w, h) && k >= 1.75) && !(m.howto && m.howto.text === 'Two breaths in, one long breath out.' && m.howto.clear)) unseen.push(`${pc}: ${JSON.stringify(m.howto)} bar ${m.bar} fade ${m.fade} room ${m.room}`);
+      // Words under the bar: the line, and none once scrolled to the end. Nothing under it: no line.
+      if (m.wordsUnder && !(m.line && scrolled && !scrolled.end && scrolled.top)) lines.push(`${pc}: words under the bar, line ${m.line}, scrolled ${JSON.stringify(scrolled)}`);
+      if (m.nothingUnder && m.line) lines.push(`${pc}: nothing under the bar, but a line`);
     }
+    check("What the sigh is ('Two breaths in, one long breath out.') is in full view on the first SOS screen above 911 and 'Skip breathing' at every text size on every phone, but the two shortest at 175% and 200%",
+      unseen.length === 0 && runs.some(r => r.w === 360 && r.h === 640 && r.k === 2), unseen.join('; '));
+    check('A line along the top of 911 and Skip breathing says there is more where words run on under them, none where nothing is under them, and it goes at the end of the scroll and comes back at its top',
+      lines.length === 0 && runs.filter(r => r.first.wordsUnder).length >= 10 && runs.filter(r => r.first.nothingUnder).length >= 10, lines.join('; '));
+
+    // A window resized while breathing: the circle's room and the line follow it.
+    const page = await browser.newPage({ viewport: { width: 360, height: 640 }, hasTouch: true });
+    page.on('pageerror', e => errors.push(e.message));
+    await page.addInitScript(() => {
+      localStorage.clear();
+      localStorage.setItem('ac-settings', JSON.stringify({ onboarded: true }));
+      window.speechSynthesis.speak = () => {};
+      window.speechSynthesis.cancel = () => {};
+    });
+    await page.addInitScript(C.textZoomInit, 2);
+    await page.goto(URL);
+    await page.locator('.nav').waitFor();
+    await page.locator('.sos-fab').click();
+    await page.getByText('This feeling will pass.').waitFor();
+    await page.waitForTimeout(400);
+    const seen = [await firstScreen(page)];
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.waitForTimeout(300);
+    seen.push(await firstScreen(page));
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.waitForTimeout(300);
+    seen.push(await firstScreen(page));
+    await page.close();
+    const [a, b, c] = seen;
+    check('360x640 at 200% made 412x915 and back: the circle gets back its full room and the line goes where everything fits, and both come back as they were',
+      a.line && a.room < 168 && a.howto.clear && !b.line && b.nothingUnder && b.room === 168 && c.line && c.room === a.room && c.howto.clear && c.name.clear,
+      JSON.stringify(seen.map(m => ({ room: m.room, line: m.line, howto: m.howto, name: m.name.clear }))));
   }
 
   // ── The count in the middle of the breathing circle, through one whole sigh (11 seconds, real
   // time, every frame): at 100% as it was (52px, full size, centred); at 150%, 175% and 200%, on a
-  // short and a tall phone, the digit's ink (its outline from the font, as drawn, transform and all)
-  // stays inside the circle's 2px edge, the circle at its smallest included.
+  // short and a tall phone, and at 200% on the two shortest (where the circle gives way), the digit's
+  // ink (its outline from the font, as drawn, transform and all) stays inside the circle's 2px edge,
+  // the circle at its smallest included, and is drawn no smaller than at 100%.
   {
-    const RUNS = [[360, 640, 1], [360, 640, 1.5], [360, 640, 1.75], [360, 640, 2], [412, 915, 1.75], [412, 915, 2]];
+    const RUNS = [[360, 640, 1], [360, 640, 1.5], [360, 640, 1.75], [360, 640, 2], [412, 915, 1.75], [412, 915, 2], [320, 568, 2], [360, 560, 2]];
     const runs = await Promise.all(RUNS.map(async ([w, h, k]) => {
       const page = await open(browser, w, h, errors);
       await zoom(page, k);
@@ -501,8 +583,9 @@ const sosStep = page => page.evaluate(() => {
         check(`${pc}: the count in the breathing circle is as before (52px, full size, centred) and inside the circle through a whole sigh`,
           whole && m.fs === 52 && m.scale === 1 && m.off <= 2 && m.worst.margin >= 0, JSON.stringify(m));
       } else {
-        check(`${pc}: through a whole sigh, the count's digit stays inside the circle's edge, the circle at its smallest included`,
-          whole && m.worst.margin >= 0 && m.off <= 2, JSON.stringify(m));
+        // Where the circle gives way on a short phone, it keeps its size at rest, and the count its size.
+        check(`${pc}: through a whole sigh, the count's digit stays inside the circle's edge, the circle at its smallest included, and is drawn no smaller than at 100%`,
+          whole && m.worst.margin >= 0 && m.off <= 2 && m.fs * m.scale >= 52 - 0.5, JSON.stringify(m));
       }
     }
   }

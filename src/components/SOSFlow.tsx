@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { PhysiologicalSigh } from './exercises/BreathingExercise';
+import { RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { PhysiologicalSigh, SIGH_BOX } from './exercises/BreathingExercise';
 import { Settings } from '../types';
 import CrisisLines, { PhoneIcon, SupportLink } from './CrisisLines';
 import { canDial, showDial, telHref } from '../lib/phone';
@@ -21,6 +21,113 @@ const ACCEPT_LINES = [
   'Feel your feet on the floor. You are still here, and so is the ground.',
 ];
 
+// The least room the breathing circle is given on a short phone at large text (see sighSizes): its
+// swing narrows to about a third of the full one, and it keeps its size at rest. And the room it keeps
+// before the heading and the breath's name are set smaller instead (its swing about three quarters).
+const BOX_LEAST = 100;
+const BOX_EASY = 140;
+
+/**
+ * The breathing step at large text on a short phone, where not everything fits above 911 and 'Skip
+ * breathing' (pinned to the bottom of the screen) and their fade: room is made, only as much as
+ * needed, so that what the sigh is (the guide's first sentence, .sos-howto) is on the first screen,
+ * or where even that is not enough, the breath's name (as tall as the longest of the three). The
+ * circle's room gives way first (to no less than BOX_EASY); beyond that, the heading and the breath's
+ * name are set smaller (.sos-tight), and the circle gives way again as needed (to no less than
+ * BOX_LEAST). Measured as the phone lays it out, both ways, so it holds for any font, text size and
+ * screen; worked out before anything is drawn and kept from breath to breath, so nothing moves. At
+ * the normal text size it all fits as it is.
+ */
+function useBreatheRoom(scrollRef: RefObject<HTMLDivElement>, on: boolean) {
+  const [room, setRoom] = useState({ box: SIGH_BOX, tight: false });
+  const roomRef = useRef(room);
+  useLayoutEffect(() => {
+    const sc = scrollRef.current;
+    if (!on || !sc) return;
+    const measure = () => {
+      const q = (sel: string) => sc.querySelector<HTMLElement>(sel);
+      const bar = q('.sos-skip-bar'), ring = q('.breathing-ring-wrap'), name = q('.breathing-phase-label-box');
+      if (!bar || !ring || !name) return;
+      const howto = q('.sos-howto');
+      // How far below the clear part of the first screen (above the bar where it is pinned to the
+      // bottom, and above its fade) what the sigh is (its words, not the space under their last line)
+      // and the breath's name would end with the circle in its full room: with the heading and the
+      // name at their size, or smaller. Laid out each way in turn, and put back, before anything is
+      // drawn.
+      const over = (tight: boolean) => {
+        sc.classList.toggle('sos-tight', tight);
+        const fade = parseFloat(getComputedStyle(bar, '::before').height) || 0;
+        const clear = sc.clientHeight - bar.offsetHeight - fade;
+        const top = sc.getBoundingClientRect().top - sc.scrollTop;
+        const below = (r: DOMRect) => r.bottom - top + SIGH_BOX - ring.offsetHeight - clear;
+        const words = document.createRange();
+        if (howto) words.selectNodeContents(howto);
+        return { how: howto ? below(words.getBoundingClientRect()) : Infinity, name: below(name.getBoundingClientRect()) };
+      };
+      const was = sc.classList.contains('sos-tight');
+      const full = over(false), small = over(true);
+      sc.classList.toggle('sos-tight', was);
+      // The circle's room that leaves room for this, or 0 where it cannot give that much.
+      const boxFor = (need: number) => need <= SIGH_BOX - BOX_LEAST ? Math.floor(SIGH_BOX - Math.max(0, need)) : 0;
+      const next =
+        boxFor(full.how) >= BOX_EASY ? { box: boxFor(full.how), tight: false }
+        : boxFor(small.how) ? { box: boxFor(small.how), tight: true }
+        : boxFor(full.name) >= BOX_EASY ? { box: boxFor(full.name), tight: false }
+        : { box: boxFor(small.name) || BOX_LEAST, tight: true };
+      if (next.box === roomRef.current.box && next.tight === roomRef.current.tight) return;
+      roomRef.current = next;
+      setRoom(next);
+    };
+    measure();
+    const resized = new ResizeObserver(measure);
+    resized.observe(sc);
+    for (const el of sc.children) resized.observe(el);
+    return () => resized.disconnect();
+  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  return room;
+}
+
+/**
+ * Whether a step goes on under its pinned bar (or below the screen, under it), kept up to date as it
+ * scrolls, as anything in it changes size and as its lines come in: the bar then has a line along its
+ * top, so a screen that goes on does not look complete where the words happen to be cut between two
+ * lines (the fade then has nothing to fade). At the end of the scroll, or where it all fits, no line.
+ */
+function useMoreBelow(scrollRef: RefObject<HTMLDivElement>, key: string) {
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const sc = scrollRef.current;
+    if (!sc) return;
+    const check = () => {
+      const bar = sc.querySelector<HTMLElement>('.sos-main-bar');
+      let under = false;
+      if (bar && bar.parentElement) {
+        const b = bar.getBoundingClientRect();
+        const end = sc.getBoundingClientRect().bottom;
+        for (const el of bar.parentElement.children) {
+          if (el === bar) continue;
+          const r = el.getBoundingClientRect();
+          // What comes before the bar, reaching under it; what comes after it, below the screen.
+          if (r.height > 0 && r.bottom > b.top + 1 && (r.top < b.top || r.bottom > end + 1)) under = true;
+        }
+      }
+      setMore(under);
+    };
+    check();
+    const resized = new ResizeObserver(check);
+    resized.observe(sc);
+    for (const el of sc.children) resized.observe(el);
+    sc.addEventListener('scroll', check, { passive: true });
+    sc.addEventListener('animationend', check);
+    return () => {
+      resized.disconnect();
+      sc.removeEventListener('scroll', check);
+      sc.removeEventListener('animationend', check);
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return more;
+}
+
 interface Props {
   settings: Settings;
   onClose: () => void;
@@ -39,6 +146,8 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
   useEffect(() => {
     scrollRef.current?.scrollTo(0, 0);
   }, [step, groundIdx]);
+  const room = useBreatheRoom(scrollRef, step === 'breathe');
+  const more = useMoreBelow(scrollRef, `${step}-${groundIdx}`);
 
   useEffect(() => {
     if (step === 'calmer' && !counted.current) {
@@ -82,24 +191,27 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
           )}
         </div>
 
-        <div className="exercise-scroll" ref={scrollRef}>
+        <div className={`exercise-scroll${more ? ' sos-more' : ''}${step === 'breathe' && room.tight ? ' sos-tight' : ''}`} ref={scrollRef}>
           {step === 'breathe' && (
             <>
               <div className="sos-heading sos-breathe-heading">This feeling will pass.</div>
               {/* The circle comes first, so it is on the first screen even with large text. What to do
                   stays the same under it the whole time (the count is inside the circle, the breath's
-                  name keeps the room of the longest), so nothing under it ever moves. */}
+                  name keeps the room of the longest), so nothing under it ever moves. What the sigh is
+                  comes first in the guide, short enough to be on the first screen at large text with
+                  the breath's name (see useBreatheRoom). */}
               <PhysiologicalSigh
                 onComplete={() => setStep('ground')}
                 autoStart
                 reps={3}
-                guide="Breathe with the circle. Two breaths in through your nose, one long breath out."
+                box={room.box}
+                guide={<><span className="sos-howto">Two breaths in, one long breath out.</span> In through your nose, with the circle.</>}
               />
-              {/* What breathing cannot help, and the way on from breathing, stay in view together like a
-                  step's main button, above 'Call 988', at any text size: whatever the screen has no
-                  room for scrolls under them. */}
+              {/* When to call 911 instead (what breathing cannot help), and the way on from breathing,
+                  stay in view together like a step's main button, above 'Call 988', at any text size:
+                  whatever the screen has no room for scrolls under them. */}
               <div className="sos-main-bar sos-skip-bar">
-                <a className="sos-911" href="tel:911"><span>Chest pain or not safe? <span className="sos-911-call">Call 911</span></span></a>
+                <a className="sos-911" href="tel:911"><span>Chest pain, trouble breathing, or not safe? <span className="sos-911-call">Call 911</span></span></a>
                 {skip('Skip breathing', 'ground')}
               </div>
             </>

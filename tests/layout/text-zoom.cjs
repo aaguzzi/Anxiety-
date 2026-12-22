@@ -3,7 +3,9 @@
 // - every element's font size, and every line height in px, is its size at 100% text times the
 //   text scale, at 130% and 200%: sizes from the style sheet, sizes the app writes on elements (an
 //   exercise's steps, including one drawn after a tap), the browser's own sizes for fields and
-//   switches (Settings, the history's month picker), the player and SOS;
+//   switches (Settings, the history's month picker), the player and SOS (where large text on a short
+//   phone has the breathing step's heading and breath's name set smaller, each is compared with its
+//   own size at 100% set the same way);
 // - the page is never laid out at 100% text on the way, so a scroll position set by the app or by a
 //   tap stays where a phone would have it: the Toolbox's chip row keeps 'Mindful' in view once it
 //   is tapped, and the player places a line where it should at 320x640 (a line taller than the
@@ -21,21 +23,31 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  
 const V = (w, h, text) => ({ id: `${w}x${h}@${text}`, w, h, text });
 
 // Each element's font size and line height, keyed by its tag, classes, own words and place among
-// elements with the same, so the same element can be found at another text size.
-const sizes = page => page.evaluate(() => {
+// elements with the same, so the same element can be found at another text size. SOS's breathing
+// step sets its heading and the breath's name smaller where large text on a short phone needs the
+// room (.sos-tight, from the layout, with the classes that say whether a step goes on under its bar
+// left out of the key): `tight` lays the screen out that way at 100% too, so each element is compared
+// with its own size at 100% in the same state.
+const STATE = /^sos-(tight|more)$/;
+const sizes = (page, tight = false) => page.evaluate(({ tight, state }) => {
+  const STATE = new RegExp(state);
+  const scroll = document.querySelector('.sos-overlay .exercise-scroll');
+  const had = scroll && scroll.classList.contains('sos-tight');
+  if (tight && scroll) scroll.classList.add('sos-tight');
   const seen = new Map();
   const out = {};
   for (const el of document.querySelectorAll('html, body, body *')) {
     if (el instanceof SVGElement || /^(SCRIPT|STYLE|LINK|META|TITLE|NOSCRIPT|TEMPLATE|BR)$/.test(el.tagName)) continue;
     const words = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue).join('').trim().slice(0, 30);
-    const base = `${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').trim().split(/\s+/).join('.')}|${words}`;
+    const base = `${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').trim().split(/\s+/).filter(c => !STATE.test(c)).join('.')}|${words}`;
     const n = (seen.get(base) || 0) + 1;
     seen.set(base, n);
     const cs = getComputedStyle(el);
-    out[`${base}#${n}`] = { fs: parseFloat(cs.fontSize), lh: cs.lineHeight, own: !!(el.getAttribute('style') || '').match(/font-size/) };
+    out[`${base}#${n}`] = { fs: parseFloat(cs.fontSize), lh: cs.lineHeight, own: !!(el.getAttribute('style') || '').match(/font-size/), tight: !!el.closest('.sos-tight') };
   }
+  if (tight && scroll && !had) scroll.classList.remove('sos-tight');
   return out;
-});
+}, { tight, state: STATE.source });
 
 const SCREENS = [
   ['Home', { seed: { demo: true } }, async s => { await s.load(); }],
@@ -97,9 +109,11 @@ async function open(browser, v, sc, go) {
     const at = {};
     const errors = [];
     let stats = null;
+    let tight = {};
     for (const k of [1, 1.3, 2]) {
       const { c, page } = await open(browser, V(360, 640, k), sc, go);
       at[k] = await sizes(page);
+      if (k === 1) tight = await sizes(page, true);
       if (k === 2) stats = await page.evaluate(() => window.__textZoom);
       errors.push(...c.errors);
       await c.context.close();
@@ -107,19 +121,23 @@ async function open(browser, v, sc, go) {
     for (const k of [1.3, 2]) {
       let compared = 0;
       let own = 0;
+      let smaller = 0;
       const wrong = [];
       for (const [key, x] of Object.entries(at[k])) {
-        const base = at[1][key];
+        const base = (x.tight ? tight : at[1])[key];
         if (!base) continue;
         compared++;
         if (x.own) own++;
+        if (x.tight) smaller++;
         const fsOk = Math.abs(x.fs - base.fs * k) <= 0.02;
         const lhOk = base.lh === 'normal' ? x.lh === 'normal' : Math.abs(parseFloat(x.lh) - parseFloat(base.lh) * k) <= 0.05;
         if (!fsOk || !lhOk) wrong.push(`${key}: ${base.fs}/${base.lh} -> ${x.fs}/${x.lh}`);
       }
       const needOwn = /Soften/.test(name);
+      // SOS at 200% on this phone has its breathing step's heading and name set smaller.
+      const needSmaller = name === 'SOS' && k === 2;
       check(`${name} at ${k * 100}% text: every font size and px line height is the 100% one times ${k}`,
-        wrong.length === 0 && compared > 40 && (!needOwn || own > 0), { compared, withTheAppsOwnSize: own, wrong: wrong.slice(0, 4) });
+        wrong.length === 0 && compared > 40 && (!needOwn || own > 0) && (!needSmaller || smaller > 0), { compared, withTheAppsOwnSize: own, setSmaller: smaller, wrong: wrong.slice(0, 4) });
     }
     if (name === 'Home') {
       check("the style sheet's sizes are all ones the capture can multiply, and it was multiplied before the app drew",

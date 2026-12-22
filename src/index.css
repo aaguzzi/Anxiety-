@@ -1672,9 +1672,14 @@ html, body, #root {
 /* The breathing step's bar: 911 for what breathing cannot help, then 'Skip breathing', the way on,
    both held in view like a main button at any text size. */
 .sos-main-bar.sos-skip-bar { --bar-fade: 12px; padding-top: 0; }
+/* Where the step goes on under the bar (or below the screen), a line along the bar's top says so
+   (SOSFlow's useMoreBelow), whether or not a line of words is cut by it. It takes no room, so nothing
+   moves when it comes and goes. */
+.sos-more .sos-main-bar { box-shadow: inset 0 1px 0 var(--border); }
 
-/* 'Chest pain or not safe? Call 911': a quiet line, not a button, under the breathing and above
-   'Skip breathing'. A 48px target (distress path), only as wide as its words. */
+/* 'Chest pain, trouble breathing, or not safe? Call 911': a quiet line, not a button, under the
+   breathing and 8px above 'Skip breathing', so a thumb that lands a little high on Skip does not open
+   the dialler. A 48px target (distress path), only as wide as its words. */
 .sos-911 {
   display: flex;
   align-items: center;
@@ -1682,7 +1687,7 @@ html, body, #root {
   width: fit-content;
   max-width: 100%;
   min-height: 48px;
-  margin: 0 auto;
+  margin: 0 auto 8px;
   padding: 4px 8px;
   font-size: 13px;
   line-height: 1.25;
@@ -2327,7 +2332,7 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 /* The breathing circle sits right under the heading, closer together than in the Toolbox, so the
    circle and what to do are on the first screen of a small phone above 911 and 'Skip breathing',
    and the circle and the breath's name are even at large text. The ring is as big as it gets
-   (128 + 40). */
+   (128 + 40), less where large text on a short phone needs the room (SOSFlow's useBreatheRoom). */
 .sos-overlay .breathing-scene { gap: 8px; padding: 0; }
 .sos-overlay .breathing-ring-wrap { width: 168px; height: 168px; }
 .sos-overlay .breathing-cycle-info { color: var(--text-2); }
@@ -2338,6 +2343,9 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 .sos-overlay .breathing-phase-label-box { margin-inline: -12px; padding-block: 4.8px; }
 .sos-overlay .breathing-phase-label,
 .sos-overlay .breathing-phase-label-room { line-height: 1.1; }
+/* What the sigh is, the guide's first sentence, on lines of its own above the rest, so where the bar
+   cuts the guide at large text it cuts between sentences. */
+.sos-howto { display: block; }
 .sos-overlay .sos-breathe-heading { line-height: 1.15; padding-block: 1.3px; }
 /* The count is in the middle of the circle, so nothing under it moves when it comes and goes (see
    .breathing-ring-wrap > .breathing-countdown). */
@@ -2396,6 +2404,15 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   .sos-overlay .sos-done .completion-icon,
   .sos-overlay .sos-support-sub { display: none; }
 }
+/* At large text on a short phone, where the breathing circle would otherwise give up more than a
+   little of its room (SOSFlow's useBreatheRoom), the breathing step's heading (still the largest
+   words on it) and the breath's name (one line even at 200% on a 320-wide phone) are set smaller, and
+   'Skip breathing' sits a little closer to 988, so the breath's name and what the sigh is stay on the
+   first screen above 911 and 'Skip breathing'. */
+.sos-tight .sos-breathe-heading { font-size: 20px; }
+.sos-tight .breathing-phase-label,
+.sos-tight .breathing-phase-label-room { font-size: 20px; }
+.sos-tight .sos-skip-bar { padding-bottom: 4px; }
 
 .sos-footer-btn {
   min-height: 48px;
