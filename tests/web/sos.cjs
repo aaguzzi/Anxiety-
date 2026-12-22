@@ -7,10 +7,13 @@ const path = require('path');
 // dial-corpus.cjs: extensions however they are written, letters in any case, a helpline's name or
 // hours after its number, any kind of dash or space, two numbers, an address before it, exit codes;
 // on every generated way of writing a person's mobile and landline in each country it covers, with
-// every kind of note after it (dial-variants.cjs); that no digit is ever left out without Settings
-// saying so, over both; and on 'Get help' and in Settings for contacts saved as '211 (United Way)',
+// every kind of note after it or hours before it, and two numbers in one field (dial-variants.cjs);
+// that no digit is ever left out without Settings saying so, over both; that Settings warns plainly
+// whenever the field holds anything but one plain phone number, and never for one; and on 'Get help'
+// (which just dials, with no warning) and in Settings for contacts saved as '211 (United Way)',
 // '116 123 (24/7)', '1 800 273 Talk', 'Call or text 988, 24/7', '011 44 (0)20 7946 0958' and
-// '13 Park Rd, 0412 345 678'),
+// '13 Park Rd, 0412 345 678'), the warning under 'Will dial' inside its card at 320 and 360 wide at
+// 100% and 200% text,
 // every SOS step fits the screen at 200% text on a 320/360-wide phone (no sideways panning, the
 // breathing circle and 988 on the first screen, 'Get help' a full-size target apart from 'Skip', each
 // step's way on in full view above the one-line 988 footer, Next in one place from 5 to 1), the
@@ -89,9 +92,11 @@ const VARIANTS = require('./dial-variants.cjs');
 // digits before the number, the trunk 0 after its country code, or digits after it. The digits of
 // the field are matched in order to the digits dialled; a digit dialled that matches none must be a
 // letter read as a key (and the note says letters are), and a digit of the field matching none must
-// sit where the note says digits were left out. Over the corpus and every generated way.
+// sit where the note says digits were left out. Over the corpus and every generated way. Digits left
+// out after the number may come before its extension ('416 555 0199 24/7 ext 2041').
 function unnamed(raw, d = phone.parseDial(raw), said = phone.dialNote(raw)) {
   const F = raw.normalize('NFKC').replace(/\D/g, '');
+  const N = d.number.replace(/\D/g, '').length;
   const D = d.number.replace(/\D/g, '') + d.ext;
   const keys = /Letters are dialled as the keys/.test(said);
   const named = { before: /before it/.test(said), inside: /0 after the country code/.test(said), after: /after it|first number/.test(said) };
@@ -104,7 +109,7 @@ function unnamed(raw, d = phone.parseDial(raw), said = phone.dialNote(raw)) {
       let ok = false;
       if (i === F.length && j === D.length) ok = st !== 2 || allow.after;
       else {
-        if (i < F.length && j < D.length && F[i] === D[j] && (st !== 2 || allow.inside)) ok = go(i + 1, j + 1, 1);
+        if (i < F.length && j < D.length && F[i] === D[j] && (st !== 2 || allow.inside || (allow.after && j === N))) ok = go(i + 1, j + 1, 1);
         if (!ok && i < F.length && (st !== 0 || allow.before)) ok = go(i + 1, j, st === 0 ? 0 : 2);
         if (!ok && j < D.length && keys) ok = go(i, j + 1, st);
       }
@@ -122,8 +127,49 @@ function unnamed(raw, d = phone.parseDial(raw), said = phone.dialNote(raw)) {
   // The check itself finds what it is for: a number dialled without its area code, or without the
   // digits after a comma, and said nothing about.
   const fake = (raw, number, said) => unnamed(raw, { ...phone.parseDial(raw), number, ext: '' }, said);
+  const fakeExt = (raw, said) => unnamed(raw, { ...phone.parseDial(raw), number: '4165550199', ext: '2041' }, said);
   check('the check finds digits left out silently', !!fake('(06-20) 123-4567', '1234567', '') && !!fake('416-555-0199, 24/7', '4165550199', '')
-    && !fake('416-555-0199, 24/7', '4165550199', 'The digits after it are not dialled.') && !!fake('+44 (0)20 7946 0958', '+442079460958', ''));
+    && !fake('416-555-0199, 24/7', '4165550199', 'The digits after it are not dialled.') && !!fake('+44 (0)20 7946 0958', '+442079460958', '')
+    && !!fake('09-17 416-555-0199', '4165550199', '') && !!fakeExt('416 555 0199 24/7 ext 2041', '')
+    && !fakeExt('416 555 0199 24/7 ext 2041', 'The digits after it are not dialled.') && !!fakeExt('416 555 0199 24/7 ext 2041 9', 'The digits before it are not dialled.'));
+}
+
+// Settings warns whenever the field holds anything but one plain phone number: an optional +,
+// digits, spaces, dashes, dots, one pair of brackets around one part of it, an optional (0) after the
+// country code, and an optional extension after 'ext', 'x' (or 'poste'), ',' or ';'; and every digit
+// of it dialled (the trunk 0 after the country code aside). Letters, slashes, colons, hours, a name,
+// a second number all count as more. Written here from that description, apart from phone.ts. With
+// nothing to dial, Settings says so instead.
+const WARNING = 'This has more than a phone number in it. Check that the number above is the one to call. Notes such as opening hours can go in the Name field.';
+function plainByHand(raw, code) {
+  let t = raw.normalize('NFKC').replace(/\p{Cf}/gu, '').trim();
+  const ext = t.match(/^(.*\d\)?)(?:\s*[,;]+\s*|,?\s*(?:ext|extn|extension|x|poste)\.?\s*)\d+$/i);
+  if (ext) t = ext[1];
+  t = t.replace(/^\+/, '').replace(/(\d\s*)\(\s*0\s*\)/, '$1 ');
+  const opens = (t.match(/\(/g) || []).length, closes = (t.match(/\)/g) || []).length;
+  const inside = t.match(/\(([^()]*)\)/);
+  const ok = opens === closes && opens <= 1 && (!inside || /^\s*\d+(?:[\s\p{Pd}\u2212.]+\d+)*\s*$/u.test(inside[1]))
+    && /^[\d\s\p{Pd}\u2212.()]*\d[\d\s\p{Pd}\u2212.()]*$/u.test(t);
+  return ok && !code.split('+').some(c => /^(?:before|left|first|ext=)/.test(c));
+}
+{
+  const wrongWarn = DIALS.filter(([raw, , , code]) => (phone.dialWarning(raw) === WARNING) !== (phone.canDial(raw) && !plainByHand(raw, code)))
+    .map(([raw, , , code]) => `${JSON.stringify(raw)} ${phone.dialWarning(raw) ? 'warns' : 'does not warn'}, but it is ${plainByHand(raw, code) ? '' : 'not '}one plain number`);
+  check(`Settings warns for each of the ${DIALS.length} that is not one plain number, and for none that is (${DIALS.filter(([raw, , , c]) => plainByHand(raw, c)).length} plain)`,
+    wrongWarn.length === 0, wrongWarn.join('; '));
+  const plainCount = VARIANTS.filter(v => v[4]).length;
+  const badWarn = VARIANTS.filter(([raw, , , code, plain]) => (phone.dialWarning(raw) === WARNING) === plain || plainByHand(raw, code) !== plain)
+    .map(([raw, , , code, plain]) => `${JSON.stringify(raw)}: ${phone.dialWarning(raw) ? 'warns' : 'no warning'}, by hand ${plainByHand(raw, code) ? 'plain' : 'more'}, but it is ${plain ? 'plain' : 'more'}`);
+  check(`Settings warns for every one of the ${VARIANTS.length} generated ways that is not one plain number, and for none of the ${plainCount} that are`,
+    badWarn.length === 0, badWarn.length ? `${badWarn.length} wrong: ${badWarn.slice(0, 20).join('; ')}` : '');
+  const plainOnes = ['+1 (416) 555-0199 ext. 2041', '416-555-0199 x12', '416.555.0199;2041', '416 555 0199, 2041', '+44 (0)20 7946 0958', '011 44 (0)20 7946 0958', '(06-20) 123 4567',
+    '0412 345 678', '(02) 9876 5432', '+61 2 9876 5432', '\uff10\uff14\uff11\uff12 345 678', '416\u2013555\u20130199', ' 988 ', '911'];
+  const moreOnes = ['Call or text 988, 24/7', '416-555-0199 (Mon-Fri 9-5)', '0412 345 678, 02 9876 5432', '0412 345 678 02 9876 5432', '089/1234567', 'Mum 0412 345 678',
+    '1-800-FLOWERS', '416 555 0199 2041', '9:00 416 555 0199', '09-17 416-555-0199', '(9-5) 416 555 0199', '416 555 0199 24/7 ext 2041', '(416) (555) 0199', '416 555 0199 #2041',
+    '13 Park Rd, 0412 345 678', '(08-20) 123 4567'];
+  const spot = [...plainOnes.filter(r => phone.dialWarning(r) !== ''), ...moreOnes.filter(r => phone.dialWarning(r) !== WARNING)];
+  check('Settings warns for hours, a name, letters, a slash, a colon or a second number, and not for one number with its extension or (0)',
+    spot.length === 0 && phone.dialWarning('Mum') === '' && phone.dialWarning('') === '', spot.join('; '));
 }
 check('a number spelled with the same number in digits beside it shows those digits, not grouped as North American',
   phone.showDial('1800 Respect (1800 737 732)') === '1800737732' && phone.showDial('1800 Respect') === '18007377328' && phone.showDial('1 800 Suicide') === '1 800 784 2433' && phone.showDial('+14165550199') === '+1 416 555 0199',
@@ -645,15 +691,19 @@ const sosStep = page => page.evaluate(() => {
 
   // ── A helpline saved with its hours after it, and one spelled in title case after a space: 'Get
   // help' dials the line itself (not the hours as digits, not the spelled number's first digits), at
-  // normal and 200% text, and Settings says what it dials and what it leaves out, inside its card.
-  for (const [saved, href, detail, said] of [
-    ['116 123 (24/7)', 'tel:116123', '116123', 'Will dial: 116123 · The digits after it are not dialled.'],
-    ['1 800 273 Talk', 'tel:18002738255', '1 800 273 8255', 'Will dial: 1 800 273 8255 · Letters are dialled as the keys they are on.'],
+  // normal and 200% text, with no warning, and Settings says what it dials and what it leaves out,
+  // and warns when there is more than one plain number, inside its card.
+  for (const [saved, href, detail, said, warns] of [
+    ['116 123 (24/7)', 'tel:116123', '116123', 'Will dial: 116123 · The digits after it are not dialled.', true],
+    ['1 800 273 Talk', 'tel:18002738255', '1 800 273 8255', 'Will dial: 1 800 273 8255 · Letters are dialled as the keys they are on.', true],
     // hours after a comma are not sent as tones after the pause; a number from abroad after 011 is
     // dialled whole; an address before the number is not dialled, and said so
-    ['Call or text 988, 24/7', 'tel:988', '988', 'Will dial: 988 · The digits after it are not dialled.'],
-    ['011 44 (0)20 7946 0958', 'tel:011442079460958', '011442079460958', 'Will dial: 011442079460958 · The 0 after the country code is not dialled.'],
-    ['13 Park Rd, 0412 345 678', 'tel:0412345678', '0412345678', 'Will dial: 0412345678 · The digits before it are not dialled.'],
+    ['Call or text 988, 24/7', 'tel:988', '988', 'Will dial: 988 · The digits after it are not dialled.', true],
+    ['011 44 (0)20 7946 0958', 'tel:011442079460958', '011442079460958', 'Will dial: 011442079460958 · The 0 after the country code is not dialled.', false],
+    ['13 Park Rd, 0412 345 678', 'tel:0412345678', '0412345678', 'Will dial: 0412345678 · The digits before it are not dialled.', true],
+    // hours before a number, and a national number that starts 011
+    ['09-17 416-555-0199', 'tel:4165550199', '416 555 0199', 'Will dial: 416 555 0199 · The digits before it are not dialled.', true],
+    ['011 482 0123', 'tel:0114820123', '0114820123', 'Will dial: 0114820123', false],
   ]) {
     for (const k of [1, 2]) {
       const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Help line', contactPhone: saved } });
@@ -663,24 +713,64 @@ const sosStep = page => page.evaluate(() => {
       const card = page.locator('.support-btn', { hasText: 'Call Help line' });
       await card.waitFor();
       await zoom(page, k);
-      const got = { href: await card.getAttribute('href'), detail: (await card.locator('.support-detail').textContent()).trim() };
+      const got = { href: await card.getAttribute('href'), detail: (await card.locator('.support-detail').textContent()).trim(),
+        warned: await page.locator('.sos-overlay').evaluate(o => /more than a phone number/.test(o.textContent) || !!document.querySelector('#contact-warn')) };
       await card.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${OUT}/s06-gethelp-${saved.replace(/\W+/g, '_')}-${k * 100}.png` });
-      check(`a contact saved as '${saved}' dials ${href} from SOS > Get help at ${k * 100}%`, got.href === href && got.detail === detail, JSON.stringify(got));
+      check(`a contact saved as '${saved}' dials ${href} from SOS > Get help at ${k * 100}%, with no warning`, got.href === href && got.detail === detail && !got.warned, JSON.stringify(got));
       await page.getByRole('button', { name: 'Close SOS' }).click();
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
       await zoom(page, k);
       await page.locator('#contact-dial').scrollIntoViewIfNeeded();
       const m = await page.evaluate(() => {
-        const d = document.querySelector('#contact-dial');
-        const r = d.getBoundingClientRect(), c = d.closest('.card').getBoundingClientRect();
-        return { text: d.textContent.trim(), inCard: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, pageWider: document.documentElement.scrollWidth - innerWidth };
+        const d = document.querySelector('#contact-dial'), w = document.querySelector('#contact-warn');
+        const c = d.closest('.card').getBoundingClientRect();
+        const inCard = e => { const r = e.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.bottom <= c.bottom + 0.5; };
+        return { text: d.textContent.trim(), inCard: inCard(d) && (!w || inCard(w)), warn: w ? w.textContent : '', pageWider: document.documentElement.scrollWidth - innerWidth };
       });
       await page.screenshot({ path: `${OUT}/s06-settings-${saved.replace(/\W+/g, '_')}-${k * 100}.png` });
-      check(`Settings at ${k * 100}%: '${saved}' says "${said}", inside its card`, m.text === said && m.inCard && m.pageWider <= 0, JSON.stringify(m));
+      check(`Settings at ${k * 100}%: '${saved}' says "${said}"${warns ? ', warns' : ''}, inside its card`,
+        m.text === said && m.inCard && m.pageWider <= 0 && (m.warn === (warns ? WARNING : '')), JSON.stringify(m));
       await page.close();
     }
+  }
+
+  // ── The warning under 'Will dial', at 320 and 360 wide, at 100% and 200% text: inside the card's
+  // padding, under 'Will dial', none of its words cut off, the page not wider than the screen, read
+  // out with the field; gone as soon as the field holds one plain number.
+  for (const [w, k] of [[320, 1], [320, 2], [360, 1], [360, 2]]) {
+    const saved = '416-555-0199 or 416-555-0200 ext 2041';
+    const page = await open(browser, w, 640, errors, { settings: { onboarded: true, contactName: 'Sam', contactPhone: saved } });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+    await zoom(page, k);
+    await page.locator('#contact-warn').scrollIntoViewIfNeeded();
+    const measure = () => page.evaluate(() => {
+      const d = document.querySelector('#contact-dial'), x = document.querySelector('#contact-warn');
+      const card = d.closest('.card'), c = card.getBoundingClientRect(), cs = getComputedStyle(card);
+      const box = { left: c.left + parseFloat(cs.paddingLeft), right: c.right - parseFloat(cs.paddingRight), bottom: c.bottom - parseFloat(cs.paddingBottom) };
+      const inside = e => { const r = e.getBoundingClientRect(); return r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5; };
+      const whole = e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1;
+      const input = document.querySelector('input[aria-label="Phone number"]');
+      return {
+        dial: d.textContent.trim(), warn: x ? x.textContent : '', dialInside: inside(d), warnInside: !x || inside(x), whole: !x || whole(x),
+        under: !x || x.getBoundingClientRect().top >= d.getBoundingClientRect().bottom - 0.5,
+        lines: x ? Math.round(x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight)) : 0,
+        describedBy: input.getAttribute('aria-describedby'), pageWider: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    const m = await measure();
+    await page.screenshot({ path: `${OUT}/s07-settings-warning-${w}-${k * 100}.png` });
+    check(`Settings at ${w} wide, ${k * 100}%: '${saved}' warns under 'Will dial', inside its card, none of it cut off`,
+      m.dial === 'Will dial: 416 555 0199 · Only the first number is dialled.' && m.warn === WARNING && m.dialInside && m.warnInside && m.whole && m.under
+      && m.describedBy === 'contact-dial contact-warn' && m.pageWider <= 0, JSON.stringify(m));
+    await page.getByRole('textbox', { name: 'Phone number' }).fill('+1 (416) 555-0199 ext. 2041');
+    await zoom(page, k);
+    const p = await measure();
+    check(`Settings at ${w} wide, ${k * 100}%: one plain number with its extension has no warning`,
+      p.warn === '' && p.dial === 'Will dial: +1 416 555 0199, then extension 2041' && p.dialInside && p.describedBy === 'contact-dial' && p.pageWider <= 0, JSON.stringify(p));
+    await page.close();
   }
 
   // ── Opening SOS from an exercise pauses it: it does not run on, finish and count unseen

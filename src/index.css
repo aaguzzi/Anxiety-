@@ -1975,6 +1975,20 @@ html, body, #root {
 
 .settings-row-sub a { color: var(--text-1); font-weight: 700; }
 
+/* Settings > Trusted contact: the field holds more than one plain number. It sits under 'Will dial'
+   and wraps inside the card at any width and text size. */
+.contact-warn {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--cat-values-ink);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
 /* A 50x30 track to see (drawn by ::before) in a button 44px tall to tap. */
 .switch {
   position: relative;

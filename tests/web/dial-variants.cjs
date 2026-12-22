@@ -11,27 +11,37 @@
 //   round the area code or none, and, where numbers have a trunk 0, that 0 written after the country
 //   code as people do ('+44 (0)20', '+44 (0) 20', '+44 020', '+44 0 20', '+44 (020)'): not dialled,
 //   and said so.
-// Then each is followed by a note: hours after a comma, a semicolon, a dash, in brackets or on their
-// own, a name, a word in brackets, or an extension; and some have something before them. So are the
-// corpus's helplines and short codes ('988', '116 123', '13 11 14', '0800 1111'…).
+// Then each is followed by a note: every way of writing opening hours the corpus has, after a comma,
+// a semicolon, a dash, in brackets or on their own, a name, a word in brackets, or an extension (also
+// after hours: '24/7 ext 12'); and each has every one of those hours before it, or a name or an
+// address. Then two numbers in one field: each of a country's numbers followed by another of its own
+// and by a number from elsewhere, after a space, a comma, a slash, 'or' or '&'. So are the corpus's
+// helplines and short codes ('988', '116 123', '13 11 14', '0800 1111'…).
+// Among them, numbers that start as North America's and Japan's exit codes do, written at home:
+// mobiles in Korea and Egypt (010, 011), Beijing (010), Rotterdam and Wavre (010), Sapporo,
+// Johannesburg, Delhi and Buenos Aires (011), Leeds, Sheffield, Nottingham and Leicester (0113-0116).
 //
-// Each entry, as in the corpus: [as written, number dialled, extension, what Settings says].
+// Each entry, as in the corpus: [as written, number dialled, extension, what Settings says], and
+// then whether it is one plain phone number, which Settings does not warn about: digits, spaces,
+// dashes and dots, brackets round one group, '(0)' after the country code, an extension after 'ext',
+// 'x' or ','; every digit dialled. Anything else gets the warning that there is more than a number.
 
 // [country, country code, trunk prefix ('' where there is none, '-' where numbers keep their 0 after
 // the country code), [mobile, landline]]. A number is [area (or first group), [other groups], other
 // ways its groups are written].
 const PLACES = [
   ['Canada and the US', '1', '1', [['416', ['555', '0199']], ['647', ['555', '0123']]]],
-  ['United Kingdom', '44', '0', [['7700', ['900123'], [['900', '123']]], ['20', ['7946', '0958']]]],
+  ['United Kingdom', '44', '0', [['7700', ['900123'], [['900', '123']]], ['20', ['7946', '0958']],
+    ['113', ['496', '0000']], ['114', ['496', '0000']], ['115', ['496', '0000']], ['116', ['496', '0000']]]],
   ['Ireland', '353', '0', [['87', ['123', '4567']], ['1', ['234', '5678']]]],
   ['Australia', '61', '0', [['412', ['345', '678']], ['2', ['9876', '5432']]]],
   ['New Zealand', '64', '0', [['21', ['123', '4567']], ['9', ['123', '4567']]]],
   ['France', '33', '0', [['6', ['12', '34', '56', '78']], ['1', ['23', '45', '67', '89']]]],
   ['Germany', '49', '0', [['151', ['12345678'], [['1234', '5678']]], ['30', ['12345678'], [['1234', '5678']]], ['89', ['123', '456', '07']]]],
-  ['Netherlands', '31', '0', [['6', ['12345678']], ['20', ['123', '4567']]]],
+  ['Netherlands', '31', '0', [['6', ['12345678']], ['20', ['123', '4567']], ['10', ['412', '0456']]]],
   ['Spain', '34', '', [['612', ['34', '56', '78'], [['345', '678']]], ['91', ['123', '45', '67']]]],
   ['Italy', '39', '-', [['333', ['123', '4567']], ['06', ['6982', '1234']]]],
-  ['Belgium', '32', '0', [['470', ['12', '34', '56']], ['2', ['123', '45', '67']]]],
+  ['Belgium', '32', '0', [['470', ['12', '34', '56']], ['2', ['123', '45', '67']], ['10', ['12', '03', '45']]]],
   ['Switzerland', '41', '0', [['79', ['123', '45', '67']], ['44', ['123', '45', '67']]]],
   ['Austria', '43', '0', [['664', ['1234567']], ['1', ['234', '5678']]]],
   ['Sweden', '46', '0', [['70', ['123', '45', '67']], ['8', ['123', '456', '78']]]],
@@ -44,31 +54,36 @@ const PLACES = [
   ['Hungary', '36', '06', [['20', ['123', '4567']], ['1', ['234', '5678']]]],
   ['Russia', '7', '8', [['912', ['345', '67', '89']], ['495', ['123', '12', '12'], [['123', '12-12']]]]],
   ['Mexico', '52', '', [['55', ['1234', '5678']], ['33', ['1234', '5678']]]],
-  ['Japan', '81', '0', [['90', ['1234', '5678']], ['3', ['1234', '5678']]]],
+  ['Japan', '81', '0', [['90', ['1234', '5678']], ['3', ['1234', '5678']], ['11', ['234', '0567']]]],
   ['Indonesia', '62', '0', [['812', ['3456', '78901']], ['21', ['1234', '5678']]]],
+  ['South Korea', '82', '0', [['10', ['1234', '5678']], ['2', ['1234', '5678']]]],
+  ['Egypt', '20', '0', [['10', ['1234', '5678']], ['11', ['2345', '6789']], ['2', ['1234', '5678']]]],
+  ['China', '86', '0', [['10', ['6552', '0988']], ['21', ['6123', '4567']]]],
+  ['South Africa', '27', '0', [['82', ['123', '4567']], ['11', ['482', '0123']]]],
+  ['India', '91', '0', [['98765', ['43210']], ['11', ['2345', '6789']]]],
+  ['Argentina', '54', '0', [['11', ['4123', '4567']]]],
 ];
 
 // Exit codes, and how each is written before the country code.
 const EXITS = [['+', ['']], ['00', ['', ' ']], ['011', [' ', '-']], ['0011', [' ']], ['010', [' ']], ['001', [' ']]];
 
-// What is written after the number: [text, extension sent, what Settings says].
+// Opening hours, every way the corpus writes them after a number (and, below, before one).
+const HOURS = ['24/7', '(24/7)', '24-7', '(24-7)', '24x7', '24/7/365', '24 hrs', '24hrs', '24h', '24 h', '(24h)', '24 hours',
+  '(24 hours)', '(24 horas)', '(24 heures)', '24 Std.', '24 ore', '24h/24', '(24h/24, 7j/7)', '9-5', '(9-5)', '(9 - 5)', '9/5',
+  '(Mon-Fri 9-5)', 'Mon-Fri 9-5', '9am-5pm', '9am to 5pm', '(8:30am - 4:30pm)', '8:30-4:30', '(9:00-17:00)', '9.30-5', '10-12',
+  '09-17', '(09-17)', '08-20', '(7 days)', '365 days a year', '(365 days a year)'];
+
+// What is written after the number: [text, extension sent, what Settings says, one plain number].
 const NOTES = [
-  ['', '', ''],
+  ['', '', '', true],
+  ...HOURS.map(h => [` ${h}`, '', 'left']),
   [', 24/7', '', 'left'],
   ['; 24/7', '', 'left'],
   [' - 24/7', '', 'left'],
   [' \u2013 24/7', '', 'left'],
-  [' (24/7)', '', 'left'],
-  [' 24/7', '', 'left'],
-  [' 24 hrs', '', 'left'],
-  [' 24h', '', 'left'],
-  [' 24 h', '', 'left'],
-  [' (24 horas)', '', 'left'],
-  [' 9-5', '', 'left'],
   [', 9-5', '', 'left'],
-  [' (Mon-Fri 9-5)', '', 'left'],
-  [' 9am-5pm', '', 'left'],
-  [' (8:30am - 4:30pm)', '', 'left'],
+  [', 09:00', '', 'left'],
+  [', 365 days a year', '', 'left'],
   [' after 6pm', '', 'left'],
   [' Apt 4', '', 'left'],
   [', 2nd line', '', 'left'],
@@ -78,11 +93,15 @@ const NOTES = [
   [', Mum', '', ''],
   [' - Mum', '', ''],
   [' (mobile)', '', ''],
-  [' ext 12', '12', ''],
-  [' x12', '12', ''],
-  [', ext 12', '12', ''],
+  [' ext 12', '12', '', true],
+  [' x12', '12', '', true],
+  [', ext 12', '12', '', true],
   [' (ext 12)', '12', ''],
-  [',12', '12', ''],
+  [',12', '12', '', true],
+  // An extension after hours is still sent; the hours are not dialled.
+  [' 24/7 ext 12', '12', 'left'],
+  [', 24/7, ext 12', '12', 'left'],
+  [' (24 hrs), ext 12', '12', 'left'],
 ];
 
 // Helplines and short codes from the corpus, as written, and what is dialled: the same notes after
@@ -98,10 +117,15 @@ const HELPLINES = [
 ];
 const CALL = ['Call ', 'Text ', 'Helpline: '];
 
-// What is written before the number: [text, what Settings says].
-const BEFORE = [['Mum ', ''], ['Mum: ', ''], ['Dad - ', ''], ['Apt 4, ', 'before'], ['Flat 2b: ', 'before'], ['24/7: ', 'before']];
+// What is written before the number: [text, what Settings says]. Hours are never dialled, however
+// they are written: '09-17 416 555 0199' is 416 555 0199 (only Hungary's '06-20 123 4567' starts like
+// a range, its trunk prefix and area code).
+const BEFORE = [['Mum ', ''], ['Mum: ', ''], ['Dad - ', ''], ['Apt 4, ', 'before'], ['Flat 2b: ', 'before'], ['24/7: ', 'before'],
+  ...HOURS.map(h => [`${h} `, 'before']), ['9-5: ', 'before'], ['09-17: ', 'before'], ['24/7, ', 'before'], ['24/7 - ', 'before']];
 
 const join = (groups, sep) => groups.join(sep);
+// One plain number as written: no slash ('06/20 123 4567', '030/1234567' are more than that).
+const plainForm = written => !written.includes('/');
 
 function* ways(cc, trunk, [area, rest, others = []]) {
   const groupings = [rest, ...others];
@@ -153,14 +177,43 @@ const entries = [];
 for (const [, cc, trunk, numbers] of PLACES) {
   for (const n of numbers) {
     for (const [written, number, said] of ways(cc, trunk, n)) {
-      for (const [note, ext, noteSaid] of NOTES) entries.push([written + note, number, ext, codes(said, noteSaid)]);
-      for (const [before, beforeSaid] of BEFORE) entries.push([before + written, number, '', codes(beforeSaid, said)]);
+      for (const [note, ext, noteSaid, plain = false] of NOTES) entries.push([written + note, number, ext, codes(said, noteSaid), plain && plainForm(written)]);
+      for (const [before, beforeSaid] of BEFORE) entries.push([before + written, number, '', codes(beforeSaid, said), false]);
     }
   }
 }
 for (const [written, number] of HELPLINES) {
-  for (const [note, ext, noteSaid] of NOTES) entries.push([written + note, number, ext, noteSaid]);
-  for (const call of CALL) entries.push([call + written, number, '', '']);
+  for (const [note, ext, noteSaid, plain = false] of NOTES) entries.push([written + note, number, ext, noteSaid, plain && plainForm(written)]);
+  for (const call of CALL) entries.push([call + written, number, '', '', false]);
+}
+
+// Two numbers in one field: the first is dialled, and Settings says so. Each number of a country,
+// written at home (grouped with spaces, with dashes, or not at all) and from abroad after '+',
+// followed by each other number of that country and by a mobile in North America, the UK and
+// Australia, written the same ways.
+const SECOND = ['416 555 0123', '07700 900124', '0412 345 679', '+1 416 555 0123', '+44 7700 900124'];
+const BETWEEN = [' ', ', ', ' / ', ' or ', ' & ', '; '];
+function* written2(cc, trunk, [area, rest]) {
+  const national = trunk === '-' ? '' : trunk;
+  const t = cc === '1' ? '' : national;
+  const head = t === '0' ? [t + area] : t ? [t, area] : [area];
+  const only = x => x.replace(/\D/g, '');
+  const want = only(t + area + rest.join(''));
+  yield [[...head, ...rest].join(' '), want, ''];
+  yield [[...head, ...rest].join('-'), want, ''];
+  yield [[...head, ...rest].join(''), want, ''];
+  yield [`+${cc} ${[area, ...rest].join(' ')}`, `+${cc}${area}${rest.join('')}`, ''];
+}
+for (const [, cc, trunk, numbers] of PLACES) {
+  const forms = numbers.map(n => [...written2(cc, trunk, n)]);
+  forms.forEach((first, a) => {
+    const others = [...forms.filter((_, b) => b !== a).flat().map(([w]) => w), ...SECOND];
+    for (const [written, number, said] of first) {
+      for (const second of others) {
+        for (const between of BETWEEN) entries.push([written + between + second, number, '', codes(said, 'first'), false]);
+      }
+    }
+  });
 }
 module.exports = entries;
 module.exports.countries = PLACES.map(([country]) => country);

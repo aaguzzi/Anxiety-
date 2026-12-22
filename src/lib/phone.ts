@@ -62,6 +62,14 @@ const AFTER_CODE: Record<string, number> = {
 // Thailand and others).
 const EXIT_CODES = ['0011', '0014', '0015', '0018', '0019', '011', '010', '001', '002', '005', '006', '007', '008', '009', '00'];
 const EXIT = String.raw`\+|${EXIT_CODES.join('|')}`;
+// 010 and 011 are also how many national numbers start: mobiles in Korea and Egypt, Beijing,
+// Rotterdam, Wavre, Sapporo, Johannesburg, Delhi, Buenos Aires, and Leeds, Sheffield, Nottingham and
+// Leicester (0113-0116). Written at home, they are read as an exit code only when they are a group
+// of their own and the next group is a country code ('011 44 20 7946 0958', '010 82 10 1234 5678').
+const ALSO_NATIONAL = /^01[01]$/;
+// The country codes (ITU E.164): 1 and 7; 20, 27, 30-34, 36, 39, 40, 41, 43-49, 51-58, 60-66, 81,
+// 82, 84, 86, 90-95 and 98; every other start is a three-digit code.
+const COUNTRY = /^(?:[17]|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|(?:2[1-689]|3[578]|42|5[09]|6[7-9]|8[0578]|9[679])\d)$/;
 // Countries whose numbers can start with 0 after the country code: Italy, San Marino, the Vatican,
 // Côte d'Ivoire, Gabon and the Congo. Everywhere else a 0 there is the trunk 0 ('+44 (0)20',
 // '+44 07700'), which is not dialled with the country code.
@@ -73,15 +81,20 @@ const ONLY_START = /^\+?(?:1?8(?:00|33|44|55|66|77|88)(?:[2-9]\d\d|\d{1,2})?|080
 
 // Opening hours and other notes that start with digits, as written after a number: '24/7', '24-7',
 // '24x7', '24/7/365', '24h/24', '7j/7', '24h', '24 h', '24 hrs', '24-hour', '24 horas', '7 days',
-// '9-5', '9am-5pm', '8:30am - 4:30pm', '9:00-17:00', '9.30-5', '9h-17h', '9 to 5', '6pm', '2nd'. A
-// range is hours only when both ends could be (24 or less): '+49 30 12-34-56' is a number.
+// '365 days', '9-5', '9am-5pm', '8:30am - 4:30pm', '9:00-17:00', '9.30-5', '9h-17h', '9 to 5', '6pm',
+// '9:00', '2nd'. A range is hours only when both ends could be (24 or less): '+49 30 12-34-56' is a
+// number.
 const HOUR = String.raw`(\d{1,2})(?:[:.h]\d\d)?(?:\s*[ap]\.?\s?m\.?|h)?`;
-const HOURS_RANGE = new RegExp(String.raw`^${HOUR}\s*(?:[\p{Pd}\u2212\/]|to|till|until)\s*${HOUR}(?![\d\p{L}]|[\p{Pd}\u2212\/.:]\d)`, 'iu');
+const HOURS_RANGE = new RegExp(String.raw`^${HOUR}(?:\s*(?:[\p{Pd}\u2212]|to|till|until)\s*|\/)${HOUR}(?![\d\p{L}]|[\p{Pd}\u2212\/.:]\d)`, 'iu');
 const NOTES = [
   /^24\s*[\/x\u00d7\p{Pd}\u2212]\s*7(?:\s*[\/\p{Pd}\u2212]\s*365)?(?![\d\p{L}])/iu,
   /^(\d{1,2})\s*[hj]\s*\/\s*\d{1,2}(?![\d\p{L}])/iu,
-  /^(\d{1,2})(?:\s?h|\s*[\p{Pd}\u2212]?\s*(?:hrs?|hours?|days?|horas|heures|std\.?|stunden|ore|uur))(?!\p{L})/iu,
+  // '24 h' and '24 ore' with a space are hours only with no digits after them: in '06 77 20 24 ore
+  // 9-18' and '03 88 22 33 12 h24' the 24 and the 12 are the number's last pair.
+  /^(\d{1,2})(?:h|\s*[\p{Pd}\u2212]?\s*(?:hrs?|hours?|days?|horas|heures|std\.?|stunden|uur)|\s(?:h|ore)(?!\s*\d))(?!\p{L})/iu,
+  /^\d{1,3}\s*[\p{Pd}\u2212]?\s*days?(?!\p{L})/iu,
   /^(\d{1,2})(?:[:.]\d\d)?\s*[ap]\.?\s?m(?!\p{L})\.?/iu,
+  /^(\d{1,2}):\d\d(?![\d:])/u,
   /^\d{1,3}(?:st|nd|rd|th)(?!\p{L})/iu,
 ];
 /** How long the note that starts `t` is, or 0 when `t` does not start with one. */
@@ -98,21 +111,46 @@ function noteAt(t: string): number {
 const PAIRS = /^\d\d[\p{Pd}\u2212]\d\d$/u;
 
 /**
+ * The exit codes `number` can start with. `apart` is how many digits come before each mark between
+ * its groups, `next` the group about to be read. 010 and 011 count only as '010 CC …' or
+ * '011 CC …', the exit code a group of its own, then a country code as the next group, then a group
+ * that does not start with 0 (a 0 there is the number's own, '011-234-0567', unless the country's
+ * numbers start with one).
+ */
+function exitsOf(number: string, apart: number[], next = ''): string[] {
+  if (number.startsWith('+')) return [];
+  const d = onlyDigits(number);
+  return EXIT_CODES.filter(e => {
+    if (!d.startsWith(e)) return false;
+    if (!ALSO_NATIONAL.test(e)) return true;
+    if (apart[0] !== e.length) return false;
+    const code = d.slice(e.length, apart[1] ?? d.length);
+    const then = apart[1] === undefined || apart[1] >= d.length ? next[0] : d[apart[1]];
+    return COUNTRY.test(code) && (then !== '0' || KEEPS_0.test(code));
+  });
+}
+/**
  * The digits after the exit code, for each way the start of the number can be read as one: '+44…'
  * is 44…, '0011 44…' is 44… (or 00 and 11 44…, or 001 and 1 44…), '011 44…' is 44…. None for a
- * number written as at home ('0412…').
+ * number written as at home ('0412…', '011 482 0123').
  */
-function abroad(number: string): string[] {
+function abroad(number: string, apart: number[], next = ''): string[] {
   const d = onlyDigits(number);
   if (number.startsWith('+')) return [d];
-  return EXIT_CODES.filter(e => d.startsWith(e)).map(e => d.slice(e.length));
+  return exitsOf(number, apart, next).map(e => d.slice(e.length));
 }
-/** How many digits of `number` are an exit code (the longest it can be, or the shortest): not counted in its length. */
-function exitLength(number: string, shortest = false): number {
-  if (number.startsWith('+')) return 0;
-  const d = onlyDigits(number);
-  const all = EXIT_CODES.filter(e => d.startsWith(e)).map(e => e.length);
-  return all.length ? (shortest ? Math.min(...all) : Math.max(...all)) : 0;
+/** How many digits of `number` are an exit code (the longest it can be): not counted in its length. */
+function exitLength(number: string, apart: number[]): number {
+  return Math.max(0, ...exitsOf(number, apart).map(e => e.length));
+}
+/**
+ * Whether a spaced 'NN-NN' after `number` is its last two pairs rather than hours: Russian and
+ * Kazakh numbers written '+7 495 123 12-12' or '8 495 123 12-12' (seven digits before the pairs,
+ * with the country code or the trunk 8), Belarusian and Ukrainian ones '+375 17 123 12-12' (eight).
+ */
+function pairsFit(number: string, apart: number[]): boolean {
+  const readings = [...abroad(number, apart), ...(number.startsWith('+') ? [] : [onlyDigits(number)])];
+  return readings.some(r => /^[78]\d{6}$/.test(r) || /^3(?:75|80)\d{5}$/.test(r));
 }
 /** Whether `extra` more digits would not fit after the country code `rest` starts with, where that is known. */
 function codeFull(rest: string, extra: number): boolean {
@@ -120,28 +158,58 @@ function codeFull(rest: string, extra: number): boolean {
   return !!code && rest.length + extra > code.length + AFTER_CODE[code];
 }
 
+/** A North American number in full (ten digits, eleven with the 1), grouped as they are: 416 555 0199. */
+function northAmerican(d: string, apart: number[]): boolean {
+  const one = d[0] === '1' ? 1 : 0;
+  return /^1?[2-9]\d\d[2-9]\d{6}$/.test(d) && d.length === 10 + one && apart.every(k => k >= d.length || [one, one + 3, one + 6].includes(k));
+}
+
+/** A number on its own that cannot be the end of another: with its trunk 0 (nine digits or more), or North American in full. */
+function standsAlone(r: Read | null): boolean {
+  return !!r && (/^0[1-9]\d{7,}$/.test(onlyDigits(r.number)) || northAmerican(onlyDigits(r.number), r.apart));
+}
+
 /**
  * Whether `next`, a group of digits written after a space, cannot belong to `number`, which may be
- * read more than one way ('011 44…' from North America, or a number in Leeds; '001…' as 00 then 1 or
- * as 001): only when no reading has room for it. A North American number has its ten digits (eleven
- * with the 1); a number with its country code has as many as numbers there have; a national number
- * with its 0 would pass thirteen, or `run`, the digits from `next` on, is a second number that starts
- * with 0 ('0412 345 678 02 9876 5432', but not '089 123 456 07').
+ * read more than one way ('011 44…' from North America; '001…' as 00 then 1 or as 001): only when no
+ * reading has room for it. A North American number has its ten digits (eleven with the 1); a number
+ * with its country code has as many as numbers there have; a national number with its 0 would pass
+ * thirteen, or the number that starts at `next`, read on its own (`second`), starts with 0
+ * ('0412 345 678 02 9876 5432', but not '089 123 456 07').
+ * However the first is read, a second number comes next where the two could not be one: nine digits
+ * and nine more from a 0; a number with a '+', an exit code or a trunk 0 with ten digits (after the
+ * exit code) and seven more; eight and a North American number written in full
+ * ('0412345678 416 555 0123'). But one or two digits after nine with a whole number after them
+ * (`later`) are the first number's last ('089 123 456 07 0151 12345678'). Other national numbers
+ * have no known length: two of them run on, and are split by their length (LONGEST).
  */
-function whole(number: string, next: string, run: string): boolean {
+function whole(number: string, next: string, second: () => Read, later: () => Read | null, apart: number[]): boolean {
   const d = onlyDigits(number);
-  const readings = abroad(number).map(rest => codeFull(rest, next.length));
+  const own = () => onlyDigits(second().number);
+  const last = next.length <= 2 && d.length >= 9 && d.length + next.length <= 13 && standsAlone(later());
+  if (!last && next[0] === '0' && d.length >= 9 && own().length >= 9) return true;
+  if (!last && (number.startsWith('+') || d[0] === '0') && d.length - exitLength(number, apart) >= 10 && own().length >= 7) return true;
+  if (!last && d.length >= 8 && northAmerican(own(), second().apart)) return true;
+  const readings = abroad(number, apart, next).map(rest => codeFull(rest, next.length));
   if (!number.startsWith('+') && !d.startsWith('00')) {
-    readings.push(/^(?:1[2-9]\d\d[2-9]\d{6}|[2-9]\d\d[2-9]\d{6})$/.test(d)
-      || (/^0[1-9]/.test(d) && (d.length + next.length > 13 || (next[0] === '0' && d.length >= 9 && run.length >= 7))));
+    readings.push(northAmerican(d, apart)
+      || (/^0[1-9]/.test(d) && (d.length + next.length > 13 || (!last && next[0] === '0' && d.length >= 9 && own().length >= 7))));
   }
   return readings.length > 0 && readings.every(Boolean);
 }
 
-/** The digits of the groups that start at `i`, through spaces, dashes, dots and brackets. */
-function runAt(s: string, i: number): string {
-  const m = s.slice(i).match(/^\d+(?:[\s\p{Pd}\u2212\p{Cf}().]*\d+)*/u);
-  return m ? onlyDigits(m[0]) : '';
+/**
+ * How many digits the groups that start at `i` have, through spaces, dashes and dots, up to a note
+ * ('234 0567 (24/7)'), any other mark, or a second number (seven digits or more after seven).
+ */
+function ownDigits(s: string, i: number): number {
+  let n = 0;
+  for (let m; (m = s.slice(i).match(/^([\s\p{Pd}\u2212\p{Cf}.]*)(\d+)/u)); i += m[0].length) {
+    const at = i + m[1].length;
+    if (n && /\s/.test(m[1]) && (noteAt(s.slice(at)) || (n >= 7 && digits(readNumber(s, at).number) >= 7))) break;
+    n += m[2].length;
+  }
+  return n;
 }
 
 /**
@@ -168,7 +236,7 @@ function finishSpelling(start: string, total: number, apart: number[], attached:
   // [fewest, most, whether the letters may run past the end]
   const lengths: [number, number, boolean][] = [];
   if (/^8(?:00|33|44|55|66|77|88)$/.test(core)) lengths.push([10 + one, 10 + one, true]);
-  if (/^8(?:00|33|44|55|66|77|88)\d{1,2}$/.test(core)) lengths.push([10 + one, 10 + one, false]);
+  if (/^8(?:00|33|44|55|66|77|88)\d{1,2}$/.test(core)) lengths.push([10 + one, 10 + one, true]);
   if (/^[2-9]\d\d[2-9]\d\d$/.test(core) && apart.includes(one + 3)) lengths.push([10 + one, 10 + one, false]);
   if (attached && /^[2-9]\d\d$/.test(start) && !/^(?:[2-9]11|988)$/.test(start)) lengths.push([7, 7, false]);
   if (/^(?:0800|1800)$/.test(start)) lengths.push([10, 11, true]);
@@ -191,7 +259,21 @@ function finishSpelling(start: string, total: number, apart: number[], attached:
 // digits written after a space, '2b', before that group). 'ext', 'x', 'p' and 'poste' start an
 // extension, and a word in brackets is a note. Once letters are read, a space and digits end the
 // number ('1-800-FLOWERS 24/7').
-function readNumber(s: string, start: number): { number: string; i: number; letters: boolean; pastEnd: boolean; gaps: number[] } {
+type Read = { number: string; i: number; letters: boolean; pastEnd: boolean; gaps: number[]; apart: number[] };
+// Where a second number starts is found by reading on from there, so the same reading is asked for
+// again and again: kept for the last few texts.
+const READS = new Map<string, Map<number, Read>>();
+function readNumber(s: string, start: number): Read {
+  let byStart = READS.get(s);
+  if (!byStart) {
+    if (READS.size > 8) READS.clear();
+    READS.set(s, (byStart = new Map()));
+  }
+  let r = byStart.get(start);
+  if (!r) byStart.set(start, (r = readOne(s, start)));
+  return r;
+}
+function readOne(s: string, start: number): Read {
   let number = s[start] === '+' ? '+' : '';
   let i = number ? start + 1 : start;
   let end = i; // just past the last digit or letter read
@@ -218,12 +300,20 @@ function readNumber(s: string, start: number): { number: string; i: number; lett
         const next = s.slice(i).match(/^\d+/)![0];
         // A note after the number ends it, except two pairs of digits the number still has room for
         // ('+7 495 123 12-12', '8 495 123 12-12'), which are its last digits.
-        const note = spaced && n >= 3 ? noteAt(s.slice(i)) : 0;
-        const pairs = note && PAIRS.test(s.slice(i, i + note)) && n - exitLength(number, true) >= 7 && !whole(number, '0000', '');
+        const note = spaced && n >= 2 ? noteAt(s.slice(i)) : 0;
+        const pairs = note && PAIRS.test(s.slice(i, i + note)) && pairsFit(number, apart);
         if (note && !pairs) { i = end; break; }
-        if (/\s/.test(between) && !spelling && whole(number, next, runAt(s, i))) { i = end; break; }
-        // One or two digits, then a whole number with its trunk 0: a flat or a line before it ('Flat 2 0412 345 678').
-        if (/\s/.test(between) && !spelling && /^[1-9]\d?$/.test(number) && next[0] === '0' && digits(readNumber(s, i).number) >= 9) { i = end; break; }
+        // The number that starts at `next`, and the one after it, each read on its own.
+        const second = () => readNumber(s, i);
+        const later = () => {
+          const m = s.slice(i + next.length).match(/^[\s\p{Pd}\u2212\p{Cf}().\/]+(?=\d)/u);
+          return m && /[\s\/]/.test(m[0]) ? readNumber(s, i + next.length + m[0].length) : null;
+        };
+        if (/\s/.test(between) && !spelling && whole(number, next, second, later, apart)) { i = end; break; }
+        // After a word, one or two digits, then a whole number with its trunk 0: a flat or a line
+        // before it ('Flat 2 0412 345 678'). At the start, '21 0123 4567' is one number.
+        if (/\s/.test(between) && !spelling && /^[1-9]\d?$/.test(number) && next[0] === '0' && /\p{L}[\s:.,#\p{Pd}]*$/u.test(s.slice(0, start))
+          && digits(second().number) >= 9) { i = end; break; }
         group = { number, end, spaced };
       }
       number += c;
@@ -245,7 +335,7 @@ function readNumber(s: string, start: number): { number: string; i: number; lett
       continue;
     }
     // '/' or '(' after a number that may be whole: something else follows.
-    if ((c === '/' || c === '(') && n - exitLength(number) >= 7) break;
+    if ((c === '/' || c === '(') && n - exitLength(number, apart) >= 7) break;
     if (!INSIDE.test(c)) break;
     if (/\d/.test(s[i - 1] || '')) {
       apart.push(n);
@@ -289,35 +379,44 @@ function readNumber(s: string, start: number): { number: string; i: number; lett
       }
     }
   }
-  return { number, i, letters, pastEnd, gaps };
+  return { number, i, letters, pastEnd, gaps, apart };
 }
 
 // '(0)' after the country code is the trunk 0, which is not dialled with it ('+44 (0)20 7946 0958',
 // '011 44 (0)20 7946 0958'); so is a 0 written there by mistake ('+44 07700 900123',
-// '+44 (020) 7946 0958'), except where numbers start with 0 ('+39 06 6982 1234'). Returns the number
-// without it, and how many characters went at which place.
-const TRUNK = new RegExp(String.raw`^((?:${EXIT})[\s.\p{Pd}\u2212\p{Cf}]*(\d{1,3}))([\s.\p{Pd}\u2212\p{Cf}]*)(\(0\)|\(0(?=\d+\s*\))|0(?=\d|[\s.\p{Pd}\u2212\p{Cf}]+\d))`, 'u');
+// '+44 (020) 7946 0958'), except where numbers start with 0 ('+39 06 6982 1234'). After 010 or 011,
+// only where they are read as an exit code ('011 44 020 7946 0958', not Johannesburg's
+// '011 482 0123' or Sapporo's '011-234-0567'): written apart, a country code after them, and, for a
+// 0 without brackets, ten digits or more after them. Returns the number without it, and how many
+// characters went at which place.
+const TRUNK = new RegExp(String.raw`^((${EXIT})([\s.\p{Pd}\u2212\p{Cf}]*)(\d{1,3}))([\s.\p{Pd}\u2212\p{Cf}]*)(\(0\)|\(0(?=\d+\s*\))|0(?=\d|[\s.\p{Pd}\u2212\p{Cf}]+\d))`, 'u');
 function dropTrunk0(t: string): { t: string; at: number; gone: number } {
   const m = t.match(TRUNK);
   const none = { t, at: 0, gone: 0 };
   if (!m) return none;
-  const [all, head, code, between, zero] = m;
+  const [all, head, exit, sep, code, between, zero] = m;
+  if (ALSO_NATIONAL.test(exit) && (!sep || !COUNTRY.test(code))) return none;
   let rest: string;
   if (zero === '(0)') rest = head + ' ';
   else if (KEEPS_0.test(code) || (zero === '0' && !between)) return none;
   else rest = head + between + (zero === '(0' ? '(' : '');
+  // After 010 or 011, a 0 without brackets is a trunk 0 only in a number from abroad, which has ten
+  // digits or more after the exit code with it: '011 44 020 7946 0958', but not Sapporo's '011 234 0567'.
+  if (ALSO_NATIONAL.test(exit) && zero === '0' && ownDigits(t, exit.length) < 10) return none;
   return { t: rest + t.slice(all.length), at: rest.length, gone: all.length - rest.length };
 }
 
 // Opening hours before the number ('24/7 helpline: 116 123', 'Mon-Fri 9-5: 416-555-0199',
-// '09-17: 020 7946 0958'), not a number that starts like a range: its trunk prefix and area code
-// ('(06-20) 123-4567', '06/1 234 5678'), which the rest of the number follows straight on.
+// '09-17 416-555-0199', '09-17: 020 7946 0958'). The one number that starts like a range is
+// Hungary's, its trunk prefix 06 and area code, then the subscriber's six or seven digits
+// ('(06-20) 123-4567', '06/1 234 5678'); any other range there is hours.
 function leadNote(s: string, start: number): number {
   if (s[start] === '+') return 0;
   const lead = noteAt(s.slice(start));
-  if (!lead || !/\d/.test(s.slice(start + lead))) return 0;
-  if (s[start] === '0' && /^\d+\s*[\p{Pd}\u2212\/]\s*\d+$/u.test(s.slice(start, start + lead))
-    && /^[\s\p{Pd}\u2212)]*[1-9]/u.test(s.slice(start + lead))) return 0;
+  const rest = s.slice(start + lead);
+  if (!lead || !/\d/.test(rest)) return 0;
+  if (/^06\s*[\p{Pd}\u2212\/]\s*\d{1,2}$/u.test(s.slice(start, start + lead)) && /^[\s\p{Pd}\u2212)]*[1-9]/u.test(rest)
+    && [6, 7].includes(digits(readNumber(s, start + lead + rest.search(/\d/)).number))) return 0;
   return lead;
 }
 
@@ -339,7 +438,7 @@ function read(text: string, skipped: string): Dial {
   const back = (k: number) => (head.gone && k >= start + head.at ? k + head.gone : k);
   const r = readNumber(s, start);
   let { number } = r;
-  const { i, letters, pastEnd, gaps } = r;
+  const { i, letters, pastEnd, gaps, apart } = r;
   const trunk = head.gone > 0 && i > start + head.at;
   const written = text.slice(start, back(i));
 
@@ -350,7 +449,7 @@ function read(text: string, skipped: string): Dial {
   // Two numbers with only a space between them ('07700900123 07700900124'): more digits than any
   // number has. Keep the first, split where the two parts are closest to the same length.
   // Failing that, at the last space that leaves a number no longer than any ('+49 30 12345678 2041').
-  const exit = exitLength(number);
+  const exit = exitLength(number, apart);
   if (total - exit > LONGEST) {
     const cut = gaps.filter(k => k >= 7 && total - k >= 7).sort((a, b) => Math.abs(total - 2 * a) - Math.abs(total - 2 * b))[0]
       || Math.max(0, ...gaps.filter(k => k >= 7 && k - exit <= LONGEST));
@@ -368,7 +467,7 @@ function read(text: string, skipped: string): Dial {
   // What follows may be an extension: 'ext. 2041', 'extension 2041', 'Ext #2041', 'x123', 'poste 12',
   // '#2041', ', ext 22', '(ext 2041)', or ',2041' / ';2041' (the dialer's own pause and wait). After
   // ',' or ';' on their own, seven digits or more are a second number, and a note is not an
-  // extension ('988, 24/7', '416-555-0199, 9-5').
+  // extension ('988, 24/7', '416-555-0199, 9-5', '416-555-0199, 2 rings').
   const rest = s.slice(i);
   const m = rest.match(/^\s*(?:[,;(]\s*(?=[a-z#]))?(ext(?:ension|n)?\.?|x\.?|poste|p\.?|#|[,;]+)\s*(?:no\.?\s*|#\s*|:\s*|[\p{Pd}\u2212]\s*)?(\d[\d\s.\p{Pd}\u2212\p{Cf}]*\d|\d)/iu);
   let ext = '';
@@ -376,12 +475,22 @@ function read(text: string, skipped: string): Dial {
   if (m) {
     const run = m[2].replace(/\D/g, '');
     if (/^[,;]/.test(m[1])) {
-      if (run.length < 7 && !noteAt(rest.slice(m[0].length - m[2].length))) { ext = run; after = rest.slice(m[0].length); }
+      if (run.length < 7 && !noteAt(rest.slice(m[0].length - m[2].length)) && !/^\s*\p{L}/u.test(rest.slice(m[0].length))) { ext = run; after = rest.slice(m[0].length); }
     } else if (!noteAt(rest.slice(m[0].length - m[2].length))) {
       // After a word, the extension is its first group of digits: anything after a space is not it.
       const first = m[2].match(/^[\d.\p{Pd}\u2212\p{Cf}]+/u)![0];
       ext = onlyDigits(first);
       after = rest.slice(m[0].length - m[2].length + first.length);
+    }
+  }
+  // An extension written with its word after a note ('416 555 0199 24/7 ext 2041',
+  // '416-555-0199 (24 hrs), ext 2041'), unless a second number comes first: it is sent, and the note
+  // is not dialled.
+  if (!ext) {
+    const later = after.match(/^([^]*?[\s,;(])(?:ext(?:ension|n)?\.?|poste|x\.?(?=\s*\d\d))\s*(?:no\.?\s*|#\s*|:\s*|[\p{Pd}\u2212]\s*)?(\d+)/iu);
+    if (later && !/\d(?:[\s\p{Pd}\u2212\p{Cf}().]*\d){5}/u.test(later[1])) {
+      ext = later[2];
+      after = later[1] + after.slice(later[0].length);
     }
   }
   return { number, ext, letters, pastEnd, unused: onlyDigits(after), after, before: skipped, trunk, written };
@@ -444,6 +553,39 @@ export function dialNote(raw: string): string {
     else notes.push('The digits after it are not dialled.');
   }
   return notes.join(' ');
+}
+
+// One plain phone number: an optional +, groups of digits apart by spaces, dashes or dots, one
+// pair of brackets around the area code (Hungary's '(06-20)' too), an optional (0) after the country
+// code, and an optional extension after 'ext', 'x' (or the French 'poste'), a comma or a semicolon.
+const SEP = String.raw`[\s\p{Pd}\u2212.]`;
+const GROUP = String.raw`(?:\d+|\(\s*\d+(?:${SEP}+\d+)*\s*\))`;
+const PLAIN = new RegExp(String.raw`^\+?${SEP}*${GROUP}(?:${SEP}*${GROUP})*$`, 'u');
+const PLAIN_EXT = /^(.*?\d\)?)(?:\s*[,;]+\s*|,?\s*(?:ext(?:ension|n)?\.?|x\.?|poste)\s*)\d+$/iu;
+
+/**
+ * Whether the field holds one plain phone number and nothing else, every digit of it dialled (the
+ * trunk 0 after a country code aside). Letters other than an extension word, slashes, colons,
+ * hours, a name, a second number or digits not dialled are all more.
+ */
+export function plainNumber(raw: string): boolean {
+  let t = raw.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/^[\s\p{Pd}\u2212.]+|[\s\p{Pd}\u2212.]+$/gu, '');
+  t = t.match(PLAIN_EXT)?.[1] ?? t;
+  t = t.replace(/(\d\s*)\(\s*0\s*\)/, '$1 ');
+  if ((t.match(/\(/g) || []).length > 1 || !PLAIN.test(t)) return false;
+  const { before, unused } = parseDial(raw);
+  return !before && !unused;
+}
+
+/**
+ * What Settings says under 'Will dial' whenever the field holds more than one plain phone number
+ * (hours, a name, a second number, letters), whatever was read from it: the person checks the number
+ * now rather than in a crisis. '' for one plain number, or nothing to dial.
+ */
+export function dialWarning(raw: string): string {
+  return canDial(raw) && !plainNumber(raw)
+    ? 'This has more than a phone number in it. Check that the number above is the one to call. Notes such as opening hours can go in the Name field.'
+    : '';
 }
 
 /**
