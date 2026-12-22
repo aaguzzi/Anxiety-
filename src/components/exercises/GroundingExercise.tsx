@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ExerciseProps } from '../../types';
-import CompletionScreen, { StepBack, StepBar, useStepStart } from './CompletionScreen';
+import MainAction from '../MainAction';
+import CompletionScreen, { StepBar } from './CompletionScreen';
 import { useDraft } from './draft';
 
 // ─── 5-4-3-2-1 Grounding ──────────────────────────────
@@ -40,13 +41,12 @@ export function Grounding54321({ onComplete }: ExerciseProps) {
 
   if (done) {
     return (
-      <CompletionScreen>
+      <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
         <span className="completion-icon">🌿</span>
         <div className="completion-title">You're here.</div>
         <div className="completion-msg">
           You just anchored yourself in the present moment through your senses. Whatever you notice now is fine, just as it is.
         </div>
-        <button className="btn btn-primary mt-6" onClick={onComplete}>Finish</button>
       </CompletionScreen>
     );
   }
@@ -111,17 +111,17 @@ const BODY_REGIONS = [
 export function BodyScan({ onComplete }: ExerciseProps) {
   const [regionIdx, setRegionIdx] = useState(-1);
   const [done, setDone] = useState(false);
-  const stepRef = useStepStart<HTMLDivElement>(regionIdx);
+  const stepRef = useRef<HTMLDivElement>(null);
+  const wordsRef = useRef<HTMLDivElement>(null);
 
   if (done) {
     return (
-      <CompletionScreen>
+      <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
         <span className="completion-icon">🌊</span>
         <div className="completion-title">Well done.</div>
         <div className="completion-msg">
           You just practiced acceptance with your body — meeting sensation with curiosity instead of struggle.
         </div>
-        <button className="btn btn-primary mt-6" onClick={onComplete}>Finish</button>
       </CompletionScreen>
     );
   }
@@ -135,9 +135,11 @@ export function BodyScan({ onComplete }: ExerciseProps) {
         <p style={{ fontSize: 14, color: 'var(--text-3)', lineHeight: 1.7, marginBottom: 32 }}>
           Find a comfortable position. You can close your eyes or soften your gaze.
         </p>
-        <button className="btn btn-primary w-full" onClick={() => setRegionIdx(0)}>
-          Begin body scan
-        </button>
+        <MainAction>
+          <button className="btn btn-primary w-full" onClick={() => setRegionIdx(0)}>
+            Begin body scan
+          </button>
+        </MainAction>
       </div>
     );
   }
@@ -171,32 +173,33 @@ export function BodyScan({ onComplete }: ExerciseProps) {
       </div>
 
       {/* Every region's name and words take the room of the longest, so Continue and Back stay in
-          one place from the first region to the last. Continue is held at the bottom of the screen
-          where its place is below it, but never above the region's name. */}
-      <div>
-        <div className="steady-words body-scan-words">
-          {BODY_REGIONS.map((r, i) => (
-            <div key={`room-${i}`} className="steady-words-room" aria-hidden="true">
-              <div className="body-scan-area">{r.area}</div>
-              <div className="body-scan-prompt">{r.prompt}</div>
-            </div>
-          ))}
-          <div>
-            <div className="body-scan-area">{region.area}</div>
-            <div key={regionIdx} className="body-scan-prompt body-scan-prompt-now">{region.prompt}</div>
+          one place from the first region to the last (StepBar). */}
+      <div className="steady-words body-scan-words">
+        {BODY_REGIONS.map((r, i) => (
+          <div key={`room-${i}`} className="steady-words-room" aria-hidden="true">
+            <div className="body-scan-area">{r.area}</div>
+            <div className="body-scan-prompt">{r.prompt}</div>
           </div>
+        ))}
+        <div ref={wordsRef} className="steady-words-now">
+          <div className="body-scan-area">{region.area}</div>
+          <div key={regionIdx} className="body-scan-prompt body-scan-prompt-now">{region.prompt}</div>
         </div>
-
-        <StepBar
-          label={isLast ? 'Complete scan' : 'Continue'}
-          labels={['Continue', 'Complete scan']}
-          onClick={() => {
-            if (isLast) setDone(true);
-            else setRegionIdx(i => i + 1);
-          }}
-        />
       </div>
-      {regionIdx > 0 && <StepBack onClick={() => setRegionIdx(i => i - 1)} />}
+
+      <StepBar
+        step={regionIdx}
+        start={stepRef}
+        words={wordsRef}
+        gap={0}
+        label={isLast ? 'Complete scan' : 'Continue'}
+        labels={['Continue', 'Complete scan']}
+        onClick={() => {
+          if (isLast) setDone(true);
+          else setRegionIdx(i => i + 1);
+        }}
+        onBack={regionIdx > 0 ? () => setRegionIdx(i => i - 1) : undefined}
+      />
     </div>
   );
 }

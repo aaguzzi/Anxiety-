@@ -7,6 +7,9 @@ const fs = require('fs');
 // - meditations say in full when to use them, the person's own requests show three lines and
 //   'Show more', and Delete/Keep get their own line; the person's own meditations come straight
 //   after 'For right now' (the three newest, 'Show all'); the Voice & sounds card lines up;
+// - check-in's first step and Welcome: at large text, Continue and 'Get started' show, or the screen
+//   says it goes on below; scrolled to, they are held above the tab bar, never over the words; at
+//   100% where they always were;
 // - check-in: every step (each question, the results) opens at its top at large text, wherever the
 //   step before was scrolled to; after a hard check-in, Open SOS and Call 988 are whole on the
 //   results' first screen above the tab bar at 300-412 wide and 100-200% text; SOS is the pill in
@@ -462,6 +465,73 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     const keep = ['300x640@1', '360x640@1', '412x640@1', '360x640@1.3', '320x640@1.5', '412x915@2'];
     check("… with the line under its heading ('If it feels like too much…') at the normal size, 130%, 150% and on a tall phone at 200%",
       keep.every(k => kept.includes(k)), { kept });
+  }
+
+  // ── The check-in's first step and Welcome at large text: where their main button (Continue, 'Get
+  //    started') would be under the tab bar or below the screen as it opens, either most of it shows
+  //    and takes a tap, or the bottom of the screen says it goes on (a fade with a down arrow, just
+  //    above the tab bar); scrolled until it is whole, it is held there (above the tab bar), taking its
+  //    own tap, never over the words above it. At 100% on usual phones, where it always was (32px
+  //    under the scale's ends, 28px under Welcome's words), with no bar. With the layout capture's text
+  //    size.
+  {
+    const C = require('../layout/capture.cjs');
+    const wrong = [];
+    let cued = 0, held = 0;
+    const look = (page, welcome) => page.evaluate(welcome => {
+      const wrap = document.querySelector(welcome ? '.welcome-overlay .main-action' : '.checkin-wrap .main-action');
+      const sc = wrap.closest('.exercise-scroll, .screen'), v = sc.getBoundingClientRect();
+      const floor = welcome ? v.bottom : document.querySelector('.nav').getBoundingClientRect().top;
+      const b = wrap.querySelector('.btn-primary'), r = b.getBoundingClientRect();
+      const shown = Math.max(0, Math.min(r.bottom, floor) - Math.max(r.top, v.top));
+      const y = (Math.max(r.top, v.top) + Math.min(r.bottom, floor)) / 2, hit = shown > 4 ? document.elementFromPoint((r.left + r.right) / 2, y) : null;
+      const cue = wrap.querySelector('.more-below'), c = cue.getBoundingClientRect();
+      const words = wrap.previousElementSibling.getBoundingClientRect(), bar = wrap.querySelector('.main-action-bar').getBoundingClientRect();
+      return {
+        top: Math.round(r.top), bottom: Math.round(r.bottom), floor: Math.round(floor), part: shown / r.height, taps: !!hit && b.contains(hit),
+        whole: r.top >= v.top - 0.5 && r.bottom <= floor + 0.5, pinned: wrap.hasAttribute('data-pin'),
+        cue: getComputedStyle(cue).display !== 'none' && c.height > 20 && Math.abs(c.bottom - floor) < 1,
+        under: Math.round(r.top - words.bottom), clear: words.bottom <= bar.top + 0.5,
+      };
+    }, welcome);
+    const sizes = [[360, 568, 1.3], [360, 592, 1.3], [320, 640, 1.3], [360, 640, 1.5], [393, 780, 1.8], [412, 867, 2], [360, 640, 2], [412, 915, 2], [360, 640, 1], [320, 640, 1], [412, 915, 1], [360, 568, 1]];
+    for (const welcome of [false, true]) for (const [w, h, text] of sizes) {
+      const c = await C.openScene(browser, { id: 'c', w, h, text }, { mode: 'web', seed: { storage: { 'ac-settings': { onboarded: !welcome } } } });
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${welcome ? 'Welcome' : 'check-in'} ${w}x${h}, ${Math.round(text * 100)}%`;
+      try {
+        await s.load();
+        if (!welcome) await s.tab('Check-In');
+        await page.waitForTimeout(300);
+        const a = await look(page, welcome);
+        if (text === 1 && h > 600) {
+          if (a.pinned || a.cue || !a.whole || !a.taps || a.under !== (welcome ? 28 : 32)) wrong.push(`${where}: not where it was: ${JSON.stringify(a)}`);
+        } else if (!a.whole || a.cue) {
+          if (a.cue) cued++;
+          if (a.whole ? a.cue : !(a.cue || (a.part >= 0.4 && a.taps))) wrong.push(`${where} as it opens: ${JSON.stringify(a)}`);
+        } else if (!a.taps) wrong.push(`${where}: whole but a tap misses it: ${JSON.stringify(a)}`);
+        // Scrolled as a person does, until it is whole; then a tap on it.
+        await page.evaluate(welcome => {
+          const wrap = document.querySelector(welcome ? '.welcome-overlay .main-action' : '.checkin-wrap .main-action'), sc = wrap.closest('.exercise-scroll, .screen');
+          const floor = welcome ? sc.getBoundingClientRect().bottom : document.querySelector('.nav').getBoundingClientRect().top;
+          const r = wrap.querySelector('.btn-primary').getBoundingClientRect();
+          if (r.bottom > floor) sc.scrollTop += r.bottom - floor + 4;
+        }, welcome);
+        await page.waitForTimeout(150);
+        const b = await look(page, welcome);
+        if (b.pinned) held++;
+        if (!b.whole || !b.taps || b.cue || !b.clear) wrong.push(`${where} scrolled until it is whole: ${JSON.stringify(b)}`);
+        await s.tap(s.btn(welcome ? 'Get started' : 'Continue'));
+        if (welcome) await page.locator('.welcome-overlay').waitFor({ state: 'detached', timeout: 3000 });
+        else await page.locator('.option-btn').first().waitFor({ timeout: 3000 });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("Check-in's first step and Welcome at 130-200% text on 320-412 wide phones: Continue and 'Get started' show (most of it, taking a tap) or the screen says it goes on below; scrolled until whole, they are held above the tab bar or the screen's bottom, taking their tap, never over the words; at 100% where they always were",
+      wrong.length === 0 && cued >= 6 && held >= 6, `${cued} cued, ${held} held; ${wrong.join(' | ')}`);
   }
 
   // ── SOS on the four tabs: the same pill in the same place (the top-right corner, as on Check-In and

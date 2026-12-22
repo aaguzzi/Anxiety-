@@ -326,14 +326,17 @@ const squeezed = (s: number) => s > 0
 // The end of the Toolbox breathing exercises.
 function BreathingDone({ onFinish, onAgain }: { onFinish: () => void; onAgain: () => void }) {
   return (
-    <CompletionScreen>
+    <CompletionScreen
+      actions={<>
+        <button className="btn btn-primary" onClick={onFinish}>Finish</button>
+        <button className="btn btn-ghost" onClick={onAgain}>Go again</button>
+      </>}
+    >
       <span className="completion-icon">🌬️</span>
       <div className="completion-title">Nicely done.</div>
       <div className="completion-msg">
         Notice how your body feels now, whatever that is. You can come back to this breath any time.
       </div>
-      <button className="btn btn-primary mt-6" onClick={onFinish}>Finish</button>
-      <button className="btn btn-ghost" onClick={onAgain}>Go again</button>
     </CompletionScreen>
   );
 }

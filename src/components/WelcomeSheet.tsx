@@ -1,3 +1,5 @@
+import MainAction from './MainAction';
+
 interface Props {
   onAccept: () => void;
 }
@@ -19,7 +21,12 @@ export default function WelcomeSheet({ onAccept }: Props) {
         </p>
         <p className="welcome-text">Everything you enter stays on this device.</p>
 
-        <button className="btn btn-primary w-full mt-4" onClick={onAccept}>Get started</button>
+        {/* Where it always was under the words. Where large text puts it below the screen, held at
+            its bottom once the words are clear of it, with a sign that the screen goes on until then
+            (MainAction). */}
+        <MainAction gap={16}>
+          <button className="btn btn-primary w-full" onClick={onAccept}>Get started</button>
+        </MainAction>
       </div>
     </div>
   );

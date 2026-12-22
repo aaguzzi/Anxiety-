@@ -36,7 +36,7 @@ export default function ValuesCompass({ onComplete }: ExerciseProps) {
   if (phase === 'done') {
     const selectedDomains = DOMAINS.filter(d => selected.includes(d.id) && intentions[d.id]?.trim());
     return (
-      <CompletionScreen>
+      <CompletionScreen gap={16} actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
         <span className="completion-icon">🧭</span>
         <div className="completion-title">Compass set.</div>
         <div className="completion-msg user-text">
@@ -50,7 +50,6 @@ export default function ValuesCompass({ onComplete }: ExerciseProps) {
         <p style={{ fontSize: 14, color: 'var(--text-3)', maxWidth: 300, lineHeight: 1.6 }}>
           Let these intentions orient you today — not as pressure, but as a compass.
         </p>
-        <button className="btn btn-primary mt-4" onClick={onComplete}>Finish</button>
       </CompletionScreen>
     );
   }

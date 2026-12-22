@@ -20,7 +20,7 @@ export default function OneSmallStep({ onComplete }: ExerciseProps) {
 
   if (done) {
     return (
-      <CompletionScreen>
+      <CompletionScreen gap={8} actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
         <span className="completion-icon">🌱</span>
         <div className="completion-title">A step forward.</div>
         <div className="user-text" style={{ width: '100%', background: 'var(--surface)', borderRadius: 'var(--radius)', padding: '20px', fontSize: 14, color: 'var(--text-2)', lineHeight: 1.8, textAlign: 'left' }}>
@@ -44,7 +44,6 @@ export default function OneSmallStep({ onComplete }: ExerciseProps) {
         <p style={{ fontSize: 14, color: 'var(--text-3)', maxWidth: 300, lineHeight: 1.6, textAlign: 'center' }}>
           You don't need to feel ready. You don't need anxiety to go away. You just need to take one step.
         </p>
-        <button className="btn btn-primary mt-2" onClick={onComplete}>Finish</button>
       </CompletionScreen>
     );
   }

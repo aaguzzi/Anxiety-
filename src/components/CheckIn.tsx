@@ -5,6 +5,7 @@ import { exercises } from '../data/exercises';
 import ExerciseCard from './ExerciseCard';
 import { Reach988 } from './CrisisLines';
 import SosSpace from './SosSpace';
+import MainAction from './MainAction';
 
 interface Props {
   onOpenSOS: () => void;
@@ -147,9 +148,14 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
           <span>10 · Overwhelming</span>
         </div>
 
-        <button className="btn btn-primary w-full mt-8" onClick={() => setPhase('questions')}>
-          Continue
-        </button>
+        {/* 32px under the scale, as it always was. Where large text puts it under the tab bar, held
+            just above the bar once the scale is clear of it, with a sign that the step goes on until
+            then (MainAction). */}
+        <MainAction gap={32} from={wrapRef}>
+          <button className="btn btn-primary w-full" onClick={() => setPhase('questions')}>
+            Continue
+          </button>
+        </MainAction>
       </div>
     );
   }

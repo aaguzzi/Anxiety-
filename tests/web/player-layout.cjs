@@ -7,7 +7,9 @@ const { chromium } = require('playwright');
 // after a slow voice's long 'Preparing the voice…' the first line opens with the title in view again,
 // the top bar stays one line at large text ('Voice & sounds' as its icon where its name does not fit),
 // and the title (and 'Read by…', and the orb) is never cut through by the top of the words' area: as
-// a meditation opens, from line to line and after 'Play again', each is whole or out of view.
+// a meditation opens, from line to line and after 'Play again', each is whole or out of view (on
+// taller phones at 130-200% too); the finish and voice-error screens at 200% say they go on below,
+// and hold Finish and Play again at the bottom once their words have ended.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -389,6 +391,146 @@ const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
     }
     check("320-360 wide at 200% and 320 wide at 130% text, three meditations: what is above the line (the title, 'Read by…', the orb) is whole or out of view as it opens, from line to line and after 'Play again', never cut through",
       wrong.length === 0 && scrolled > 10, `${scrolled} times scrolled; ${wrong.join(' | ')}`);
+  }
+
+  // ── The same on taller phones, where a short line after a long one lets the words' area scroll back
+  //    less far than the line was placed (the browser keeps it within what there is to scroll): the
+  //    title is still never cut through its letters, nor 'Read by…' or the orb (by where they are laid
+  //    out, not the orb's breathing). 360x640, 360x780, 393x851 and 412x915 at 130%, 150% and 200%,
+  //    two meditations; 'Making Room for Anxiety' at 393x800 and a 50-letter title of the person's own
+  //    at 393x873, both at 200%. Every line, with the layout capture's text size.
+  {
+    const C = require('../layout/capture.cjs');
+    const OWN = 'Settling Before the Meeting With My Manager Today';
+    const own = {
+      id: '1790000000009', title: OWN, prompt: 'x', minutes: 5, createdAt: '2026-11-19T21:40:00.000Z',
+      segments: Array.from({ length: 12 }, (_, i) => ({ text: ['Let yourself settle into whatever is holding you up right now.', 'Breathe.', 'If your mind runs ahead to tomorrow, that is what minds do; gently come back to the weight of your body here.', 'Rest.'][i % 4], pause: 3 })),
+    };
+    const runs = [];
+    for (const [w, h] of [[360, 640], [360, 780], [393, 851], [412, 915]]) {
+      for (const k of [1.3, 1.5, 2]) for (const med of ['Making Room for Anxiety', 'Panic, Right Now']) runs.push({ w, h, k, med });
+    }
+    runs.push({ w: 393, h: 800, k: 2, med: 'Making Room for Anxiety' }, { w: 393, h: 873, k: 2, med: OWN });
+    const wrong = [];
+    let seen = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'p', w: r.w, h: r.h, text: r.k }, r.med === OWN ? { seed: { storage: { 'ac-settings': C.PHONE, 'ac-meditations': [own] } } } : {});
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${r.w}x${r.h}, ${Math.round(r.k * 100)}%, ${r.med}`;
+      // The title's rows, and each block above the line where it is laid out, that the top of the
+      // words' area cuts through now.
+      const cut = () => page.evaluate(() => {
+        const body = document.querySelector('.player-body'), v = body.getBoundingClientRect(), top = body.scrollTop;
+        const line = document.querySelector('.player-resumed, .player-caption');
+        const out = [];
+        for (const el of body.children) {
+          if (el === line) break;
+          if (el.offsetTop < top - 0.5 && el.offsetTop + el.offsetHeight > top + 0.5) out.push(`${el.className.split(' ')[0]} at ${el.offsetTop - top}..${el.offsetTop + el.offsetHeight - top}`);
+        }
+        const rg = document.createRange();
+        rg.selectNodeContents(document.querySelector('.player-title'));
+        const rows = [...rg.getClientRects()].filter(q => q.top < v.top - 0.5 && q.bottom > v.top + 0.5).length;
+        if (rows) out.push(`${rows} of the title's rows`);
+        return out;
+      });
+      try {
+        await s.load();
+        await s.tab('Meditate');
+        await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+        await s.tap(page.locator('.saved-med-main', { hasText: r.med }).first(), r.med);
+        await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+        await page.waitForTimeout(300);
+        const found = [];
+        const note = (when, out) => { seen++; if (out.length) found.push(`${when}: ${out.join(', ')}`); };
+        note('opening', await cut());
+        for (let i = 1; i < 45; i++) {
+          await s.tap(s.btn('Next line'));
+          await page.waitForTimeout(120);
+          if (await page.getByText('Welcome back.').count()) break;
+          note(`line ${i}`, await cut());
+        }
+        if (found.length) wrong.push(`${where}: ${found.slice(0, 3).join('; ')}`);
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("360-412 wide, 640-915 high, at 130%, 150% and 200% text (and a long title of the person's own): the title is never cut through its letters, nor 'Read by…' or the orb, from line to line",
+      wrong.length === 0 && seen > 300, `${seen} lines seen; ${wrong.slice(0, 4).join(' | ')}`);
+  }
+
+  // ── The finish and voice-error screens at 200% on 360x640: Finish (or 'Choose another voice') is
+  //    below the first screen, and the screen says it goes on (a fade with a down arrow at its bottom).
+  //    Scrolled until they are whole, Finish and Play again are held at the bottom, taking their own
+  //    taps, never over the words. At 100%, as they were (no bar).
+  {
+    const C = require('../layout/capture.cjs');
+    const wrong = [];
+    const look = page => page.evaluate(() => {
+      const wrap = document.querySelector('.player-end .main-action'), sc = wrap.closest('.player-end'), v = sc.getBoundingClientRect();
+      const btns = [...wrap.querySelectorAll('button')].map(b => {
+        const r = b.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        return { name: b.textContent.trim(), top: Math.round(r.top - v.top), whole: r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5 && !!hit && b.contains(hit) };
+      });
+      const cue = wrap.querySelector('.more-below'), c = cue.getBoundingClientRect();
+      const words = wrap.previousElementSibling.getBoundingClientRect(), bar = wrap.querySelector('.main-action-bar').getBoundingClientRect();
+      return {
+        pinned: wrap.hasAttribute('data-pin'), btns,
+        cue: getComputedStyle(cue).display !== 'none' && c.height > 20 && Math.abs(c.bottom - v.bottom) < 1,
+        clear: words.bottom <= bar.top + 0.5,
+      };
+    });
+    for (const [k, fails] of [[2, false], [2, true], [1, false], [1, true]]) {
+      const c = await C.openScene(browser, { id: 'p', w: 360, h: 640, text: k }, fails ? { mode: 'web', seed: { storage: { 'ac-settings': { onboarded: true } }, ttsFails: true } } : {});
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${k * 100}% ${fails ? 'voice error' : 'finish'}`;
+      try {
+        await s.load();
+        await s.tab('Meditate');
+        if (!fails) await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+        await s.tap(page.locator('.saved-med-main', { hasText: 'Panic, Right Now' }), 'Panic, Right Now');
+        if (fails) await s.text("The voice couldn't start", 15000);
+        else {
+          await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+          await s.phone(() => window.__phone.session.seek(999));
+          await s.text('Welcome back.');
+        }
+        await page.waitForTimeout(400);
+        const a = await look(page);
+        if (k === 1) {
+          if (a.pinned || a.cue || !a.btns.every(b => b.whole)) wrong.push(`${where}: not as it was ${JSON.stringify(a)}`);
+        } else {
+          if (a.btns[0].whole || !a.cue) wrong.push(`${where} as it opens: ${JSON.stringify(a)}`);
+          // Scrolled as a person does, until the last button is whole; then a little further, and back.
+          const by = d => page.evaluate(d => { document.querySelector('.player-end').scrollTop += d; }, d);
+          await page.evaluate(() => { const sc = document.querySelector('.player-end'), b = [...sc.querySelectorAll('.main-action button')].pop(); sc.scrollTop += b.getBoundingClientRect().bottom - sc.getBoundingClientRect().bottom + 4; });
+          await page.waitForTimeout(150);
+          const b = await look(page);
+          if (!b.pinned || b.cue || !b.clear || !b.btns.every(x => x.whole)) wrong.push(`${where} scrolled until its buttons are whole: ${JSON.stringify(b)}`);
+          await by(40);
+          await page.waitForTimeout(150);
+          const b2 = await look(page);
+          await by(-40);
+          await page.waitForTimeout(150);
+          const b3 = await look(page);
+          if (!b2.clear || !b3.clear || JSON.stringify(b3.btns) !== JSON.stringify(b.btns)) wrong.push(`${where} scrolled on and back: ${JSON.stringify([b2, b3])}`);
+          if (!fails) {
+            await page.screenshot({ path: `${OUT}/p12-finish-held-200.png` });
+            await s.tap(s.btn('Play again'));
+            await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+          }
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("360x640, 200%: the finish and voice-error screens say they go on below; scrolled until they are whole, Finish and Play again (Choose another voice and Close) are held there, taking their taps, never over the words; at 100% as they were",
+      wrong.length === 0, wrong.join(' | '));
   }
 
   check('no page errors', errors.length === 0, errors.join('; '));

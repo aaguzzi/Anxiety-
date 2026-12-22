@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ExerciseProps } from '../../types';
-import CompletionScreen, { StepBack, StepBar, useStepStart, WaitingButton } from './CompletionScreen';
+import CompletionScreen, { StepBar, WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
 
 // ─── Observer Self ────────────────────────────────────
@@ -38,17 +38,17 @@ const OBSERVER_SLIDES = [
 export function ObserverSelf({ onComplete }: ExerciseProps) {
   const [idx, setIdx] = useState(0);
   const [done, setDone] = useState(false);
-  const stepRef = useStepStart<HTMLDivElement>(idx);
+  const stepRef = useRef<HTMLDivElement>(null);
+  const wordsRef = useRef<HTMLDivElement>(null);
 
   if (done) {
     return (
-      <CompletionScreen>
+      <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
         <span className="completion-icon">☁️</span>
         <div className="completion-title">The sky remains.</div>
         <div className="completion-msg">
           No matter what weather passes through, the observer in you is always here — steady, spacious, and free.
         </div>
-        <button className="btn btn-primary mt-6" onClick={onComplete}>Finish</button>
       </CompletionScreen>
     );
   }
@@ -61,12 +61,11 @@ export function ObserverSelf({ onComplete }: ExerciseProps) {
       <div className="meditation-scene">
         <div key={idx + '-icon'} className="meditation-icon">{slide.icon}</div>
         {/* Every slide's words take the room of the longest, so Continue and Back stay in one place
-            from the first slide to the last. Continue is held at the bottom of the screen where its
-            place is below it, but never above the slide's words. */}
+            from the first slide to the last (StepBar). */}
         <div className="meditation-slide">
           <div className="steady-words">
             {OBSERVER_SLIDES.map((s, i) => <div key={`room-${i}`} className="meditation-text steady-words-room" aria-hidden="true">{s.text}</div>)}
-            <div key={idx + '-text'} className="meditation-text steady-words-now">{slide.text}</div>
+            <div key={idx + '-text'} ref={wordsRef} className="meditation-text steady-words-now">{slide.text}</div>
           </div>
           <div className="meditation-progress">
             {OBSERVER_SLIDES.map((_, i) => (
@@ -77,16 +76,20 @@ export function ObserverSelf({ onComplete }: ExerciseProps) {
             ))}
           </div>
           <StepBar
+            step={idx}
+            start={stepRef}
+            words={wordsRef}
+            gap={48}
             label={isLast ? 'Complete' : 'Continue'}
             labels={['Continue', 'Complete']}
             onClick={() => {
               if (isLast) setDone(true);
               else setIdx(i => i + 1);
             }}
+            onBack={idx > 0 ? () => setIdx(i => i - 1) : undefined}
           />
         </div>
       </div>
-      {idx > 0 && <StepBack onClick={() => setIdx(i => i - 1)} />}
     </div>
   );
 }
@@ -104,7 +107,7 @@ export function PresentMoment({ onComplete }: ExerciseProps) {
 
   if (done) {
     return (
-      <CompletionScreen>
+      <CompletionScreen gap={16} actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
         <span className="completion-icon">🌿</span>
         <div className="completion-title">You're here.</div>
         <div className="completion-msg">
@@ -115,7 +118,6 @@ export function PresentMoment({ onComplete }: ExerciseProps) {
           {answers.noticing.trim() && <><strong>Noticing:</strong> {answers.noticing}<br /></>}
           {answers.intention.trim() && <><strong>Intention:</strong> {answers.intention}</>}
         </div>
-        <button className="btn btn-primary mt-4" onClick={onComplete}>Finish</button>
       </CompletionScreen>
     );
   }

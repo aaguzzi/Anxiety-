@@ -31,13 +31,12 @@ export function ThoughtLabeling({ onComplete }: ExerciseProps) {
 
   if (finished) {
     return (
-      <CompletionScreen>
+      <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
         <span className="completion-icon">🍃</span>
         <div className="completion-title">Nicely done.</div>
         <div className="completion-msg">
           Each time you say "I notice I'm having the thought that…" you create a moment of space between you and your mind. That space is freedom.
         </div>
-        <button className="btn btn-primary mt-6" onClick={onComplete}>Finish</button>
       </CompletionScreen>
     );
   }

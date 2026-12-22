@@ -1058,15 +1058,14 @@ html, body, #root {
   align-items: center;
   padding: 16px 0 0;
 }
-/* The slide's words, the dots and Continue (56px under the dots, as it always was): Continue's bar
-   is held at the bottom of the screen within this, so never above the words. */
+/* The slide's words, the dots, and Continue with Back under it (56px under the dots, as it always
+   was; StepBar). */
 .meditation-slide {
   align-self: stretch;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
-.exercise-modal .meditation-slide > .step-main-bar { align-self: stretch; margin-top: 48px; }
 
 .meditation-icon {
   font-size: 52px;
@@ -1101,9 +1100,12 @@ html, body, #root {
 
 /* The words of every step of an exercise in one place, as tall as the longest (unseen copies hold
    the room), so the step's buttons under them stay where they are from the first step to the last.
-   Each step's words start at the top of the room, where the last step's did. */
+   Each step's words start at the top of the room, where the last step's did, and are as tall as
+   they are, so where they end can be told (the step's Continue is never over them as the step
+   opens: MainAction). */
 .steady-words { display: grid; width: 100%; }
 .steady-words > * { grid-area: 1 / 1; }
+.steady-words-now { align-self: start; }
 .steady-words-room { visibility: hidden; animation: none; }
 /* A button's label that changes on the last step, as tall as the longest it has (StepBar). */
 .steady-label { display: inline-grid; place-items: center; }
@@ -2726,33 +2728,110 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 .breathing-controls .btn { min-width: 120px; }
 .breathing-controls .breathing-start-btn { min-width: 180px; }
 
-/* The Observer Self's and the Brief Body Scan's Continue: in one place from the first step to the
-   last (the words above it take the room of the longest), and where that place is below the screen,
-   held at its bottom like Begin's bar, with the words scrolling under it (useBottomBar). 24px under
-   the words, as it always was; Back stays under it in the page. */
-.exercise-modal .step-main-bar {
+/* The scroll area keeps its height free at its bottom for what is focused (useBottomBar); a bar's own
+   controls, in view in it, take that room back, so focusing them does not scroll. */
+.exercise-modal .breathing-controls :is(button, input) { scroll-margin-bottom: calc(-1 * var(--bar-room, 0px)); }
+
+/* ─── A screen's main action (MainAction.tsx) ─────── */
+/* Welcome's 'Get started', the check-in's Continue, an end screen's Finish, The Observer Self's and
+   the Brief Body Scan's Continue and Back: in their place under the words, as they always were,
+   where that is on the first screen. Where it is below it (data-pin), held at the bottom of the
+   screen in a bar of the page colour, but never higher than just under the words before it (the bar
+   cannot leave .main-action, which is moved up to start there). Nothing about its size changes, so
+   its place in the page is the same either way. */
+.main-action { align-self: stretch; }
+.main-action-room { flex-shrink: 0; }
+.main-action[data-pin] > .main-action-bar {
   position: sticky;
-  bottom: calc(-1 * var(--scroll-end));
+  /* The scroll area's sticky edge is inside its bottom padding: this is its very bottom (above a
+     tab's bar, the tab's own). */
+  bottom: var(--action-bottom, 0px);
   z-index: 1;
-  margin: 16px -24px -12px;
-  padding: 8px 24px 12px;
   background: var(--bg);
 }
-.exercise-modal .step-main-bar::before {
+.exercise-scroll { --floor: 0px; --action-bottom: calc(-1 * var(--scroll-end)); }
+/* A tab: the bottom 67px or so are under the tab bar (--floor), and its padding is that and 24px: the
+   bar sits on the tab bar. */
+.screen { --floor: var(--nav-h, 67px); --action-bottom: -24px; }
+.player-end { --floor: 0px; --action-bottom: 0px; }
+/* Held, it keeps 12px under its buttons (taking no room in the page, so held or not, nothing moves). */
+.main-action > .main-action-bar { padding-bottom: 12px; margin-bottom: -12px; }
+/* Its own buttons, in view in it, take back the room the scroll area keeps for it, so focusing them
+   does not scroll. */
+.main-action[data-pin] .main-action-bar :is(button, a) { scroll-margin-bottom: calc(-1 * var(--action-room, 0px)); }
+
+/* On a screen with steps it holds its place over the steps' words, which open in view above it.
+   Where they go on under it, they fade into it over a whole line, and a line along its top, with a
+   down arrow, says so (data-more="under"). */
+.main-action[data-more="under"] > .main-action-bar::before {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
   bottom: 100%;
-  height: 16px;
+  height: max(16px, 1.5em);
   background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
   pointer-events: none;
 }
-.exercise-modal .step-main-bar[data-pinned]::before { height: max(16px, 1.5em); }
+.main-action[data-more="under"] > .main-action-bar { box-shadow: inset 0 1px 0 var(--more-line); }
+.main-action[data-more="under"] > .main-action-bar::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 2px);
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-right: 2px solid var(--more-line);
+  border-bottom: 2px solid var(--more-line);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
 
-/* The scroll area keeps its height free at its bottom for what is focused (useBottomBar); a bar's own
-   controls, in view in it, take that room back, so focusing them does not scroll. */
-.exercise-modal :is(.breathing-controls, .step-main-bar) :is(button, input) { scroll-margin-bottom: calc(-1 * var(--bar-room, 0px)); }
+/* While the main action is (all but) out of view, below the screen or under the tab bar: the bottom
+   of the screen fades, with a down arrow in the middle, so a screen whose words happen to end there
+   does not look finished. Placed against the screen (the overlay, or the app above the tab bar), not
+   the page; takes no room and no taps, and is not read out. */
+.more-below { display: none; }
+.main-action[data-more="below"] > .more-below {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--floor, 0px);
+  height: 36px;
+  z-index: 2;
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg) 70%); /* --bg */
+  pointer-events: none;
+}
+.main-action[data-more="below"] > .more-below::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  width: 28px;
+  height: 14px;
+  margin-left: -14px;
+  /* --more-line */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 14'%3E%3Cpath d='M4 3l10 8 10-8' fill='none' stroke='%237D838E' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* The Observer Self's and the Brief Body Scan's Continue, with Back under it (from the second step;
+   its room is kept on the first, so Continue does not move): across the screen, so the words that
+   scroll under it from the second step on are hidden whole, not beside it. */
+.step-action > .main-action-bar {
+  margin: 0 -24px -12px;
+  padding: 8px 24px 12px;
+}
+.step-back[aria-hidden] { visibility: hidden; }
+
+/* An end screen's Finish (with 'Play again' or 'Go again' under it), centred as they always were. */
+.completion-actions > .main-action-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
 
 /* Deleting is set apart by its form (red outline and text), not a filled red that would sit next to
    the SOS colour. */

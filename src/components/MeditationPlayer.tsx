@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Meditation, Settings, VoiceBench } from '../types';
+import MainAction from './MainAction';
 import {
   BackgroundSession, chooseEngine, fallbackEngine, keepScreenAwake, SessionState, VoiceEngine, voiceSettingsKey,
 } from '../lib/voice';
@@ -85,6 +86,9 @@ export default function MeditationPlayer({
   // where they were last scrolled to for it.
   const placedRef = useRef('');
   const aimRef = useRef<number | null>(null);
+  // Empty room added below the words (after the sounds) for the line on screen, so that the words can
+  // stay clear of the title where they would otherwise not reach far enough down (see placeWords).
+  const padRef = useRef(0);
   // Reaching the end counts once per opening.
   const countedRef = useRef(false);
 
@@ -470,13 +474,20 @@ export default function MeditationPlayer({
     const start = (note ?? text).offsetTop;
     const end = text.offsetTop + text.offsetHeight;
     const room = body.clientHeight;
-    const top = body.scrollTop;
     const line = `${busy ? 'busy' : index}${note ? '+note' : ''}`;
     const fresh = line !== placedRef.current;
     // The first line after 'Preparing the voice…', whose long form ('This one takes up to a minute…')
     // can need the words scrolled on a small screen at large text.
     const afterPreparing = fresh && !busy && placedRef.current.startsWith('busy');
     placedRef.current = line;
+    // Each line starts without the room the last one may have needed below the words.
+    if (fresh && padRef.current) {
+      padRef.current = 0;
+      body.style.paddingBottom = '';
+    }
+    // Where the words are now: after a line shorter than the last, the phone has already scrolled
+    // them back as far as the shorter words need, which can be to a place inside the title.
+    const top = body.scrollTop;
 
     if (fresh) aimRef.current = null;
 
@@ -495,13 +506,20 @@ export default function MeditationPlayer({
         else target = from;
         // Scrolled past part of the title (or 'Read by…', or the orb, with the space below it), the
         // words go on to where the next of them starts, so the top of the area never cuts through
-        // one; no further than the line's start, so the line stays whole in view.
-        if (target !== from) {
-          const blocks = Array.from(body.children) as HTMLElement[];
-          for (let i = 0; i < blocks.length && blocks[i].offsetTop < start; i++) {
-            const next = Math.min(blocks[i + 1]?.offsetTop ?? start, start);
-            if (blocks[i].offsetTop < target && target < next) { target = next; break; }
-          }
+        // one; no further than the line's start, so the line stays whole in view. Checked wherever
+        // the words are to be, where the phone has just put them included, so they stay where the
+        // last line had them rather than stopping in the title.
+        const blocks = Array.from(body.children) as HTMLElement[];
+        for (let i = 0; i < blocks.length && blocks[i].offsetTop < start; i++) {
+          const next = Math.min(blocks[i + 1]?.offsetTop ?? start, start);
+          if (blocks[i].offsetTop < target && target < next) { target = next; break; }
+        }
+        // Where the words below do not reach far enough down for that, empty room after the sounds
+        // lets them (the phone would otherwise scroll them back into the title).
+        const max = body.scrollHeight - room;
+        if (target > max) {
+          padRef.current += Math.ceil(target - max);
+          body.style.paddingBottom = `${padRef.current}px`;
         }
       } else {
         // Taller than the area: its start first, then on with the voice, a row at a time, keeping
@@ -532,7 +550,7 @@ export default function MeditationPlayer({
       }
       aimRef.current = target;
     }
-    setBelow(end > target + room + 1 ? 'line' : body.scrollHeight > target + room + 1 ? 'below' : '');
+    setBelow(end > target + room + 1 ? 'line' : body.scrollHeight - padRef.current > target + room + 1 ? 'below' : '');
   }
 
   // After every change on screen (a new line, the clock moving on through it, the note going).
@@ -553,7 +571,7 @@ export default function MeditationPlayer({
       if (!text) return;
       const bottom = body.scrollTop + body.clientHeight;
       const end = text.offsetTop + text.offsetHeight;
-      setBelow(end > bottom + 1 ? 'line' : body.scrollHeight > bottom + 1 ? 'below' : '');
+      setBelow(end > bottom + 1 ? 'line' : body.scrollHeight - padRef.current > bottom + 1 ? 'below' : '');
       const sounds = soundsRef.current;
       if (userScrolledRef.current && sounds) atSoundsRef.current = end <= bottom && sounds.offsetTop < bottom - 24;
     };
@@ -571,6 +589,7 @@ export default function MeditationPlayer({
       userScrolledRef.current = false;
       atSoundsRef.current = false;
       placedRef.current = '';
+      padRef.current = 0;
     };
   }, [ended]);
 
@@ -595,6 +614,9 @@ export default function MeditationPlayer({
         <div className="exercise-overlay-inner">
           <div className="exercise-top-bar">{closeButton}</div>
           {/* Keyed so it is a new element, not the scrolled player body reused. */}
+          {/* Its buttons in their place under the words, or, where large text puts them below the
+              screen, held at its bottom once the words are clear of them, with a sign that the
+              screen goes on until then (MainAction). */}
           <div className="player-end" key="end">
             {status === 'done' ? (
               <div className="completion-screen">
@@ -603,8 +625,10 @@ export default function MeditationPlayer({
                 <div className="completion-msg">
                   Take a moment before you move on. This meditation is saved, so you can return to it any time.
                 </div>
-                <button className="btn btn-primary mt-6" onClick={onClose}>Finish</button>
-                <button className="btn btn-ghost" onClick={() => start(0)}>Play again</button>
+                <MainAction className="completion-actions" gap={24}>
+                  <button className="btn btn-primary" onClick={onClose}>Finish</button>
+                  <button className="btn btn-ghost" onClick={() => start(0)}>Play again</button>
+                </MainAction>
               </div>
             ) : (
               <div className="completion-screen">
@@ -613,8 +637,10 @@ export default function MeditationPlayer({
                   Your phone didn't speak the meditation. Check that a text-to-speech voice is installed
                   (Android Settings → Accessibility → Text-to-speech), or choose a different voice.
                 </div>
-                <button className="btn btn-primary mt-6" onClick={openVoice}>Choose another voice</button>
-                <button className="btn btn-ghost" onClick={onClose}>Close</button>
+                <MainAction className="completion-actions" gap={24}>
+                  <button className="btn btn-primary" onClick={openVoice}>Choose another voice</button>
+                  <button className="btn btn-ghost" onClick={onClose}>Close</button>
+                </MainAction>
               </div>
             )}
           </div>

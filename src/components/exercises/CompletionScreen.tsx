@@ -1,4 +1,5 @@
 import { createContext, ReactNode, RefObject, useContext, useId, useLayoutEffect, useRef } from 'react';
+import MainAction from '../MainAction';
 
 /**
  * Reaching the end of an exercise counts it as practised, whatever the person taps next ('Finish',
@@ -24,9 +25,12 @@ function offsetInScroll(el: HTMLElement | null) {
 
 /**
  * An exercise's closing screen. It opens at its own top (the icon and the heading first), not
- * wherever the exercise above it had been scrolled to, and it counts the practice.
+ * wherever the exercise above it had been scrolled to, and it counts the practice. Its buttons
+ * (`actions`: Finish, and 'Go again' where there is one) are in their place under its words, or,
+ * where large text puts them below the screen, held at its bottom once the words are clear of them,
+ * with a sign that the screen goes on until then (MainAction).
  */
-export default function CompletionScreen({ children }: { children: ReactNode }) {
+export default function CompletionScreen({ children, actions, gap = 24 }: { children: ReactNode; actions: ReactNode; gap?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const reachedEnd = useReachedEnd();
   useLayoutEffect(() => {
@@ -34,7 +38,12 @@ export default function CompletionScreen({ children }: { children: ReactNode }) 
     if (o) o.sc.scrollTop += o.below;
     reachedEnd();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <div className="completion-screen" ref={ref}>{children}</div>;
+  return (
+    <div className="completion-screen" ref={ref}>
+      {children}
+      <MainAction className="completion-actions" gap={gap} from={ref}>{actions}</MainAction>
+    </div>
+  );
 }
 
 /**
@@ -52,7 +61,7 @@ export function useStepStart<T extends HTMLElement>(step: unknown) {
 }
 
 /**
- * A bar of a step's main controls (Begin, Pause and Stop; Continue) that is held at the bottom of the
+ * A bar of a step's main controls (Begin, Pause and Stop) that is held at the bottom of the
  * exercise's screen where its place is further down (position: sticky, index.css), over the words,
  * which scroll under it. The scroll area keeps as much room at its bottom as the bar takes, so
  * whatever is focused there (with a keyboard or switch access) or scrolled to is brought into view
@@ -93,17 +102,29 @@ export function useBottomBar(barRef: RefObject<HTMLElement>, on = true) {
 }
 
 /**
- * A step's main button where every step's words take the room of the longest (The Observer Self, the
- * Brief Body Scan): in one place from the first step to the last, in its place under the words, or
- * held at the bottom of the screen where that is further down (see useBottomBar). Its label is as
- * tall as the longest it has ('Continue', then 'Complete scan' on the last step), so a label that
- * wraps at a large text size does not make the button taller on one step than on the others.
+ * A step's main button, with Back under it, where every step's words take the room of the longest
+ * (The Observer Self, the Brief Body Scan): both in one place from the first step to the last, in
+ * their place under the words, or, where that is below the screen, held at its bottom, never over
+ * the step's words as it opens (MainAction: on the first step once its words are clear of it, from
+ * the second on in the same place on the screen, each step opening with its words in view above it).
+ * On the first step Back's room is kept, unseen. The label is as tall as the longest it has
+ * ('Continue', then 'Complete scan' on the last step), so a label that wraps at a large text size
+ * does not make the button taller on one step than on the others.
  */
-export function StepBar({ label, labels, onClick }: { label: string; labels: string[]; onClick: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useBottomBar(ref);
+export function StepBar({ label, labels, onClick, onBack, step, start, words, gap }: {
+  label: string;
+  labels: string[];
+  onClick: () => void;
+  /** Stepping back: none on the first step. */
+  onBack?: () => void;
+  step: unknown;
+  start: RefObject<HTMLElement>;
+  words: RefObject<HTMLElement>;
+  /** The space between what is above it and the bar, in px, as it always was. */
+  gap: number;
+}) {
   return (
-    <div className="step-main-bar" ref={ref}>
+    <MainAction className="step-action" step={step} start={start} words={words} gap={gap}>
       <button className="btn btn-primary w-full" onClick={onClick}>
         <span className="steady-label">
           {[...new Set([...labels, label])].map(t => t === label
@@ -111,14 +132,25 @@ export function StepBar({ label, labels, onClick }: { label: string; labels: str
             : <span key={t} className="steady-words-room" aria-hidden="true">{t}</span>)}
         </span>
       </button>
-    </div>
+      <StepBack onClick={onBack} />
+    </MainAction>
   );
 }
 
-/** Stepping back within an exercise: a quiet text button under the step's main button. */
-export function StepBack({ onClick }: { onClick: () => void }) {
+/**
+ * Stepping back within an exercise: a quiet text button under the step's main button. Without
+ * `onClick` (a first step), its room is kept, unseen, not read out and not reachable.
+ */
+export function StepBack({ onClick }: { onClick?: () => void }) {
   return (
-    <button type="button" className="btn btn-ghost step-back" onClick={onClick}>
+    <button
+      type="button"
+      className="btn btn-ghost step-back"
+      onClick={onClick}
+      aria-hidden={onClick ? undefined : true}
+      tabIndex={onClick ? undefined : -1}
+      disabled={!onClick}
+    >
       <span aria-hidden="true">←</span> Back
     </button>
   );
