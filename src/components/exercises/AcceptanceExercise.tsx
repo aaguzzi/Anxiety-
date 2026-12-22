@@ -78,10 +78,12 @@ export function MakeRoom({ onComplete }: ExerciseProps) {
               {i === step && (
                 <>
                   <div className="step-desc">{s.desc}</div>
+                  {/* The step's question, as words that stay above the box, whatever is written in it. */}
+                  <label className="step-prompt" htmlFor={`make-room-${s.letter}`}>{s.prompt}</label>
                   <textarea
+                    id={`make-room-${s.letter}`}
                     className="step-reflection"
-                    placeholder={s.prompt}
-                    aria-label={s.prompt}
+                    placeholder="A few words is enough…"
                     value={reflections[i]}
                     onChange={e => {
                       const next = [...reflections];

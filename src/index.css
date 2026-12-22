@@ -456,6 +456,9 @@ html, body, #root {
 }
 /* The Sigh's circle is at most 128px, its ring 168px. */
 .sigh-ring-wrap { width: 168px; height: 168px; }
+/* The ring, and the count over it where it is in the middle of the circle: the count is outside the
+   ring's zoom, so the zoom does not make it smaller too (see .breathing-stage > .breathing-countdown). */
+.breathing-stage { position: relative; }
 
 .breathing-ring {
   position: absolute;
@@ -488,7 +491,8 @@ html, body, #root {
 .breathing-steady { display: grid; }
 .breathing-steady > * { grid-area: 1 / 1; }
 .breathing-phase-label-room,
-.breathing-phase-detail-room { visibility: hidden; }
+.breathing-phase-detail-room,
+.breathing-pause-room { visibility: hidden; }
 
 .breathing-countdown {
   font-size: 52px;
@@ -501,9 +505,10 @@ html, body, #root {
 .breathing-countdown.is-hidden { visibility: hidden; }
 /* In the middle of the circle: in SOS, and in the Toolbox where large text on a short screen leaves
    no room for it under the words (useStartView). At large text it is drawn smaller, just enough to
-   stay inside the circle at its smallest (--count-fit, from useFitInside): a transform, which the
-   phone's text size does not change. */
-.breathing-ring-wrap > .breathing-countdown {
+   stay inside the circle at its smallest in SOS, and inside the ring around it at rest in the
+   Toolbox (--count-fit, from useFitInside): a transform, which the phone's text size does not
+   change. Over the ring, not in it, so the ring's zoom does not shrink it as well. */
+.breathing-stage > .breathing-countdown {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -861,6 +866,16 @@ html, body, #root {
   line-height: 1.6;
 }
 
+/* Each step's question, above its box, so it stays in view once the person writes. */
+.step-prompt {
+  display: block;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.5;
+}
+
 .step-reflection {
   margin-top: 12px;
   width: 100%;
@@ -874,9 +889,12 @@ html, body, #root {
   outline: none;
   font-family: var(--font-sans);
   line-height: 1.5;
-  min-height: 80px;
+  /* Three lines (of 1.5em) and its padding and border, so it grows with the phone's text size. */
+  min-height: calc(4.5em + 27px);
   transition: border-color var(--transition);
 }
+
+.step-prompt + .step-reflection { margin-top: 8px; }
 
 .step-reflection:focus { border-color: var(--cat-acceptance); }
 
@@ -1050,7 +1068,7 @@ html, body, #root {
   outline: none;
   font-family: var(--font-sans);
   line-height: 1.5;
-  min-height: 72px;
+  min-height: calc(4.5em + 27px); /* three lines, growing with the text size */
   transition: border-color var(--transition);
 }
 
@@ -1131,7 +1149,7 @@ html, body, #root {
   outline: none;
   font-family: var(--font-sans);
   line-height: 1.5;
-  min-height: 88px;
+  min-height: calc(4.5em + 27px); /* three lines, growing with the text size */
   transition: border-color var(--transition);
 }
 
@@ -2458,9 +2476,10 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   gap: 12px;
 }
 
-/* Pause and Stop never go below the screen: where large text pushes them down, they stay at its
-   bottom edge (over the words, which scroll under them) until scrolled to. Everything above them
-   keeps one size for the whole exercise, so they stay in one place. */
+/* Begin, and then Pause and Stop in its place, never go below the screen: where large text pushes
+   them down, they stay at its bottom edge (over the words, which scroll under them) until scrolled
+   to. Everything above Pause and Stop keeps one size for the whole exercise, so they stay in one
+   place. */
 .exercise-modal .breathing-controls {
   position: sticky;
   /* The scroll area's sticky edge is inside its bottom padding; this puts them at its very bottom. */
@@ -2485,6 +2504,7 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   pointer-events: none;
 }
 
+/* Pause is as wide as Resume (PauseButton), so Stop keeps its place beside it. */
 .breathing-controls .btn { min-width: 120px; }
 
 /* Deleting is set apart by its form (red outline and text), not a filled red that would sit next to

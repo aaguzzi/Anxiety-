@@ -22,27 +22,30 @@ function BreathingVisual({ phase, duration, color, edge, children }: { phase: Ph
   const isHeld = phase === 'hold-in' || phase === 'hold-out';
   const size = isExpanding ? CIRCLE_FULL : isHeld && phase === 'hold-in' ? CIRCLE_FULL : CIRCLE_REST;
 
+  // `children`: the count, when it is over the circle (see useStartView), outside the ring's zoom.
   return (
-    <div className="breathing-ring-wrap">
-      <div
-        className="breathing-ring"
-        style={{
-          width: size + 40,
-          height: size + 40,
-          color,
-          transition: `width ${duration}s ease-in-out, height ${duration}s ease-in-out`,
-        }}
-      />
-      <div
-        className="breathing-circle"
-        style={{
-          width: size,
-          height: size,
-          backgroundColor: color + '59', // a soft fill (35%) inside a solid edge
-          boxShadow: `inset 0 0 0 2px ${edge}`,
-          transition: `width ${duration}s ease-in-out, height ${duration}s ease-in-out`,
-        }}
-      />
+    <div className="breathing-stage">
+      <div className="breathing-ring-wrap">
+        <div
+          className="breathing-ring"
+          style={{
+            width: size + 40,
+            height: size + 40,
+            color,
+            transition: `width ${duration}s ease-in-out, height ${duration}s ease-in-out`,
+          }}
+        />
+        <div
+          className="breathing-circle"
+          style={{
+            width: size,
+            height: size,
+            backgroundColor: color + '59', // a soft fill (35%) inside a solid edge
+            boxShadow: `inset 0 0 0 2px ${edge}`,
+            transition: `width ${duration}s ease-in-out, height ${duration}s ease-in-out`,
+          }}
+        />
+      </div>
       {children}
     </div>
   );
@@ -54,13 +57,26 @@ function BreathingVisual({ phase, duration, color, edge, children }: { phase: Ph
  * moves when they change. The others are there, unseen and unread, only to hold the room.
  */
 function Steady({ className, shown, all }: { className: string; shown: string; all: string[] }) {
-  // The same elements throughout, in the same order; only which one is seen changes.
+  // The same elements throughout, in the same order; only which one is seen changes. Spans, so it
+  // can be a button's label too.
   return (
-    <div className={`breathing-steady ${className}-box`}>
+    <span className={`breathing-steady ${className}-box`}>
       {[...new Set([...all, shown])].map(t => t === shown
         ? <span key={t} className={className}>{t}</span>
         : <span key={t} className={`${className}-room`} aria-hidden="true">{t}</span>)}
-    </div>
+    </span>
+  );
+}
+
+/**
+ * Pause, and Resume in its place while paused: as wide as the longer word the whole time, so Stop
+ * beside it never moves sideways when one becomes the other, at any text size.
+ */
+function PauseButton({ paused, onClick }: { paused: boolean; onClick: () => void }) {
+  return (
+    <button className="btn btn-secondary" onClick={onClick}>
+      <Steady className="breathing-pause" shown={paused ? 'Resume' : 'Pause'} all={['Pause', 'Resume']} />
+    </button>
   );
 }
 
@@ -70,10 +86,12 @@ const SQUEEZE = { ring: 0.4, gap: 10, top: 8 };
 
 /**
  * At large text on a short screen, the circle and the spacing around it give way, only as much as
- * needed, so that 'Begin' is on the first screen, and once started, Pause and Stop in its place
- * (`after`: what starting adds above them, such as the count). Worked out before Begin and kept
- * while breathing, so the circle keeps one size and nothing moves when it starts. At the normal
- * text size it all fits and nothing changes. 0 is the full size, 1 as small as it gets.
+ * needed, so that 'Begin' is on the first screen where the exercise lays it out, and once started,
+ * Pause and Stop in its place (`after`: what starting adds above them, such as the count). Where
+ * even that is not enough (200% text on a short phone), Begin's bar, like Pause and Stop's, is
+ * pinned to the bottom of the screen over what is under it. Worked out before Begin and kept while
+ * breathing, so the circle keeps one size and nothing moves when it starts. At the normal text size
+ * it all fits and nothing changes. 0 is the full size, 1 as small as it gets.
  */
 function useFirstScreen(sceneRef: RefObject<HTMLDivElement>, ready: boolean, ring: number, after?: RefObject<HTMLElement>) {
   const [squeeze, setSqueeze] = useState(0);
@@ -83,13 +101,19 @@ function useFirstScreen(sceneRef: RefObject<HTMLDivElement>, ready: boolean, rin
     const scroll = scene?.closest<HTMLElement>('.exercise-scroll');
     if (!ready || !scene || !scroll) return;
     const measure = () => {
-      const begin = scene.querySelector<HTMLElement>('.breathing-start-btn');
-      if (!begin) return;
+      const bar = scene.querySelector<HTMLElement>('.breathing-controls');
+      if (!bar) return;
       // What each step of giving way saves: the circle, every gap between the scene's parts, the top.
       const perStep = ring * SQUEEZE.ring + (scene.children.length - 1) * SQUEEZE.gap + SQUEEZE.top;
+      // Where Begin's bottom is in the layout, not where it is drawn: its bar is pinned, so it is
+      // drawn on the screen even where the layout has it below. The bar is the scene's last part:
+      // in the layout it ends where the scene's content does, and Begin ends above that by the
+      // bar's bottom margin and padding.
+      const s = getComputedStyle(scene), b = getComputedStyle(bar);
+      const end = scene.getBoundingClientRect().bottom - parseFloat(s.paddingBottom) - parseFloat(b.marginBottom) - parseFloat(b.paddingBottom);
       // Where Begin's bottom would be at full size (and Pause's, with what starting adds), against
       // the bottom of the first screen.
-      const bottom = begin.getBoundingClientRect().bottom - scroll.getBoundingClientRect().top + scroll.scrollTop;
+      const bottom = end - scroll.getBoundingClientRect().top + scroll.scrollTop;
       const added = after?.current ? after.current.offsetHeight + parseFloat(getComputedStyle(after.current).marginTop) : 0;
       // 12px under it: the room Pause and Stop keep below them.
       const over = bottom + squeezeRef.current * perStep + added + 12 - scroll.clientHeight;
@@ -162,12 +186,13 @@ function useStartView(sceneRef: RefObject<HTMLDivElement>, started: boolean, wor
 
 /**
  * A count drawn in the middle of a circle whose sizes are fixed (SOS, and the Toolbox exercises at
- * large text on a short screen, see useStartView): the phone's text size makes
- * the count bigger but not the circle, so once the count's line (one em, at line-height 1) is
- * taller than `room`, the inside of the circle at its smallest, it is drawn smaller, just enough to
- * fit (the scale it returns, for a transform, which the text size does not change). Measured on the
- * count as the phone lays it out, so it holds for any font and text size and any screen height. At
- * the normal text size it fits and is left as it is.
+ * large text on a short screen, see useStartView): the phone's text size makes the count bigger but
+ * not the circle, so once the count's line (one em, at line-height 1) is taller than `room`, it is
+ * drawn smaller, just enough to fit (the scale it returns, for a transform, which the text size
+ * does not change). In SOS the room is the inside of the circle at its smallest; in the Toolbox,
+ * the ring around the circle at rest, as drawn (see ringRoom). Measured on the count as the phone
+ * lays it out, so it holds for any font and text size and any screen height. At the normal text
+ * size it fits and is left as it is.
  */
 function useFitInside(ref: RefObject<HTMLElement>, room: number, on: boolean) {
   const [fit, setFit] = useState(1);
@@ -182,13 +207,25 @@ function useFitInside(ref: RefObject<HTMLElement>, room: number, on: boolean) {
     const resized = new ResizeObserver(measure);
     resized.observe(el);
     return () => resized.disconnect();
-  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [on, room]); // eslint-disable-line react-hooks/exhaustive-deps
   return fit;
 }
 
+// The circle's and ring's zoom for a squeeze (see useFirstScreen).
+const ringZoom = (s: number) => +(1 - s * SQUEEZE.ring).toFixed(3);
+
+/**
+ * The room for the count over a Toolbox circle (`rest`: the circle at rest): the ring around it at
+ * rest as drawn, at the ring's zoom, 2px clear of its 2px line. The count is outside the zoom (see
+ * BreathingVisual), so only this fit makes it smaller, and never below its size at the normal text
+ * size (52px): at the smallest zoom (0.6) this is 68px (56px for the Sigh). On the breath out the
+ * digit may then cross the circle's edge, within the ring.
+ */
+const ringRoom = (rest: number, squeeze: number) => (rest + 40) * ringZoom(squeeze) - 4;
+
 const squeezed = (s: number) => s > 0
   ? {
-    '--ring-zoom': +(1 - s * SQUEEZE.ring).toFixed(3),
+    '--ring-zoom': ringZoom(s),
     '--scene-gap': `${+(20 - s * SQUEEZE.gap).toFixed(1)}px`,
     '--scene-top': `${+(8 - s * SQUEEZE.top).toFixed(1)}px`,
   } as React.CSSProperties
@@ -267,10 +304,10 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
   const sceneRef = useStepStart<HTMLDivElement>(started);
   const squeeze = useFirstScreen(sceneRef, !started && !finished, CIRCLE_FULL + 40);
   // At large text on a short screen, the count is in the middle of the circle (see useStartView),
-  // inside its 2px edge when it is smallest.
+  // inside the ring around it at rest.
   const inRing = useStartView(sceneRef, started, '.breathing-phase-label-box');
   const ringCountRef = useRef<HTMLDivElement>(null);
-  const countFit = useFitInside(ringCountRef, CIRCLE_REST - 4, started && inRing);
+  const countFit = useFitInside(ringCountRef, ringRoom(CIRCLE_REST, squeeze), started && inRing);
 
   if (finished) {
     return <BreathingDone onFinish={onComplete} onAgain={() => { setFinished(false); begin(); }} />;
@@ -299,8 +336,8 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
       </BreathingVisual>
 
       <div className="breathing-phase">
-        {/* Before Begin, 'Ready' alone: Begin is replaced by Pause and Stop higher up, where the
-            breath-hold choice was, so a longer word to come need not take room yet. */}
+        {/* Before Begin, 'Ready' alone: starting takes away the breath-hold choice above Begin's
+            bar, which then holds Pause and Stop, so a longer word to come need not take room yet. */}
         {started ? (
           <Steady
             className="breathing-phase-label"
@@ -317,33 +354,30 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
         {started ? `Cycle ${cycle} of ${config.cycles}` : `${config.cycles} cycles · ${phases.map(p => p.duration).join('-')}`}
       </div>
 
-      {!started && (
-        <>
-          {hasHolds && (
-            <div className="hold-option">
-              <label className="hold-toggle">
-                <input type="checkbox" checked={skipHolds} onChange={e => setSkipHolds(e.target.checked)} />
-                Skip the breath-holds
-              </label>
-              <p className="caption-text">
-                If holding your breath makes you dizzy or uncomfortable, just breathe in and out.
-              </p>
-            </div>
-          )}
-          <button className="btn btn-primary breathing-start-btn" onClick={begin}>
-            Begin
-          </button>
-        </>
-      )}
-
-      {started && (
-        <div className="breathing-controls">
-          <button className="btn btn-secondary" onClick={() => setPaused(p => !p)}>
-            {paused ? 'Resume' : 'Pause'}
-          </button>
-          <button className="btn btn-ghost" onClick={stop}>Stop</button>
+      {!started && hasHolds && (
+        <div className="hold-option">
+          <label className="hold-toggle">
+            <input type="checkbox" checked={skipHolds} onChange={e => setSkipHolds(e.target.checked)} />
+            Skip the breath-holds
+          </label>
+          <p className="caption-text">
+            If holding your breath makes you dizzy or uncomfortable, just breathe in and out.
+          </p>
         </div>
       )}
+
+      {/* Begin, and then Pause and Stop in its place: one bar, pinned to the bottom of the screen
+          where large text would put it below. */}
+      <div className="breathing-controls">
+        {started ? (
+          <>
+            <PauseButton paused={paused} onClick={() => setPaused(p => !p)} />
+            <button className="btn btn-ghost" onClick={stop}>Stop</button>
+          </>
+        ) : (
+          <button className="btn btn-primary breathing-start-btn" onClick={begin}>Begin</button>
+        )}
+      </div>
     </div>
   );
 }
@@ -454,11 +488,12 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
   const countRef = useRef<HTMLDivElement>(null);
   const squeeze = useFirstScreen(sceneRef, !autoStart && !running && !finished, 168, countRef);
   // SOS, and the Toolbox at large text on a short screen (see useStartView): the count is in the
-  // middle of the circle, inside its 2px edge when it is smallest.
+  // middle of the circle. In SOS inside its 2px edge when it is smallest; in the Toolbox inside the
+  // ring around it at rest.
   const inRing = useStartView(sceneRef, running && !autoStart, '.breathing-phase-detail-box');
   const countInRing = running && (autoStart || inRing);
   const ringCountRef = useRef<HTMLDivElement>(null);
-  const countFit = useFitInside(ringCountRef, SIGH_REST - 4, countInRing);
+  const countFit = useFitInside(ringCountRef, autoStart ? SIGH_REST - 4 : ringRoom(SIGH_REST, squeeze), countInRing);
 
   if (finished) {
     return <BreathingDone onFinish={onComplete} onAgain={() => { setFinished(false); begin(); }} />;
@@ -473,28 +508,31 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
 
   return (
     <div className="breathing-scene" ref={sceneRef} style={squeezed(squeeze)}>
-      <div className="breathing-ring-wrap sigh-ring-wrap">
-        <div
-          className="breathing-ring"
-          style={{
-            width: size + 40,
-            height: size + 40,
-            color: '#6B9E7A',
-            transition: `width ${transition}, height ${transition}`,
-          }}
-        />
-        <div
-          className="breathing-circle"
-          style={{
-            width: size,
-            height: size,
-            backgroundColor: '#6B9E7A59', // a soft fill (35%) inside a solid edge (3.98:1 on the page)
-            boxShadow: 'inset 0 0 0 2px #4E7F5C',
-            transition: `width ${transition}, height ${transition}`,
-          }}
-        />
-        {/* The count in the middle of the circle: in SOS, so nothing under it moves when it comes and
-            goes, and in the Toolbox where there is no room for it under the words. */}
+      <div className="breathing-stage">
+        <div className="breathing-ring-wrap sigh-ring-wrap">
+          <div
+            className="breathing-ring"
+            style={{
+              width: size + 40,
+              height: size + 40,
+              color: '#6B9E7A',
+              transition: `width ${transition}, height ${transition}`,
+            }}
+          />
+          <div
+            className="breathing-circle"
+            style={{
+              width: size,
+              height: size,
+              backgroundColor: '#6B9E7A59', // a soft fill (35%) inside a solid edge (3.98:1 on the page)
+              boxShadow: 'inset 0 0 0 2px #4E7F5C',
+              transition: `width ${transition}, height ${transition}`,
+            }}
+          />
+        </div>
+        {/* The count in the middle of the circle (outside the ring's zoom): in SOS, so nothing under
+            it moves when it comes and goes, and in the Toolbox where there is no room for it under
+            the words. */}
         {countInRing && (
           <div
             ref={ringCountRef}
@@ -533,18 +571,18 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
         {running ? `Sigh ${rep} of ${totalReps}` : `${totalReps} sighs · about ${totalReps * 11} seconds`}
       </div>
 
-      {!running && (
-        <button className="btn btn-primary breathing-start-btn" onClick={begin}>
-          Begin
-        </button>
-      )}
-
-      {running && !autoStart && (
+      {/* The Toolbox: Begin, and then Pause and Stop in its place, in one bar pinned to the bottom of
+          the screen where large text would put it below. (SOS moves on by itself.) */}
+      {!autoStart && (
         <div className="breathing-controls">
-          <button className="btn btn-secondary" onClick={togglePause}>
-            {paused ? 'Resume' : 'Pause'}
-          </button>
-          <button className="btn btn-ghost" onClick={() => { setRunning(false); setPaused(false); }}>Stop</button>
+          {running ? (
+            <>
+              <PauseButton paused={paused} onClick={togglePause} />
+              <button className="btn btn-ghost" onClick={() => { setRunning(false); setPaused(false); }}>Stop</button>
+            </>
+          ) : (
+            <button className="btn btn-primary breathing-start-btn" onClick={begin}>Begin</button>
+          )}
         </div>
       )}
     </div>
