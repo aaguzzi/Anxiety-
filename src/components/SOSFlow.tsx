@@ -85,20 +85,23 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
         <div className="exercise-scroll" ref={scrollRef}>
           {step === 'breathe' && (
             <>
-              <div className="sos-heading">This feeling will pass.</div>
+              <div className="sos-heading sos-breathe-heading">This feeling will pass.</div>
               {/* The circle comes first, so it is on the first screen even with large text. What to do
-                  stays the same under it the whole time (the count is inside the circle), so the 911
-                  warning and 'Skip breathing' after it are on the first screen of a small phone and
-                  never move. */}
+                  stays the same under it the whole time (the count is inside the circle, the breath's
+                  name keeps the room of the longest), so nothing under it ever moves. */}
               <PhysiologicalSigh
                 onComplete={() => setStep('ground')}
                 autoStart
                 reps={3}
                 guide="Breathe with the circle. Two breaths in through your nose, one long breath out."
               />
-              <p className="sos-caveat">If you have new chest pain, trouble breathing, or you're not safe where you are, call 911.</p>
-              {/* The way on from breathing stays in view like a step's main button. */}
-              <div className="sos-main-bar sos-skip-bar">{skip('Skip breathing', 'ground')}</div>
+              {/* What breathing cannot help, and the way on from breathing, stay in view together like a
+                  step's main button, above 'Call 988', at any text size: whatever the screen has no
+                  room for scrolls under them. */}
+              <div className="sos-main-bar sos-skip-bar">
+                <a className="sos-911" href="tel:911"><span>Chest pain or not safe? <span className="sos-911-call">Call 911</span></span></a>
+                {skip('Skip breathing', 'ground')}
+              </div>
             </>
           )}
 

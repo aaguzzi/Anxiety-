@@ -508,9 +508,10 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
 
       <div className="breathing-phase">
         {autoStart ? (
-          // SOS: its own layout, the words under the circle the same the whole time.
+          // SOS: its own layout, the words under the circle the same the whole time, and the breath's
+          // name as tall as the longest of the three, so nothing under it moves when one wraps.
           <>
-            <span className="breathing-phase-label">{label}</span>
+            <Steady className="breathing-phase-label" shown={label} all={SIGH_STEPS.map(s => s.label)} />
             <div className="breathing-phase-detail">{detail}</div>
           </>
         ) : (

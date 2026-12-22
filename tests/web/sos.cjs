@@ -10,7 +10,10 @@ const path = require('path');
 // every SOS step fits the screen at 200% text on a 320/360-wide phone (no sideways panning, the
 // breathing circle and 988 on the first screen, 'Get help' a full-size target apart from 'Skip', each
 // step's way on in full view above the one-line 988 footer, Next in one place from 5 to 1), the
-// breathing step's words and 'Skip breathing' on the first screen at normal size, the count inside the
+// breathing step's words, 'Call 911' and 'Skip breathing' on the first screen at normal size, 'Chest
+// pain or not safe? Call 911' (a 48px tel:911 link) in full view with 'Skip breathing' and 988 on the
+// first screen of four phones at 100%, 150% and 200% text with the breath's name above them and
+// nothing under it moving from breath to breath, the count inside the
 // breathing circle through a whole sigh at any text size, 988 pinned on 'Get
 // help' too, the round SOS button clears the tab bar at any text size, the SOS pill is on Welcome,
 // Settings, Check-in history and Voice & sounds, opening SOS from them closes them cleanly, and
@@ -241,8 +244,8 @@ const sosStep = page => page.evaluate(() => {
     await page.close();
   }
 
-  // ── At normal text size: the breathing step's words, the 911 warning and 'Skip breathing' on the
-  // first screen, staying put from one breath to the next
+  // ── At normal text size: the breathing step's words, 'Call 911' and 'Skip breathing' on the first
+  // screen, staying put from one breath to the next
   for (const w of [360, 320]) {
     const page = await open(browser, w, 640, errors);
     await page.locator('.sos-fab').click();
@@ -251,20 +254,122 @@ const sosStep = page => page.evaluate(() => {
     const at = () => page.evaluate(() => {
       const box = s => document.querySelector(s).getBoundingClientRect();
       const skip = [...document.querySelectorAll('.sos-overlay button')].find(b => b.textContent.trim() === 'Skip breathing').getBoundingClientRect();
+      const call = document.querySelector('.sos-overlay a[href="tel:911"]');
       return {
         footer: Math.round(box('.sos-footer').top), words: document.querySelector('.sos-overlay .breathing-phase-detail').textContent,
-        wordsEnd: Math.round(box('.sos-overlay .breathing-phase-detail').bottom), caveatEnd: Math.round(box('.sos-caveat').bottom), skip: [Math.round(skip.top), Math.round(skip.bottom)],
+        wordsEnd: Math.round(box('.sos-overlay .breathing-phase-detail').bottom), skip: [Math.round(skip.top), Math.round(skip.bottom)],
+        call: call && [Math.round(call.getBoundingClientRect().top), Math.round(call.getBoundingClientRect().bottom)],
         label: document.querySelector('.sos-overlay .breathing-phase-label').textContent,
       };
     });
     const first = await at();
     if (w === 360) await page.screenshot({ path: `${OUT}/s00-sos-breathe-360-100.png` });
-    check(`${w} wide, 100%: 'Breathe with the circle…', the 911 warning and 'Skip breathing' are on the first screen, above 988`,
-      /Breathe with the circle/.test(first.words) && first.wordsEnd <= first.footer && first.caveatEnd <= first.footer && first.skip[1] <= first.footer, JSON.stringify(first));
+    check(`${w} wide, 100%: 'Breathe with the circle…', 'Call 911' and 'Skip breathing' are on the first screen, above 988`,
+      /Breathe with the circle/.test(first.words) && first.wordsEnd <= first.call[0] && first.call[1] <= first.skip[0] && first.skip[1] <= first.footer, JSON.stringify(first));
     await page.getByText('Top-up inhale').waitFor({ timeout: 6000 });
     const later = await at();
-    check(`${w} wide, 100%: the words and 'Skip breathing' stay in place from one breath to the next`, later.skip[0] === first.skip[0] && later.words === first.words, `${JSON.stringify(first)} then ${JSON.stringify(later)}`);
+    check(`${w} wide, 100%: the words, 'Call 911' and 'Skip breathing' stay in place from one breath to the next`,
+      later.skip[0] === first.skip[0] && later.call[0] === first.call[0] && later.words === first.words, `${JSON.stringify(first)} then ${JSON.stringify(later)}`);
     await page.close();
+  }
+
+  // ── The first SOS screen at 100%, 150% and 200% text, the phone's own way (every font size and px
+  // line height multiplied as the style sheet loads, tests/layout/capture.cjs), on four phones:
+  // 'Chest pain or not safe? Call 911' (tel:911, a 48px target) in full view and not covered, with
+  // 'Skip breathing' under it and 'Call 988' pinned below; the breath's name clear above them; the
+  // words that go on under them fading into them. At 200% on the two short phones, nothing under the
+  // breath's name moves when 'Top-up inhale' comes (it wraps on the narrower one).
+  {
+    const C = require('../layout/capture.cjs');
+    const RUNS = [];
+    for (const [w, h] of [[320, 640], [360, 640], [393, 851], [412, 915]]) for (const k of [1, 1.5, 2]) RUNS.push([w, h, k]);
+    const firstScreen = page => page.evaluate(() => {
+      const q = s => document.querySelector(s);
+      const sc = q('.sos-overlay .exercise-scroll').getBoundingClientRect();
+      const footer = q('.sos-footer').getBoundingClientRect();
+      const call = q('.sos-overlay a[href="tel:911"]');
+      const skip = [...document.querySelectorAll('.sos-overlay button')].find(b => b.textContent.trim() === 'Skip breathing');
+      const bar = call && call.closest('.sos-main-bar');
+      const fade = bar && getComputedStyle(bar, '::before');
+      const r = call ? call.getBoundingClientRect() : null;
+      const k = skip.getBoundingClientRect();
+      const inView = b => b.height > 0 && b.top >= sc.top - 0.5 && b.bottom <= sc.bottom + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5;
+      // Not covered: what a tap at the middle of each of its lines (and of 'Call 911') reaches.
+      const hits = el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return [...range.getClientRects()].map(l => document.elementFromPoint((l.left + l.right) / 2, (l.top + l.bottom) / 2)).every(e => e && el.contains(e) || e === el.closest('a, button'));
+      };
+      // The breath's name as drawn: the bottom of its words' ink (not the room kept for the longest
+      // name, nor the font's descent under letters that have none), word by word.
+      const label = q('.sos-overlay .breathing-phase-label');
+      const ls = getComputedStyle(label);
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = `${ls.fontWeight} ${ls.fontSize} ${ls.fontFamily}`;
+      const node = label.firstChild;
+      let inkBottom = -Infinity;
+      for (const m of node.textContent.matchAll(/\S+/g)) {
+        const wr = document.createRange();
+        wr.setStart(node, m.index);
+        wr.setEnd(node, m.index + m[0].length);
+        const t = ctx.measureText(m[0]);
+        for (const l of wr.getClientRects()) inkBottom = Math.max(inkBottom, l.bottom - t.fontBoundingBoxDescent + t.actualBoundingBoxDescent);
+      }
+      const fadeH = fade ? parseFloat(fade.height) : 0;
+      const top = bar ? bar.getBoundingClientRect().top : sc.bottom;
+      const R = n => Math.round(n);
+      return {
+        text: call ? call.textContent.replace(/\s+/g, ' ').trim() : null,
+        call: r && { top: R(r.top), bottom: R(r.bottom), h: R(r.height), inView: inView(r), hit: hits(call) && hits(call.querySelector('.sos-911-call') || call) },
+        skip: { top: R(k.top), bottom: R(k.bottom), h: R(k.height), inView: inView(k), hit: hits(skip) },
+        footer: { top: R(footer.top), bottom: R(footer.bottom), onScreen: footer.top >= sc.bottom - 0.5 && footer.bottom <= innerHeight + 0.5, call988: /Call 988/.test(q('.sos-footer').textContent) },
+        bar: R(top), fade: fade && /gradient/.test(fade.backgroundImage) ? fadeH : 0,
+        // Its ink above the bar, and above the fade too.
+        name: { text: label.textContent, ink: R(inkBottom), aboveBar: inkBottom <= top + 0.5, clear: inkBottom <= top - fadeH + 0.5 },
+        guideTop: R(q('.sos-overlay .breathing-phase-detail').getBoundingClientRect().top),
+        runsOn: q('.sos-overlay .exercise-scroll').scrollHeight > q('.sos-overlay .exercise-scroll').clientHeight,
+      };
+    });
+    const runs = await Promise.all(RUNS.map(async ([w, h, k]) => {
+      const page = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: true });
+      page.on('pageerror', e => errors.push(e.message));
+      await page.addInitScript(() => {
+        localStorage.clear();
+        localStorage.setItem('ac-settings', JSON.stringify({ onboarded: true }));
+        window.speechSynthesis.speak = () => {};
+        window.speechSynthesis.cancel = () => {};
+      });
+      await page.addInitScript(C.textZoomInit, k);
+      await page.goto(URL);
+      await page.locator('.nav').waitFor();
+      await page.locator('.sos-fab').click();
+      await page.getByText('This feeling will pass.').waitFor();
+      await page.waitForTimeout(400); // the overlay slides in
+      const first = await firstScreen(page);
+      await page.screenshot({ path: `${OUT}/s07-sos-911-${w}x${h}-${k * 100}.png` });
+      let later = null;
+      if (k === 2 && h === 640) {
+        await page.getByText('Top-up inhale', { exact: true }).waitFor({ timeout: 8000 });
+        later = await firstScreen(page);
+        await page.screenshot({ path: `${OUT}/s07-sos-911-${w}x${h}-${k * 100}-topup.png` });
+      }
+      await page.close();
+      return { w, h, k, first, later };
+    }));
+    for (const { w, h, k, first: m, later } of runs) {
+      const pc = `${w}x${h}, ${k * 100}%`;
+      check(`${pc}: 'Chest pain or not safe? Call 911' (tel:911, at least 48px tall) is in full view on the first SOS screen, not covered, with 'Skip breathing' under it and 'Call 988' pinned below`,
+        m.text === 'Chest pain or not safe? Call 911' && m.call && m.call.inView && m.call.hit && m.call.h >= 48 &&
+        m.skip.inView && m.skip.hit && m.skip.h >= 48 && m.skip.top >= m.call.bottom - 0.5 && m.footer.onScreen && m.footer.call988, JSON.stringify(m));
+      check(`${pc}: the breath's name is clear above 911 and 'Skip breathing' (and their fade), and words that go on under them fade into them`,
+        m.name.clear && m.fade >= 8, JSON.stringify({ name: m.name, bar: m.bar, fade: m.fade, runsOn: m.runsOn }));
+      if (later) {
+        // On the narrower phone it takes two lines, and the start of the fade may touch the second.
+        check(`${pc}: when 'Top-up inhale' comes, its words are above 911 and 'Skip breathing', not under them, and nothing under it moves`,
+          later.name.text === 'Top-up inhale' && later.name.aboveBar && (w === 320 || later.name.clear) && later.guideTop === m.guideTop && later.call.top === m.call.top && later.skip.top === m.skip.top,
+          JSON.stringify({ first: { name: m.name, guide: m.guideTop, call: m.call.top, skip: m.skip.top }, later: { name: later.name, guide: later.guideTop, call: later.call.top, skip: later.skip.top, bar: later.bar } }));
+      }
+    }
   }
 
   // ── The count in the middle of the breathing circle, through one whole sigh (11 seconds, real
