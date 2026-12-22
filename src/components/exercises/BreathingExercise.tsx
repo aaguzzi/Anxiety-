@@ -471,8 +471,9 @@ export function sighSizes(box = SIGH_BOX) {
 // for Begin, can be paused, and ends on its own closing screen.
 // `guide` (SOS) is said under the circle the whole time, in place of each breath's own words.
 // `box` (SOS): the room for the circle, where large text on a short phone needs some of it (see
-// sighSizes).
-export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, guide, box = SIGH_BOX }: ExerciseProps & { autoStart?: boolean; reps?: number; guide?: React.ReactNode; box?: number }) {
+// sighSizes). `ready` (SOS): that room has been worked out from the screen as laid out; until then
+// the circle waits at rest and the first breath does not start.
+export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, guide, box = SIGH_BOX, ready = true }: ExerciseProps & { autoStart?: boolean; reps?: number; guide?: React.ReactNode; box?: number; ready?: boolean }) {
   const [running, setRunning] = useState(autoStart);
   const [paused, setPaused] = useState(false);
   const [finished, setFinished] = useState(false);
@@ -487,11 +488,31 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
     if (suspended && running) setPaused(true);
   }, [suspended]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // SOS: the circle is drawn at rest, in the room it will keep, before the first breath starts (two
+  // frames after its room is settled), so the first inhale grows it from rest to its size in that
+  // room, and nothing shrinks it on the way. The clock starts with that breath.
+  const [primed, setPrimed] = useState(!autoStart);
   useEffect(() => {
-    if (!running || paused || suspended) return;
+    if (primed || !ready) return;
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setPrimed(true)); });
+    return () => cancelAnimationFrame(frame);
+  }, [ready, primed]);
+  // The room as last drawn. Where it changes after that (the window resized), the circle and the
+  // ring take their sizes in the new room at once, with the rest of the screen, not over a breath.
+  const [drawnBox, setDrawnBox] = useState(box);
+  const reroomed = box !== drawnBox;
+  const circleRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!reroomed) return;
+    void circleRef.current?.offsetWidth; // laid out in the new room, untransitioned, first
+    setDrawnBox(box);
+  }, [reroomed, box]);
+
+  useEffect(() => {
+    if (!running || paused || suspended || !primed) return;
     const t = setInterval(() => setCount(c => c - 1), 1000);
     return () => clearInterval(t);
-  }, [running, paused, suspended]);
+  }, [running, paused, suspended, primed]);
 
   useEffect(() => {
     if (!running || count > 0) return;
@@ -551,11 +572,12 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
     return <BreathingDone onFinish={onComplete} onAgain={() => { setFinished(false); begin(); }} />;
   }
 
-  const moving = running && !paused;
+  const moving = running && !paused && primed;
   const current = SIGH_STEPS[step];
   const size = moving ? SIGH_SIZES[step] : SIGH_REST;
   const fit = sighSizes(box);
-  const transition = `${moving ? current.duration : 0.8}s ease-in-out`;
+  const ease = `${moving ? current.duration : 0.8}s ease-in-out`;
+  const transition = !primed || reroomed ? 'none' : `width ${ease}, height ${ease}`;
   const label = !running ? 'Ready' : paused ? 'Paused' : current.label;
   const detail = !running ? SIGH_READY : paused ? SIGH_PAUSED : current.detail;
   // Once it runs (the Toolbox): each breath's name and words, each as tall as the longest of them,
@@ -577,17 +599,18 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
               width: fit.ring(size),
               height: fit.ring(size),
               color: '#6B9E7A',
-              transition: `width ${transition}, height ${transition}`,
+              transition,
             }}
           />
           <div
+            ref={circleRef}
             className="breathing-circle"
             style={{
               width: fit.circle(size),
               height: fit.circle(size),
               backgroundColor: '#6B9E7A59', // a soft fill (35%) inside a solid edge (3.98:1 on the page)
               boxShadow: 'inset 0 0 0 2px #4E7F5C',
-              transition: `width ${transition}, height ${transition}`,
+              transition,
             }}
           />
         </div>

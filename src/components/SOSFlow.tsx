@@ -27,6 +27,12 @@ const ACCEPT_LINES = [
 const BOX_LEAST = 100;
 const BOX_EASY = 140;
 
+// How much smaller the breathing step's words are set (see useBreatheRoom): 0 as they are; 1 the
+// heading and the breath's name (.sos-tight); 2 the heading more (.sos-tight.sos-tighter).
+type Tight = 0 | 1 | 2;
+const TIGHT_CLASSES = ['sos-tight', 'sos-tighter'];
+const tightClass = (tight: Tight) => TIGHT_CLASSES.slice(0, tight).map(c => ` ${c}`).join('');
+
 /**
  * The breathing step at large text on a short phone, where not everything fits above 911 and 'Skip
  * breathing' (pinned to the bottom of the screen) and their fade: room is made, only as much as
@@ -34,28 +40,36 @@ const BOX_EASY = 140;
  * or where even that is not enough, the breath's name (as tall as the longest of the three). The
  * circle's room gives way first (to no less than BOX_EASY); beyond that, the heading and the breath's
  * name are set smaller (.sos-tight), and the circle gives way again as needed (to no less than
- * BOX_LEAST). Measured as the phone lays it out, both ways, so it holds for any font, text size and
- * screen; worked out before anything is drawn and kept from breath to breath, so nothing moves. At
- * the normal text size it all fits as it is.
+ * BOX_LEAST); beyond that (a 570-620px-high phone at 175-200%), the heading is set smaller again
+ * (.sos-tighter), and the circle gives way as needed, to no less than BOX_LEAST. Measured as the
+ * phone lays it out, each way, so it holds for any font, text size and screen; worked out before
+ * anything is drawn (`settled` then) and kept from breath to breath, so nothing moves: the first
+ * breath waits for it (see PhysiologicalSigh's `ready`). At the normal text size it all fits as it is.
  */
 function useBreatheRoom(scrollRef: RefObject<HTMLDivElement>, on: boolean) {
-  const [room, setRoom] = useState({ box: SIGH_BOX, tight: false });
+  const [room, setRoom] = useState<{ box: number; tight: Tight; settled: boolean }>({ box: SIGH_BOX, tight: 0, settled: false });
   const roomRef = useRef(room);
   useLayoutEffect(() => {
     const sc = scrollRef.current;
     if (!on || !sc) return;
+    const keep = (next: typeof room) => {
+      if (next.box === roomRef.current.box && next.tight === roomRef.current.tight && next.settled === roomRef.current.settled) return;
+      roomRef.current = next;
+      setRoom(next);
+    };
     const measure = () => {
       const q = (sel: string) => sc.querySelector<HTMLElement>(sel);
       const bar = q('.sos-skip-bar'), ring = q('.breathing-ring-wrap'), name = q('.breathing-phase-label-box');
-      if (!bar || !ring || !name) return;
+      if (!bar || !ring || !name) { keep({ ...roomRef.current, settled: true }); return; }
       const howto = q('.sos-howto');
+      const set = (tight: Tight) => TIGHT_CLASSES.forEach((c, i) => sc.classList.toggle(c, i < tight));
       // How far below the clear part of the first screen (above the bar where it is pinned to the
       // bottom, and above its fade) what the sigh is (its words, not the space under their last line)
       // and the breath's name would end with the circle in its full room: with the heading and the
       // name at their size, or smaller. Laid out each way in turn, and put back, before anything is
       // drawn.
-      const over = (tight: boolean) => {
-        sc.classList.toggle('sos-tight', tight);
+      const over = (tight: Tight) => {
+        set(tight);
         const fade = parseFloat(getComputedStyle(bar, '::before').height) || 0;
         const clear = sc.clientHeight - bar.offsetHeight - fade;
         const top = sc.getBoundingClientRect().top - sc.scrollTop;
@@ -64,19 +78,21 @@ function useBreatheRoom(scrollRef: RefObject<HTMLDivElement>, on: boolean) {
         if (howto) words.selectNodeContents(howto);
         return { how: howto ? below(words.getBoundingClientRect()) : Infinity, name: below(name.getBoundingClientRect()) };
       };
-      const was = sc.classList.contains('sos-tight');
-      const full = over(false), small = over(true);
-      sc.classList.toggle('sos-tight', was);
+      const was = TIGHT_CLASSES.filter(c => sc.classList.contains(c)).length as Tight;
+      const at = ([0, 1, 2] as Tight[]).map(over);
+      set(was);
       // The circle's room that leaves room for this, or 0 where it cannot give that much.
       const boxFor = (need: number) => need <= SIGH_BOX - BOX_LEAST ? Math.floor(SIGH_BOX - Math.max(0, need)) : 0;
-      const next =
-        boxFor(full.how) >= BOX_EASY ? { box: boxFor(full.how), tight: false }
-        : boxFor(small.how) ? { box: boxFor(small.how), tight: true }
-        : boxFor(full.name) >= BOX_EASY ? { box: boxFor(full.name), tight: false }
-        : { box: boxFor(small.name) || BOX_LEAST, tight: true };
-      if (next.box === roomRef.current.box && next.tight === roomRef.current.tight) return;
-      roomRef.current = next;
-      setRoom(next);
+      const first = (tries: [number, Tight][]): [number, Tight] => tries.find(([box]) => box) ?? [BOX_LEAST, 2];
+      const [box, tight] = first([
+        [boxFor(at[0].how) >= BOX_EASY ? boxFor(at[0].how) : 0, 0],
+        [boxFor(at[1].how), 1],
+        [boxFor(at[2].how), 2],
+        [boxFor(at[0].name) >= BOX_EASY ? boxFor(at[0].name) : 0, 0],
+        [boxFor(at[1].name), 1],
+        [boxFor(at[2].name), 2],
+      ]);
+      keep({ box, tight, settled: true });
     };
     measure();
     const resized = new ResizeObserver(measure);
@@ -186,12 +202,17 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
             </svg>
           </button>
           <span className="exercise-cat-label sos-label">SOS</span>
-          {step !== 'support' && (
+          {/* On 'Get help' itself the button is not needed, but its room is kept (unseen, not read
+              out, not reached by Tab), so the bar keeps its height at any text size and 'Close SOS'
+              stays in one place on every step. */}
+          {step !== 'support' ? (
             <button className="btn sos-help-btn" onClick={() => setStep('support')}>Get help</button>
+          ) : (
+            <button className="btn sos-help-btn" style={{ visibility: 'hidden' }} aria-hidden="true" tabIndex={-1} disabled>Get help</button>
           )}
         </div>
 
-        <div className={`exercise-scroll${more ? ' sos-more' : ''}${step === 'breathe' && room.tight ? ' sos-tight' : ''}`} ref={scrollRef}>
+        <div className={`exercise-scroll${more ? ' sos-more' : ''}${step === 'breathe' ? tightClass(room.tight) : ''}`} ref={scrollRef}>
           {step === 'breathe' && (
             <>
               <div className="sos-heading sos-breathe-heading">This feeling will pass.</div>
@@ -205,6 +226,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
                 autoStart
                 reps={3}
                 box={room.box}
+                ready={room.settled}
                 guide={<><span className="sos-howto">Two breaths in, one long breath out.</span> In through your nose, with the circle.</>}
               />
               {/* When to call 911 instead (what breathing cannot help), and the way on from breathing,
