@@ -3,11 +3,13 @@ const esbuild = require('esbuild');
 const fs = require('fs');
 const path = require('path');
 // SOS and the ways to it: the trusted contact dials the number that was meant (parseDial, checked
-// directly: extensions however they are written, letters, any kind of dash or space, two numbers),
+// directly: extensions however they are written, letters, a helpline's name after its number, any
+// kind of dash or space, two numbers; and on 'Get help' for a contact saved that way),
 // every SOS step fits the screen at 200% text on a 320/360-wide phone (no sideways panning, the
 // breathing circle and 988 on the first screen, 'Get help' a full-size target apart from 'Skip', each
 // step's way on in full view above the one-line 988 footer, Next in one place from 5 to 1), the
-// breathing step's words and 'Skip breathing' on the first screen at normal size, 988 pinned on 'Get
+// breathing step's words and 'Skip breathing' on the first screen at normal size, the count inside the
+// breathing circle through a whole sigh at any text size, 988 pinned on 'Get
 // help' too, the round SOS button clears the tab bar at any text size, the SOS pill is on Welcome,
 // Settings, Check-in history and Voice & sounds, opening SOS from them closes them cleanly, and
 // opening it from an exercise pauses the exercise instead of letting it finish unseen.
@@ -55,13 +57,37 @@ const DIALS = [
   ['416 555 0199 x. 2041', '4165550199', '2041'],
   ['416 555 0199 Ext: 2041', '4165550199', '2041'],
   ['(416) 555-0199, ext. 22', '4165550199', '22'],
+  ['416 555 0199 (ext 2041)', '4165550199', '2041'],
   ['+1 (416) 555-0199 extension 2041', '+14165550199', '2041'], // longer than the field's old 30 characters
   // Letters: the keys they are on, as the phone's dialer reads them; a word after a whole number is a note
   ['1-800-FLOWERS', '18003569377', ''],
   ['+1-800-FLOWERS', '+18003569377', ''],
   ['0800 FLOWERS', '08003569377', ''],
   ['1-800-GOT-JUNK', '18004685865', ''],
+  ['1-800-Flowers', '18003569377', ''],
+  ['555-HELP', '5554357', ''],
+  ['1 800 GOT JUNK', '18004685865', ''],
+  ['13 YARN', '139276', ''],
+  ['1 800 356 WAVE', '18003569283', ''],
+  ['800 FLOWERS', '8003569377', ''],
+  ['1-800-FLOWERS 24/7', '18003569377', ''], // a note after the spelled number is not dialled
   ['0412 345 678 mob', '0412345678', ''],
+  // A word after a short number is its name, not keys, whatever its case: the plain number
+  ['116 123 Samaritans', '116123', ''],
+  ['116 123 (Samaritans)', '116123', ''],
+  ['116 123 SAMARITANS', '116123', ''],
+  ['211 United Way', '211', ''],
+  ['211 (United Way)', '211', ''],
+  ['811 Health Link', '811', ''],
+  ['988 Lifeline', '988', ''],
+  ['988 Suicide & Crisis Lifeline', '988', ''],
+  ['1737 Need to talk', '1737', ''],
+  ['1737 NEED TO TALK', '1737', ''],
+  ['13 11 14 Lifeline', '131114', ''],
+  ['12345 mob', '12345', ''],
+  ['111 NHS', '111', ''],
+  ['999 POLICE', '999', ''],
+  ['0800 (FLOWERS)', '0800', ''], // a word in brackets is a note
   // Any dash or space from an e-mail signature, a web page or a document
   ['416\u2011555\u20110199', '4165550199', ''], // non-breaking hyphen
   ['416\u2013555\u20130199', '4165550199', ''], // en dash
@@ -99,6 +125,17 @@ check('Settings shows the number grouped, with the extension', phone.showDial('+
   check('Settings says when letters are dialled as keys, when only the first number is dialled, and when digits are left out',
     /keys/.test(notes.letters) && /first number/.test(notes.second) && /2041.*not dialled.*ext 2041/.test(notes.left) && notes.plain === '' && phone.showDial('1-800-FLOWERS') === '1 800 356 9377',
     JSON.stringify(notes));
+  // 'ext' is suggested only for one plain group of digits after the number, alone, in brackets or
+  // after a slash; digits in a note (hours, times, a flat) get a plain note.
+  const tip = ['416 555 0199 (2041)', '416 555 0199 / 2041', '416 555 0199/2041'];
+  const plainNote = ['416-555-0199 (Mon-Fri 9-5)', '0412 345 678 (24/7)', '416-555-0199 after 6pm', '416 555 0199 Apt 4',
+    '416-555-0199 (24/7)', '416-555-0199 (9-5)', '416-555-0199 (24-7)', '416-555-0199 (9 - 5)', '1-800-FLOWERS 24/7'];
+  const wrongNote = [
+    ...tip.filter(r => !/^The 2041 after it is not dialled\. For an extension, write "ext 2041"\.$/.test(phone.dialNote(r))),
+    ...plainNote.filter(r => /ext/.test(phone.dialNote(r)) || !/The digits after it are not dialled\.$/.test(phone.dialNote(r))),
+    ...(phone.dialNote('416 555 0199 (ext 2041)') === '' ? [] : ['416 555 0199 (ext 2041)']),
+  ].map(r => `${r} -> ${phone.dialNote(r)}`);
+  check(`Settings suggests 'ext' only for a plain group of digits after the number, not for hours, times or a flat (${tip.length + plainNote.length + 1} ways)`, wrongNote.length === 0, wrongNote.join('; '));
 }
 
 // ── the app
@@ -287,6 +324,67 @@ const sosStep = page => page.evaluate(() => {
     await page.close();
   }
 
+  // ── The count in the middle of the breathing circle, through one whole sigh (11 seconds, real
+  // time, every frame): at 100% as it was (52px, full size, centred); at 150%, 175% and 200%, on a
+  // short and a tall phone, the digit's ink (its outline from the font, as drawn, transform and all)
+  // stays inside the circle's 2px edge, the circle at its smallest included.
+  {
+    const RUNS = [[360, 640, 1], [360, 640, 1.5], [360, 640, 1.75], [360, 640, 2], [412, 915, 1.75], [412, 915, 2]];
+    const runs = await Promise.all(RUNS.map(async ([w, h, k]) => {
+      const page = await open(browser, w, h, errors);
+      await zoom(page, k);
+      await page.locator('.sos-fab').click();
+      await page.getByText('This feeling will pass.').waitFor();
+      await zoom(page, k);
+      const xs = await page.evaluate(() => new Promise(done => {
+        const out = [];
+        const t0 = performance.now();
+        const ctx = document.createElement('canvas').getContext('2d');
+        const frame = () => {
+          const cnt = document.querySelector('.sos-overlay .breathing-countdown');
+          const circle = document.querySelector('.sos-overlay .breathing-circle');
+          if (cnt && circle && !cnt.classList.contains('is-hidden')) {
+            const cs = getComputedStyle(cnt);
+            ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            const m = ctx.measureText(cnt.textContent);
+            const drawn = cnt.getBoundingClientRect(); // with its transform
+            const w = cnt.offsetWidth, h = cnt.offsetHeight; // without
+            const s = drawn.height / h;
+            // The ink in the count's own box: one line, the font's ascent and descent centred on it.
+            const base = (h - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent;
+            const x0 = (w - m.width) / 2;
+            const ink = [x0 - m.actualBoundingBoxLeft, base - m.actualBoundingBoxAscent, x0 + m.actualBoundingBoxRight, base + m.actualBoundingBoxDescent];
+            const cx = drawn.left + drawn.width / 2, cy = drawn.top + drawn.height / 2;
+            const X = x => cx + (x - w / 2) * s, Y = y => cy + (y - h / 2) * s;
+            const c = circle.getBoundingClientRect();
+            const ccx = c.left + c.width / 2, ccy = c.top + c.height / 2;
+            const far = Math.max(...[[ink[0], ink[1]], [ink[2], ink[1]], [ink[0], ink[3]], [ink[2], ink[3]]].map(([x, y]) => Math.hypot(X(x) - ccx, Y(y) - ccy)));
+            out.push({ t: performance.now() - t0, d: cnt.textContent, fs: parseFloat(cs.fontSize), s, circle: c.width,
+              margin: c.width / 2 - 2 - far, off: Math.hypot(X((ink[0] + ink[2]) / 2) - ccx, Y((ink[1] + ink[3]) / 2) - ccy) });
+          }
+          if (performance.now() - t0 < 11500) requestAnimationFrame(frame); else done(out);
+        };
+        requestAnimationFrame(frame);
+      }));
+      await page.close();
+      const worst = xs.reduce((a, x) => (!a || x.margin < a.margin ? x : a), null);
+      const r = n => Math.round(n * 10) / 10;
+      return { w, h, k, n: xs.length, digits: [...new Set(xs.map(x => x.d))].sort().join(''), fs: xs[0] && xs[0].fs, scale: xs[0] && Math.round(xs[0].s * 100) / 100,
+        worst: worst && { digit: worst.d, margin: r(worst.margin), circle: r(worst.circle) }, off: r(Math.max(...xs.map(x => x.off))), smallest: r(Math.min(...xs.map(x => x.circle))) };
+    }));
+    for (const m of runs) {
+      const pc = `${m.w}x${m.h}, ${m.k * 100}%`;
+      const whole = m.n >= 100 && m.digits === '123456' && m.smallest <= 62; // every count shown, the circle at its smallest
+      if (m.k === 1) {
+        check(`${pc}: the count in the breathing circle is as before (52px, full size, centred) and inside the circle through a whole sigh`,
+          whole && m.fs === 52 && m.scale === 1 && m.off <= 2 && m.worst.margin >= 0, JSON.stringify(m));
+      } else {
+        check(`${pc}: through a whole sigh, the count's digit stays inside the circle's edge, the circle at its smallest included`,
+          whole && m.worst.margin >= 0 && m.off <= 2, JSON.stringify(m));
+      }
+    }
+  }
+
   // ── 'Get help' at 200% with a trusted contact: 988 still pinned, the contact's card shows what is
   // dialled, and 911 comes straight after 988
   {
@@ -304,6 +402,29 @@ const sosStep = page => page.evaluate(() => {
     check("'Get help' keeps 'Call 988' pinned, on one line, on screen", m.footerOnScreen && m.footerOneLine && /Call 988/.test(m.callText), JSON.stringify(m));
     check("'Get help' lists Call 911 straight after Call 988 and Text 988", cards.indexOf('Call 911') === 3 && cards.indexOf('Text 988') === 2, JSON.stringify(cards));
     check("the trusted contact's card shows the number as it is dialled", detail === '+1 416 555 0199, then extension 2041', detail);
+    await page.close();
+  }
+
+  // ── A helpline saved with its name after the number, as an earlier version kept it, straight to
+  // 'Get help' without opening Settings: it dials the line, not the name as keys
+  {
+    const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Help line', contactPhone: '211 (United Way)' } });
+    await page.locator('.sos-fab').click();
+    await page.getByRole('button', { name: 'Get help' }).click();
+    const card = page.locator('.support-btn', { hasText: 'Call Help line' });
+    await card.waitFor();
+    const got = { href: await card.getAttribute('href'), detail: await card.locator('.support-detail').textContent() };
+    check("a contact saved as '211 (United Way)' dials tel:211 from SOS > Get help", got.href === 'tel:211' && got.detail === '211', JSON.stringify(got));
+    // Settings says the same, and digits in a note after a number are not offered as an extension.
+    await page.getByRole('button', { name: 'Close SOS' }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+    const dial = page.locator('#contact-dial');
+    const said = [(await dial.textContent()).trim()];
+    await page.getByRole('textbox', { name: 'Phone number' }).fill('416-555-0199 (Mon-Fri 9-5)');
+    said.push((await dial.textContent()).trim());
+    check("Settings: '211 (United Way)' will dial 211, and '416-555-0199 (Mon-Fri 9-5)' is not offered 'ext 95'",
+      said[0] === 'Will dial: 211' && said[1] === 'Will dial: 416 555 0199 · The digits after it are not dialled.', JSON.stringify(said));
     await page.close();
   }
 

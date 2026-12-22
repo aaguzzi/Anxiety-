@@ -2216,15 +2216,17 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 /* The breathing circle sits right under the heading, closer together than in the Toolbox, so the
    circle, what to do, the 911 warning and 'Skip breathing' are on the first screen of a small phone,
    and the circle and what to do are even at large text. The ring is as big as it gets (128 + 40). */
-.sos-overlay .breathing-scene { position: relative; gap: 8px; padding: 0; }
+.sos-overlay .breathing-scene { gap: 8px; padding: 0; }
 .sos-overlay .breathing-ring-wrap { width: 168px; height: 168px; }
 .sos-overlay .breathing-cycle-info { color: var(--text-2); }
-/* The count is in the middle of the circle, so nothing under it moves when it comes and goes. */
+/* The count is in the middle of the circle, so nothing under it moves when it comes and goes. At
+   large text it is drawn smaller, just enough to stay inside the circle at its smallest
+   (--count-fit, from useFitInside): a transform, which the phone's text size does not change. */
 .sos-overlay .breathing-countdown {
   position: absolute;
-  top: 84px;
+  top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(var(--count-fit, 1));
   margin: 0;
   pointer-events: none;
 }

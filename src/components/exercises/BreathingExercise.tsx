@@ -102,6 +102,31 @@ function useFirstScreen(sceneRef: RefObject<HTMLDivElement>, ready: boolean, rin
   return squeeze;
 }
 
+/**
+ * A count drawn in the middle of a circle whose sizes are fixed (SOS): the phone's text size makes
+ * the count bigger but not the circle, so once the count's line (one em, at line-height 1) is
+ * taller than `room`, the inside of the circle at its smallest, it is drawn smaller, just enough to
+ * fit (the scale it returns, for a transform, which the text size does not change). Measured on the
+ * count as the phone lays it out, so it holds for any font and text size and any screen height. At
+ * the normal text size it fits and is left as it is.
+ */
+function useFitInside(ref: RefObject<HTMLElement>, room: number, on: boolean) {
+  const [fit, setFit] = useState(1);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    const measure = () => {
+      const tall = el.offsetHeight;
+      setFit(tall > room ? +(room / tall).toFixed(3) : 1);
+    };
+    measure();
+    const resized = new ResizeObserver(measure);
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  return fit;
+}
+
 const squeezed = (s: number) => s > 0
   ? {
     '--ring-zoom': +(1 - s * SQUEEZE.ring).toFixed(3),
@@ -354,6 +379,9 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
   // Starting adds the count above Pause and Stop: a copy of it, unseen, says how tall it is.
   const countRef = useRef<HTMLDivElement>(null);
   const squeeze = useFirstScreen(sceneRef, !autoStart && !running && !finished, 168, countRef);
+  // SOS: the count is in the middle of the circle, inside its 2px edge when it is smallest.
+  const ringCountRef = useRef<HTMLDivElement>(null);
+  const countFit = useFitInside(ringCountRef, SIGH_REST - 4, autoStart && running);
 
   if (finished) {
     return <BreathingDone onFinish={onComplete} onAgain={() => { setFinished(false); begin(); }} />;
@@ -388,6 +416,16 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
             transition: `width ${transition}, height ${transition}`,
           }}
         />
+        {/* SOS: the count in the middle of the circle, so nothing under it moves when it comes and goes. */}
+        {autoStart && running && (
+          <div
+            ref={ringCountRef}
+            className={`breathing-countdown${moving && count > 0 ? '' : ' is-hidden'}`}
+            style={countFit < 1 ? { '--count-fit': countFit } as React.CSSProperties : undefined}
+          >
+            {Math.max(count, 0)}
+          </div>
+        )}
       </div>
 
       <div className="breathing-phase">
@@ -404,7 +442,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
           </>
         )}
         {/* While it runs the count keeps its place, paused or not, so Pause and Stop stay put. */}
-        {running && (
+        {running && !autoStart && (
           <div className={`breathing-countdown${moving && count > 0 ? '' : ' is-hidden'}`}>{Math.max(count, 0)}</div>
         )}
         {!running && !autoStart && (
