@@ -75,6 +75,11 @@ skipped and must be resolved before the feature ships to other people.
   stay awake for; no promise of calm or sleep. In two blind samples of seven requests, the revision
   beat the earlier prompt in 21 of 28 judgements, and judges flagged its scripts as unsafe once,
   against 13 times. It was weakest on a values meditation about health worry (it lost 3 of 4 there).
+  Two further changes then won 9 of 12 blind pairings: the opening line names what the listener
+  said they feel, and a pounding heart they mentioned may be named once, in passing. Two others
+  were tried and dropped: making room for the sadness of what the worry costs (judges found it
+  brought in a feeling the listener had not named) and handing the breath back after the led
+  breaths (it fought a breath-anchored sleep script).
   It has not yet been run through the real API in the app, and nobody has listened to a generated
   script.
 - **Eight built-in meditations were reworded from the same report**: Panic Right Now, Making Room,
