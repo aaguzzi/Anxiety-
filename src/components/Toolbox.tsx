@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Exercise, Category } from '../types';
 import { exercises, categoryMeta } from '../data/exercises';
 import ExerciseCard from './ExerciseCard';
+import SosSpace from './SosSpace';
 
 interface Props {
   onOpenExercise: (exercise: Exercise) => void;
@@ -22,6 +23,7 @@ export default function Toolbox({ onOpenExercise, completedToday }: Props) {
   return (
     <div>
       <div className="toolbox-header">
+        <div className="tab-corner"><SosSpace /></div>
         <div className="toolbox-title">Toolbox</div>
         <div className="toolbox-sub">{exercises.length} ACT-based practices</div>
       </div>

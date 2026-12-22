@@ -119,7 +119,7 @@ export default function App() {
     screenRef.current?.scrollTo(0, 0);
   }, [tab]);
 
-  // While a text field on a tab is being typed in, the bottom bar and the round SOS button step aside
+  // While a text field on a tab is being typed in, the bottom bar and the SOS pill step aside
   // (.app.kb-open), so they cannot sit over the field or its button above the keyboard. They come back
   // when the field loses focus, and also when the keyboard is put away (Android's Back) while the
   // field keeps focus: that is seen as the web view growing back to its height without the keyboard.
@@ -213,14 +213,12 @@ export default function App() {
     .filter(([day]) => day.startsWith(monthPrefix))
     .reduce((n, [, ids]) => n + ids.filter(id => id !== 'sos').length, 0);
 
-  // SOS is on every screen but its own. Over a tab it is the round button above the tab bar, except
-  // on Check-In, whose steps' own buttons (Continue, the answers, Open SOS and Call 988 on the results)
-  // are where that button floats: there, as on everything that covers the tabs (exercises, the player,
-  // Settings, Check-in history, Voice & sounds, Welcome), it is the pill in the top-right corner,
-  // which those screens' top rows keep free. Over a tab, either form steps aside while a field is
-  // typed in (.app.kb-open), as it floats over the words and the field.
+  // SOS is on every screen but its own, always the same pill in the top-right corner: over the four
+  // tabs as over everything that covers them (exercises, the player, Settings, Check-in history,
+  // Voice & sounds, Welcome). Every screen's top row keeps that corner free (.sos-space). Over a tab
+  // it steps aside while a field is typed in (.app.kb-open), as the tab's words scroll under it.
   const sosOverTab = !activeExercise && !activeMeditation && overlay === 'none' && settings.onboarded;
-  const sosClass = `sos-fab${!sosOverTab || tab === 'checkin' ? ' sos-pill' : ''}${sosOverTab ? ' sos-on-tab' : ''}${settings.onboarded ? '' : ' sos-over-welcome'}`;
+  const sosClass = `sos-fab${sosOverTab ? ' sos-on-tab' : ''}${settings.onboarded ? '' : ' sos-over-welcome'}`;
 
   const recordPractice = useCallback((exerciseId: string) => {
     // Read the date at completion time, not render time, so a session that crosses midnight lands on the right day.

@@ -1,17 +1,21 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 // The tab screens and what they show of the person's own words:
-// - typing on a tab: the bottom bar and the round SOS button step aside while the keyboard is up,
+// - typing on a tab: the bottom bar and the SOS pill step aside while the keyboard is up,
 //   and the field and its button are in view; they come back when the keyboard is put away;
 // - the person's own words (a link, an e-mail address) stay inside their cards at 320 wide;
 // - meditations say in full when to use them, the person's own requests show three lines and
 //   'Show more', and Delete/Keep get their own line; the person's own meditations come straight
 //   after 'For right now' (the three newest, 'Show all'); the Voice & sounds card lines up;
 // - check-in: every step (each question, the results) opens at its top at large text, wherever the
-//   step before was scrolled to; after a hard check-in, Open SOS is on the results' first screen;
-//   SOS is the pill in the top-right corner there, on none of a step's words or controls as it opens,
-//   at any size; the answers' words (and SOS's) stay inside their cards, unsplit, at 300-340 wide and
-//   180-200% text, going under the picture where the longest word does not fit beside it;
+//   step before was scrolled to; after a hard check-in, Open SOS and Call 988 are whole on the
+//   results' first screen above the tab bar at 300-412 wide and 100-200% text; SOS is the pill in
+//   the top-right corner there, on none of a step's words or controls as it opens, at any size; the
+//   answers' words (and SOS's) stay inside their cards, unsplit, at 300-340 wide and 180-200% text,
+//   going under the picture where the longest word does not fit beside it;
+// - SOS on the four tabs: the same pill in the same top-right corner, on none of a tab's words or
+//   controls as it opens at 100-200% text and 320-412 wide, and the tabs' first lines where they were
+//   at normal size;
 // - Meditate: 'Show fewer' and 'Show less' leave their button where it was;
 // - Home: the featured practice before the update notice, whose link is only 'Update'; a week with
 //   no check-ins says so and offers one, and still shows the week's practice; the day is chosen with
@@ -328,9 +332,9 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     await page.close();
   }
 
-  // ── Check-in: the SOS button is the pill in the top-right corner (the round one sat on Continue, the
-  //    answers and the results' Open SOS and Call 988), and each step's top row keeps that corner free:
-  //    as each step opens, the pill is on none of its words or controls, at any size, and the question
+  // ── Check-in: the SOS button is the pill in the top-right corner (a round one above the tab bar sat
+  //    on Continue, the answers and the results' Open SOS and Call 988), and each step's top row keeps
+  //    that corner free: as each step opens, the pill is on none of its words or controls, at any size, and the question
   //    starts where it did (64px down). Open SOS and Call 988 after a hard check-in take taps at both
   //    ends. With the layout capture's text size (multiplied as the page loads, as Android does).
   {
@@ -346,7 +350,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         if (!pill) return `${step}: no SOS button`;
         const p = pill.getBoundingClientRect(), sc = document.querySelector('.screen');
         const out = [];
-        if (!pill.classList.contains('sos-pill') || p.height < 48 || p.width < 48 || p.top > 12) out.push(`not the 48px pill at the top: ${JSON.stringify([Math.round(p.width), Math.round(p.height), Math.round(p.top)])}`);
+        if (p.height < 48 || p.width < 48 || Math.round(p.top) !== 10 || Math.round(innerWidth - p.right) !== 16 || parseFloat(getComputedStyle(pill).borderTopLeftRadius) < p.height / 2) out.push(`not the 48px pill at the top right: ${JSON.stringify([Math.round(p.width), Math.round(p.height), Math.round(p.top), Math.round(innerWidth - p.right)])}`);
         if (sc.scrollTop !== 0) out.push(`opened scrolled ${sc.scrollTop}`);
         const hit = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2);
         if (hit !== pill) out.push('the pill is not on top');
@@ -410,6 +414,151 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       await c.context.close();
     }
     check('Check-in at 100%, 130% and 200% text, 300-412 wide: SOS is the 48px pill at the top right, and as each step and the results open it is on none of their words or controls; the questions start where they did; Open SOS and Call 988 take taps at both ends',
+      wrong.length === 0, wrong.join('; '));
+  }
+
+  // ── After a hard check-in, Open SOS and Call 988 are whole on the results' first screen, above the
+  //    tab bar, from 300 to 412 wide at every text size up to 200% (the card starts under the SOS
+  //    pill's corner rather than under an empty row, and at large text on a short screen the line under
+  //    its heading makes way). The line is there at the normal size and where there is room. With the
+  //    layout capture's text size.
+  {
+    const C = require('../layout/capture.cjs');
+    const wrong = [], kept = [];
+    const sizes = [];
+    for (const w of [300, 320, 340, 360, 412]) for (const text of [1, 1.3, 1.5, 1.7, 1.8, 1.9, 2]) sizes.push([w, 640, text]);
+    sizes.push([320, 600, 2], [360, 600, 2], [360, 720, 2], [412, 915, 2]);
+    for (const [w, h, text] of sizes) {
+      const c = await C.openScene(browser, { id: 'c', w, h, text }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x${h}, ${Math.round(text * 100)}%`;
+      try {
+        await s.load();
+        await s.tab('Check-In');
+        await page.locator('.intensity-slider').fill('9');
+        await s.tap(s.btn('Continue'));
+        for (const answer of ['Overwhelmed or panicky', 'Racing or looping thoughts', 'To calm my body down']) {
+          await page.waitForTimeout(350);
+          await s.tap(page.locator('.option-btn', { hasText: answer }), answer);
+        }
+        await page.locator('.distress-card').waitFor();
+        await page.waitForTimeout(150);
+        const m = await page.evaluate(() => {
+          const nav = document.querySelector('.nav').getBoundingClientRect().top, sc = document.querySelector('.screen');
+          const at = name => { const b = [...document.querySelectorAll('.distress-card .btn')].find(e => e.textContent.trim() === name).getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
+          return { nav: Math.round(nav), scrolled: sc.scrollTop, sos: at('Open SOS'), call: at('Call 988'), line: getComputedStyle(document.querySelector('.distress-text')).display !== 'none' };
+        });
+        if (m.scrolled !== 0 || m.sos[0] < 0 || m.sos[1] > m.nav || m.call[1] > m.nav) wrong.push(`${where}: ${JSON.stringify(m)}`);
+        if (m.line) kept.push(`${w}x${h}@${text}`);
+        if (w === 320 && h === 640 && text === 2) await page.screenshot({ path: `${OUT}/t12-checkin-results-320-200.png` });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("After a hard check-in, Open SOS and Call 988 are whole on the results' first screen above the tab bar, 300-412 wide (640 high, and 320x600 to 412x915) at 100-200% text",
+      wrong.length === 0, wrong.join('; '));
+    const keep = ['300x640@1', '360x640@1', '412x640@1', '360x640@1.3', '320x640@1.5', '412x915@2'];
+    check("… with the line under its heading ('If it feels like too much…') at the normal size, 130%, 150% and on a tall phone at 200%",
+      keep.every(k => kept.includes(k)), { kept });
+  }
+
+  // ── SOS on the four tabs: the same pill in the same place (the top-right corner, as on Check-In and
+  //    every screen over the tabs), and each tab's top row keeps that corner free: as a tab opens, the
+  //    pill is on none of its words or controls at 100%, 130% and 200% text, 320 to 412 wide. Home's
+  //    time of day and Meditate's and Toolbox's titles start where they did at the normal size (52px),
+  //    and at any size no lower than under the pill (58px). Home's Settings sits just before the pill.
+  //    In the afternoon, Home's longest 'Good afternoon'. With the layout capture's text size.
+  {
+    const C = require('../layout/capture.cjs');
+    const off = (12 - new Date().getUTCHours() + 48 + 2) % 24; // a zone where it is about 2pm now
+    const tz = off === 0 ? 'Etc/GMT' : off > 12 ? `Etc/GMT+${24 - off}` : `Etc/GMT-${off}`;
+    const wrong = [];
+    for (const w of [320, 360, 412]) for (const text of [1, 1.3, 2]) {
+      const c = await C.openScene(browser, { id: 'c', w, h: 640, text }, { tz, seed: { demo: true, storage: { 'ac-settings': { onboarded: true } } } });
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x640, ${Math.round(text * 100)}%`;
+      const look = (name, first) => page.evaluate(([name, first]) => {
+        const pill = document.querySelector('.sos-fab'), sc = document.querySelector('.screen');
+        if (!pill) return { name, out: ['no SOS button'] };
+        const p = pill.getBoundingClientRect();
+        const out = [];
+        const meets = r => r.width > 0 && r.height > 0 && r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top;
+        if (sc.scrollTop !== 0) out.push(`opened scrolled ${sc.scrollTop}`);
+        const hit = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2);
+        if (hit !== pill) out.push('the pill is not on top');
+        for (const e of sc.querySelectorAll('button, a, input, select, textarea')) {
+          if (meets(e.getBoundingClientRect())) out.push(`on '${(e.getAttribute('aria-label') || e.textContent).trim().slice(0, 24)}'`);
+        }
+        const walk = document.createTreeWalker(sc, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          if (!n.textContent.trim() || n.parentElement.closest('.sos-space')) continue;
+          const r = document.createRange();
+          r.selectNodeContents(n);
+          for (const line of r.getClientRects()) if (meets(line)) { out.push(`on the words '${n.textContent.trim().slice(0, 24)}'`); break; }
+        }
+        // Where the first line starts: its element's top, or lower where the line is pushed down inside
+        // it (its words then start further below the element's top than their line height puts them).
+        const f = document.querySelector(first);
+        let firstTop = null, lineTop = null;
+        if (f) {
+          const r = document.createRange();
+          r.selectNodeContents(f);
+          const words = r.getClientRects()[0], lh = parseFloat(getComputedStyle(f).lineHeight);
+          firstTop = Math.round(f.getBoundingClientRect().top);
+          lineTop = Math.round(words.top - (lh ? (lh - words.height) / 2 : 0));
+          // No word of it broken across two lines (to fit beside the corner).
+          for (const n of f.childNodes) {
+            if (n.nodeType !== 3) continue;
+            for (const m of n.textContent.matchAll(/\S+/g)) {
+              const wr = document.createRange();
+              wr.setStart(n, m.index);
+              wr.setEnd(n, m.index + m[0].length);
+              if (new Set([...wr.getClientRects()].map(x => Math.round(x.top))).size > 1) out.push(`'${m[0]}' broken across lines`);
+            }
+          }
+        }
+        const settings = document.querySelector('.settings-btn');
+        let set = null;
+        if (settings) {
+          const r = settings.getBoundingClientRect();
+          const h = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+          set = { w: Math.round(r.width), h: Math.round(r.height), gap: Math.round(p.left - r.right), own: !!h && settings.contains(h) };
+        }
+        return { name, pill: [Math.round(p.top), Math.round(innerWidth - p.right), Math.round(p.width), Math.round(p.height), parseFloat(getComputedStyle(pill).borderTopLeftRadius) >= p.height / 2], firstTop, lineTop, set, out };
+      }, [name, first]);
+      try {
+        await s.load();
+        const seen = [];
+        seen.push(await look('Home', '.home-time-label'));
+        await s.tab('Check-In');
+        seen.push(await look('Check-In', '.q-text'));
+        await s.tab('Meditate');
+        seen.push(await look('Meditate', '.toolbox-title'));
+        await s.tab('Toolbox');
+        seen.push(await look('Toolbox', '.toolbox-title'));
+        const found = [];
+        const place = JSON.stringify(seen[0].pill);
+        for (const t of seen) {
+          const [top, right, , hh, round] = t.pill;
+          if (top !== 10 || right !== 16 || hh < 48 || !round) found.push(`${t.name}: not the 48px pill 10px from the top and 16px from the right: ${JSON.stringify(t.pill)}`);
+          if (JSON.stringify(t.pill) !== place) found.push(`${t.name}: SOS at ${JSON.stringify(t.pill)}, on Home at ${place}`);
+          if (t.out.length) found.push(`${t.name}: ${t.out.join(', ')}`);
+          const at = t.name === 'Check-In' ? 64 : 52;
+          if (t.firstTop === null || t.lineTop > (t.name === 'Check-In' ? 65 : 59) || (text === 1 && (t.firstTop !== at || Math.abs(t.lineTop - at) > 1))) found.push(`${t.name}: its first line starts at ${t.lineTop} (its element at ${t.firstTop})`);
+        }
+        const set = seen[0].set;
+        if (!set || set.w < 44 || set.h < 44 || set.gap < 8 || !set.own) found.push(`Home's Settings: ${JSON.stringify(set)}`);
+        if (found.length) wrong.push(`${where}: ${found.join(' | ')}`);
+        if (w === 320 && text === 2) await page.screenshot({ path: `${OUT}/t13-toolbox-sos-320-200.png` });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("SOS on Home, Check-In, Meditate and Toolbox: the same 48px pill in the same top-right corner, on none of a tab's words or controls as it opens, at 100%, 130% and 200% text, 320-412 wide; the tabs' first lines where they were at 100% (no lower than under the pill at any size, no word broken to fit beside it); Home's Settings 44px, just before it",
       wrong.length === 0, wrong.join('; '));
   }
 

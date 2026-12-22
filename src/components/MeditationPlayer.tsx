@@ -454,11 +454,12 @@ export default function MeditationPlayer({
   /**
    * Keeps the words in view in their own area above the controls (which never move). A new line
    * opens with its start in view (the "picking up where you left off" note above it, when shown),
-   * the title making way if needed. A line taller than the area then moves up a row at a time as
-   * it is spoken, so the row being said stays in view, and while more of it is below, the bottom
-   * of the area fades. When the listener scrolls the words, they are left where the listener put
-   * them until the next line, which again opens at its start, unless they have gone on down to
-   * the sounds.
+   * the title making way if needed: what is above the line (the title, 'Read by…', the orb) is
+   * then whole or out of view, never cut through. A line taller than the area then moves up a row
+   * at a time as it is spoken, so the row being said stays in view, and while more of it is below,
+   * the bottom of the area fades. When the listener scrolls the words, they are left where the
+   * listener put them until the next line, which again opens at its start, unless they have gone on
+   * down to the sounds.
    */
   function placeWords() {
     const body = bodyRef.current, caption = captionRef.current;
@@ -492,6 +493,16 @@ export default function MeditationPlayer({
         if (start < from) target = start;
         else if (end > from + room) target = end - room;
         else target = from;
+        // Scrolled past part of the title (or 'Read by…', or the orb, with the space below it), the
+        // words go on to where the next of them starts, so the top of the area never cuts through
+        // one; no further than the line's start, so the line stays whole in view.
+        if (target !== from) {
+          const blocks = Array.from(body.children) as HTMLElement[];
+          for (let i = 0; i < blocks.length && blocks[i].offsetTop < start; i++) {
+            const next = Math.min(blocks[i + 1]?.offsetTop ?? start, start);
+            if (blocks[i].offsetTop < target && target < next) { target = next; break; }
+          }
+        }
       } else {
         // Taller than the area: its start first, then on with the voice, a row at a time, keeping
         // the row being said about two thirds of the way down.
@@ -620,7 +631,8 @@ export default function MeditationPlayer({
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           {closeButton}
-          <button className="player-voice-btn" onClick={openVoice}>
+          {/* Its icon alone where its name would not fit on one line (large text): .player-voice-btn. */}
+          <button className="player-voice-btn" onClick={openVoice} aria-label="Voice & sounds">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
               <path d="M4 7h10M18 7h2M4 17h4M12 17h8" strokeLinecap="round" />
               <circle cx="16" cy="7" r="2" />

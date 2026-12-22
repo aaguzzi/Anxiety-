@@ -8,9 +8,9 @@
 //   own size at 100% set the same way);
 // - the page is never laid out at 100% text on the way, so a scroll position set by the app or by a
 //   tap stays where a phone would have it: the Toolbox's chip row keeps 'Mindful' in view once it
-//   is tapped, and the player places a line where it should at 320x640 (a line taller than the
+//   is tapped, and the player places a line where it should at 320x568 (a line taller than the
 //   words' area, from its start) and at 360x640 (a line that fits, with as little above it scrolled
-//   away as shows it all);
+//   away as shows it all without cutting through the title or what else is above it);
 // - every font size and line height in the style sheet is one it knows how to multiply, and the
 //   sheet is multiplied before the app draws anything.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
@@ -162,11 +162,12 @@ async function open(browser, v, sc, go) {
     check(`Toolbox at ${k * 100}% text: 'Mindful', once tapped, is in view in its row`, m.chip[0] >= m.row[0] - 1 && m.chip[1] <= m.row[1] + 1 && m.scrollLeft > 0, m);
     await c.context.close();
   }
-  //    The player shows a new line with as little above it scrolled away as shows it all (the long
-  //    title here does not fit with it at 200%), and a line taller than its words' area from its start.
-  //    (The first line at 360x640 used to be left at the top of the words by the scroll that the long
-  //    'Preparing the voice…' before it had needed; it is now placed as any line is, from the top.)
-  for (const v of [V(320, 640, 2), V(360, 640, 2)]) {
+  //    The player shows a new line with as little above it scrolled away as shows it all without
+  //    cutting through what is above it (the long title here does not fit with it at 200%), and a line
+  //    taller than its words' area from its start. (The first line at 360x640 used to be left at the
+  //    top of the words by the scroll that the long 'Preparing the voice…' before it had needed; it is
+  //    now placed as any line is, from the top.)
+  for (const v of [V(320, 568, 2), V(360, 640, 2)]) {
     const { c, s, page } = await open(browser, v, { seed: { storage: { 'ac-settings': C.PHONE, 'ac-meditations': C.MEDITATIONS } } }, async s => {
       await s.load();
       await s.tab('Meditate');
@@ -180,14 +181,25 @@ async function open(browser, v, sc, go) {
       const line = document.querySelector('.player-caption > *');
       const b = body.getBoundingClientRect();
       const l = line.getBoundingClientRect();
-      return { wordsArea: [Math.round(b.top), Math.round(b.bottom)], line: [Math.round(l.top), Math.round(l.bottom)], scrollTop: Math.round(body.scrollTop) };
+      // The least scroll that shows the whole line without cutting through what is above it: where the
+      // line ends at the bottom of the words, or on to where the next of the title, 'Read by…' and the
+      // orb starts if that cuts through one of them.
+      const start = line.offsetTop, need = start + line.offsetHeight - body.clientHeight;
+      const blocks = [...body.children];
+      let least = need;
+      for (let i = 0; i < blocks.length && blocks[i].offsetTop < start; i++) {
+        const next = Math.min(blocks[i + 1] ? blocks[i + 1].offsetTop : start, start);
+        if (blocks[i].offsetTop < need && need < next) { least = next; break; }
+      }
+      const cut = blocks.filter(e => e.offsetTop < start && e.offsetTop < body.scrollTop && body.scrollTop < e.offsetTop + e.offsetHeight).map(e => e.className);
+      return { wordsArea: [Math.round(b.top), Math.round(b.bottom)], line: [Math.round(l.top), Math.round(l.bottom)], scrollTop: Math.round(body.scrollTop), least: Math.round(least), cut };
     });
     await page.screenshot({ path: path.join(OUT, `text-zoom-player-${v.w}.png`) });
-    // At 320 wide the first line is taller than the words' area; at 360 it fits.
+    // At 320x568 the first line is taller than the words' area; at 360x640 it fits.
     const taller = v.w === 320;
-    check(`the player at ${v.w}x${v.h} and 200% text: ${taller ? 'a line taller than the words\' area is shown from its start, at their top' : 'a line that fits is shown in full, at the bottom of the words, the title scrolled away only as far as that needs'}`,
+    check(`the player at ${v.w}x${v.h} and 200% text: ${taller ? 'a line taller than the words\' area is shown from its start, at their top' : 'a line that fits is shown in full, the title scrolled away only as far as that needs without cutting through it or anything else above the line'}`,
       m.scrollTop > 0 && taller === (m.line[1] - m.line[0] > m.wordsArea[1] - m.wordsArea[0]) &&
-      (taller ? Math.abs(m.line[0] - m.wordsArea[0]) <= 2 : m.line[0] >= m.wordsArea[0] - 2 && Math.abs(m.line[1] - m.wordsArea[1]) <= 2), m);
+      (taller ? Math.abs(m.line[0] - m.wordsArea[0]) <= 2 : m.line[0] >= m.wordsArea[0] - 2 && m.line[1] <= m.wordsArea[1] + 2 && Math.abs(m.scrollTop - m.least) <= 1 && m.cut.length === 0), m);
     await c.context.close();
   }
 

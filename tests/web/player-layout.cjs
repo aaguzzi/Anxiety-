@@ -3,8 +3,11 @@ const { chromium } = require('playwright');
 // never cover a control, the controls stay on screen and in one place from line to line (a tap where
 // Pause just was is still Pause), a line too long for the screen shows that it goes on and moves up as
 // it is spoken, the "picking up where you left off" offer is in view, every background sound is in
-// view, the SOS button keeps clear of 'Voice & sounds', the finish and voice-error screens scroll, and
-// after a slow voice's long 'Preparing the voice…' the first line opens with the title in view again.
+// view, the SOS button keeps clear of 'Voice & sounds', the finish and voice-error screens scroll,
+// after a slow voice's long 'Preparing the voice…' the first line opens with the title in view again,
+// the top bar stays one line at large text ('Voice & sounds' as its icon where its name does not fit),
+// and the title (and 'Read by…', and the orb) is never cut through by the top of the words' area: as
+// a meditation opens, from line to line and after 'Play again', each is whole or out of view.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -288,6 +291,104 @@ const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
       for (const e of c.errors) errors.push(e);
       await c.context.close();
     }
+  }
+
+  // ── The top bar is one line at any text size: 'Voice & sounds' with its name where it fits between
+  //    the close button and the SOS pill, and its icon alone (still named 'Voice & sounds', 44px, its
+  //    own tap) where it does not, rather than wrapping and taking the words' room. With the layout
+  //    capture's text size.
+  {
+    const C = require('../layout/capture.cjs');
+    const wrong = [];
+    for (const [w, k, named] of [[360, 1, true], [320, 1, true], [412, 1.3, true], [360, 1.3, true], [320, 1.3, false], [412, 2, false], [360, 2, false], [320, 2, false]]) {
+      const c = await C.openScene(browser, { id: 'p', w, h: 640, text: k }, {});
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x640, ${k * 100}% text`;
+      try {
+        await s.load();
+        await s.tab('Meditate');
+        await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+        await s.tap(page.locator('.saved-med-main', { hasText: 'Panic, Right Now' }), 'Panic, Right Now');
+        await page.locator('.player-voice-btn').waitFor();
+        await page.waitForTimeout(300);
+        const m = await page.evaluate(() => {
+          const bar = document.querySelector('.player-overlay .exercise-top-bar').getBoundingClientRect();
+          const b = document.querySelector('.player-voice-btn'), r = b.getBoundingClientRect();
+          const close = document.querySelector('.player-overlay .back-btn').getBoundingClientRect();
+          const sos = document.querySelector('.sos-fab').getBoundingClientRect();
+          const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+          const label = b.querySelector('span');
+          return { bar: Math.round(bar.height), named: getComputedStyle(label).display !== 'none', w: Math.round(r.width), h: Math.round(r.height),
+            own: !!hit && b.contains(hit), toSOS: Math.round(sos.left - r.right), oneRow: r.top >= close.top - 6 && r.bottom <= close.bottom + 6 };
+        });
+        const button = page.getByRole('button', { name: 'Voice & sounds', exact: true });
+        const ok = m.bar <= 68 && m.oneRow && m.named === named && m.w >= 44 && m.h >= 44 && m.own && m.toSOS >= 8 && await button.isVisible();
+        if (!ok) wrong.push(`${where}: ${JSON.stringify(m)}`);
+        if (w === 320 && k === 1.3) await page.screenshot({ path: `${OUT}/p10-top-bar-320-130.png` });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("the player's top bar is one line (68px) at 100-200% text, 320-412 wide: 'Voice & sounds' named where it fits (at the normal size, and 130% from 360 wide), its icon alone, 44px and still named, where it does not; clear of SOS and taking its own tap",
+      wrong.length === 0, wrong.join('; '));
+  }
+
+  // ── The title is never cut through: where the words have to scroll for a line, what is above the line
+  //    (the title, 'Read by…', the orb) is whole or out of view, as a meditation opens, from line to line,
+  //    and after 'Play again'. With the stand-in phone and the layout capture's text size.
+  {
+    const C = require('../layout/capture.cjs');
+    const wrong = [];
+    let scrolled = 0;
+    for (const [w, k] of [[360, 2], [320, 2], [320, 1.3]]) for (const med of ['Panic, Right Now', 'Before a Hard Moment', 'Three-Minute Breathing Space']) {
+      const c = await C.openScene(browser, { id: 'p', w, h: 640, text: k }, {});
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x640, ${k * 100}% text, ${med}`;
+      // Each block above the line that the top of the words' area cuts through, as drawn now.
+      const cut = () => page.evaluate(() => {
+        const body = document.querySelector('.player-body'), v = body.getBoundingClientRect();
+        const line = document.querySelector('.player-resumed, .player-caption');
+        const out = [];
+        for (const el of body.children) {
+          if (el === line) break;
+          const r = el.getBoundingClientRect();
+          if (r.top < v.top - 0.5 && r.bottom > v.top + 0.5) out.push(`${el.className.split(' ')[0]} at ${Math.round(r.top - v.top)}..${Math.round(r.bottom - v.top)}`);
+        }
+        return { scrollTop: Math.round(body.scrollTop), out };
+      });
+      try {
+        await s.load();
+        await s.tab('Meditate');
+        await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+        await s.tap(page.locator('.saved-med-main', { hasText: med }), med);
+        await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+        await page.waitForTimeout(400);
+        const found = [];
+        const note = (when, x) => { if (x.scrollTop > 0) scrolled++; if (x.out.length) found.push(`${when} (scrolled ${x.scrollTop}): ${x.out.join(', ')}`); };
+        note('opening', await cut());
+        if (w === 360 && k === 2 && med === 'Panic, Right Now') await page.screenshot({ path: `${OUT}/p11-title-out-of-view-360-200.png` });
+        for (let i = 1; i < 40; i++) {
+          await s.tap(s.btn('Next line'));
+          await page.waitForTimeout(150);
+          if (await page.getByText('Welcome back.').count()) break;
+          note(`line ${i}`, await cut());
+        }
+        await page.getByText('Welcome back.').waitFor({ timeout: 4000 });
+        await s.tap(s.btn('Play again'));
+        await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+        await page.waitForTimeout(400);
+        note("after 'Play again'", await cut());
+        if (found.length) wrong.push(`${where}: ${found.join('; ')}`);
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("320-360 wide at 200% and 320 wide at 130% text, three meditations: what is above the line (the title, 'Read by…', the orb) is whole or out of view as it opens, from line to line and after 'Play again', never cut through",
+      wrong.length === 0 && scrolled > 10, `${scrolled} times scrolled; ${wrong.join(' | ')}`);
   }
 
   check('no page errors', errors.length === 0, errors.join('; '));

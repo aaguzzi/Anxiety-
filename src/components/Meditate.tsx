@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { Meditation, MeditationSetup } from '../types';
 import { BALANCES, ENDINGS, estimateSeconds, LENGTHS, POSITIONS, PRACTICES } from '../lib/meditationScript';
 import { STARTER_GROUPS, starterMeditations } from '../data/starterMeditations';
+import SosSpace from './SosSpace';
 
 const IDEAS = [
   'Winding down before sleep',
@@ -217,6 +218,7 @@ export default function Meditate({
   return (
     <div>
       <div className="toolbox-header">
+        <div className="tab-corner"><SosSpace /></div>
         <div className="toolbox-title">Meditate</div>
         <div className="toolbox-sub">Guided meditations, read aloud on your phone</div>
       </div>

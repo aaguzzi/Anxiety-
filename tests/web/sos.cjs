@@ -21,8 +21,9 @@ const path = require('path');
 // wherever the circle can give way enough, nothing under them moving from breath to breath, and a line
 // along their top while words run on under them, the count inside the
 // breathing circle through a whole sigh at any text size, 988 pinned on 'Get
-// help' too, the round SOS button clears the tab bar at any text size, the SOS pill is on Welcome,
-// Settings, Check-in history and Voice & sounds, opening SOS from them closes them cleanly, and
+// help' too, the SOS pill is in the top-right corner of the tabs (clear of Home's Settings, 'SOS'
+// inside it at any text size) and on Welcome, Settings, Check-in history and Voice & sounds, the tab
+// labels keep apart at large text, opening SOS from those screens closes them cleanly, and
 // opening it from an exercise pauses the exercise instead of letting it finish unseen.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
@@ -180,6 +181,11 @@ async function open(browser, w, h, errors, { settings = { onboarded: true, ...CO
     }
     window.speechSynthesis.speak = () => {};
     window.speechSynthesis.cancel = () => {};
+    // The SOS button's one form: a pill at least 48px tall, 10px from the top and 16px from the right.
+    window.isPill = b => {
+      const r = b.getBoundingClientRect();
+      return r.height >= 48 && Math.round(r.top) === 10 && Math.round(innerWidth - r.right) === 16 && parseFloat(getComputedStyle(b).borderTopLeftRadius) >= r.height / 2;
+    };
     // Android's text size: every font size and fixed line height multiplied, once. Call again after
     // the screen changes: it starts from each element's own size each time.
     const orig = new WeakMap();
@@ -714,7 +720,7 @@ const sosStep = page => page.evaluate(() => {
       const r = b.getBoundingClientRect();
       const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
       const words = document.querySelector('.welcome-scroll').getBoundingClientRect();
-      return { pill: b.classList.contains('sos-pill'), w: Math.round(r.width), h: Math.round(r.height), onTop: hit === b, clearOfWords: r.bottom <= words.top };
+      return { pill: isPill(b), w: Math.round(r.width), h: Math.round(r.height), onTop: hit === b, clearOfWords: r.bottom <= words.top };
     });
     await page.screenshot({ path: `${OUT}/s05-welcome.png` });
     check('Welcome has the SOS pill, at least 48x48, on top, clear of its words', p && p.pill && p.w >= 48 && p.h >= 48 && p.onTop && p.clearOfWords, JSON.stringify(p));
@@ -726,7 +732,8 @@ const sosStep = page => page.evaluate(() => {
     await page.close();
   }
 
-  // ── The round SOS button and the tab bar, at 100% and 200%
+  // ── The SOS pill over the tabs, and the tab bar, at 100% and 200% (the pill on each tab, and on none
+  //    of a tab's words or controls, is tabs.cjs's)
   for (const [w, k] of [[360, 1], [360, 2], [320, 2]]) {
     const page = await open(browser, w, 640, errors);
     await zoom(page, k);
@@ -734,6 +741,8 @@ const sosStep = page => page.evaluate(() => {
       const fab = document.querySelector('.sos-fab');
       const f = fab.getBoundingClientRect();
       const nav = document.querySelector('.nav').getBoundingClientRect();
+      const set = document.querySelector('.settings-btn').getBoundingClientRect();
+      const hit = document.elementFromPoint((f.left + f.right) / 2, (f.top + f.bottom) / 2);
       // Each tab label's own ink, from its text node.
       const labels = [...document.querySelectorAll('.nav-tab')].map(t => {
         const r = document.createRange();
@@ -742,10 +751,11 @@ const sosStep = page => page.evaluate(() => {
         return { left: Math.min(...rects.map(x => x.left)), right: Math.max(...rects.map(x => x.right)), lines: rects.length };
       });
       const gaps = labels.slice(1).map((l, i) => Math.round(l.left - labels[i].right));
-      return { above: Math.round(nav.top - f.bottom), w: Math.round(f.width), h: Math.round(f.height), fits: fab.scrollWidth <= fab.clientWidth, gaps, lines: labels.map(l => l.lines), navH: Math.round(nav.height) };
+      return { pill: isPill(fab), onTop: hit === fab, w: Math.round(f.width), h: Math.round(f.height), fits: fab.scrollWidth <= fab.clientWidth,
+        toSettings: Math.round(f.left - set.right), settingsBelow: set.top >= f.top - 1 && set.bottom <= f.bottom + 1, gaps, lines: labels.map(l => l.lines), navH: Math.round(nav.height) };
     });
     if (k === 2 && w === 360) await page.screenshot({ path: `${OUT}/s03-home-${w}-200.png` });
-    check(`${w} wide, ${k * 100}%: the SOS circle sits clear above the tab bar and 'SOS' fits inside it`, m.above >= 12 && m.fits && m.w >= 58 && m.h >= 58, JSON.stringify(m));
+    check(`${w} wide, ${k * 100}%: over the tabs SOS is the pill in the top-right corner, on top, with 'SOS' inside it and Settings just before it`, m.pill && m.onTop && m.fits && m.w >= 48 && m.toSettings >= 8 && m.settingsBelow, JSON.stringify(m));
     // At 320 wide and 200% the four labels need nearly the whole width (in this machine's font; Android's
     // Roboto is narrower): they must not run into each other. Where there is room, they keep a gap.
     check(`${w} wide, ${k * 100}%: the tab labels ${w === 320 ? 'do not overlap' : 'keep apart'}`, m.gaps.every(g => g >= (w === 320 ? 0 : 6)), JSON.stringify(m));
@@ -761,7 +771,7 @@ const sosStep = page => page.evaluate(() => {
       if (!b) return null;
       const r = b.getBoundingClientRect();
       const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-      return { pill: b.classList.contains('sos-pill'), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), onTop: hit === b };
+      return { pill: isPill(b), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), onTop: hit === b };
     });
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
@@ -784,7 +794,7 @@ const sosStep = page => page.evaluate(() => {
     await page.screenshot({ path: `${OUT}/s05-sos-support.png` });
     await page.getByRole('button', { name: 'Close SOS' }).click();
     p = await pill();
-    check('closing SOS lands on the tab, with the round SOS button back', p && !p.pill && await page.locator('.exercise-overlay').count() === 0, JSON.stringify(p));
+    check('closing SOS lands on the tab, with the SOS pill back in its corner', p && p.pill && p.onTop && await page.locator('.exercise-overlay').count() === 0, JSON.stringify(p));
     await page.getByRole('button', { name: 'Meditate', exact: true }).click();
     await page.locator('.voice-card').click();
     await page.locator('.exercise-title', { hasText: 'Voice & sounds' }).waitFor();

@@ -35,7 +35,7 @@
   --cat-mindfulness-ink: #43657E;
   --cat-action-ink: #4B6D36;
 
-  /* SOS, and only SOS: the round button, the pill, 'Get help', 'Open SOS'. White on it is 5.48:1. */
+  /* SOS, and only SOS: the SOS pill, 'Get help', 'Open SOS'. White on it is 5.48:1. */
   --sos: #965858;
 
   --radius-sm: 10px;
@@ -91,26 +91,28 @@ html, body, #root {
   margin: 0 auto;
   position: relative;
   overflow: hidden;
+  /* The screen's size in lines of its text, for what gives way at large text on a short screen
+     (@container app). */
+  container: app / size;
 }
 
 .screen {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  /* Room for the end of each tab to scroll clear of the bar and the SOS button above it (both grow
-     with the text size): bar + 21px gap + the button (34px + 1.6 x its 15px label) + 10px. */
-  padding-bottom: calc(var(--nav-h, 67px) + 65px + 1.5em);
+  /* Room for the end of each tab to scroll clear of the bar (which grows with the text size). */
+  padding-bottom: calc(var(--nav-h, 67px) + 24px);
   /* When the keyboard opens, the phone scrolls the field being typed in into view: this keeps it
-     clear of the bar and the SOS button (should they still be showing) and leaves the room just below
-     the field (its 'Save note' or 'Create meditation') in view too. At most 45% of the screen, so a
-     field still fits above it on a short screen at large text. */
+     clear of the bar (should it still be showing) and leaves the room just below the field (its
+     'Save note' or 'Create meditation') in view too. At most 45% of the screen, so a field still fits
+     above it on a short screen at large text. */
   scroll-padding-bottom: min(calc(var(--nav-h, 67px) + 65px + 1.5em), 45%);
   -webkit-overflow-scrolling: touch;
 }
 
-/* While a text field on a tab is being typed in (the keyboard is up), the bar and the SOS button over
-   the tab (round, or the pill on Check-In) step aside, so they cannot sit over the field or its button
-   (App.tsx sets kb-open). They come back when the field loses focus or the keyboard is put away. */
+/* While a text field on a tab is being typed in (the keyboard is up), the bar and the SOS pill over
+   the tab step aside, so they cannot sit over the field or its button (App.tsx sets kb-open). They
+   come back when the field loses focus or the keyboard is put away. */
 .app.kb-open > .nav,
 .app.kb-open > .sos-fab.sos-on-tab {
   display: none;
@@ -1238,9 +1240,9 @@ html, body, #root {
 }
 
 /* The top row of each step (with its progress) and of the results: the band the SOS pill floats over
-   on this tab (.sos-fab.sos-pill: 10px from the top, 48px tall, 16px from the right), whose right end
-   an invisible copy of the pill keeps free, so the pill is never on a step's words or buttons where
-   the step opens, at any text size. The question starts 64px down, as it did before the pill. */
+   (.sos-fab: 10px from the top, 48px tall, 16px from the right), whose right end an invisible copy of
+   the pill keeps free, so the pill is never on a step's words or buttons where the step opens, at any
+   text size. The question starts 64px down. */
 .checkin-top {
   display: flex;
   align-items: center;
@@ -1345,6 +1347,10 @@ html, body, #root {
 .results-wrap {
   padding: 10px 24px 32px; /* its top row (.checkin-top) keeps the SOS pill's corner free */
 }
+/* After a hard check-in there is no top row: the card with Open SOS and Call 988 starts 40px down,
+   the SOS pill (10-58px) on its top-right corner, over its border and padding and clear of its words
+   (which start 61px down), so that Open SOS and Call 988 are on the first screen above the tab bar. */
+.results-wrap.results-distress { padding-top: 40px; }
 
 .results-hero {
   text-align: center;
@@ -1388,7 +1394,23 @@ html, body, #root {
   padding: 52px 24px 24px;
 }
 
+/* The top-right corner of Home, Meditate and Toolbox: room for the SOS pill floating over it
+   (.sos-fab: 10px from the top, 48px tall, 16px from the right) and, on Home, Settings just before
+   it. Floated and pulled up from the 52px where the tab's first line starts to the pill's 10px, so
+   that first line (Home's time of day, Meditate's or Toolbox's title, each floated left in turn)
+   stays where it is, beside the corner, where it fits whole on one line there, and otherwise goes
+   under the corner whole (6px lower, at 58px) rather than breaking short of it. */
+.tab-corner {
+  float: right;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  margin: -42px -8px 0 12px; /* the tabs' sides are 24px; the pill sits 16px from the edge */
+}
+
 .home-time-label {
+  float: left; /* beside the corner or under it, whole (.tab-corner); the greeting clears it */
   font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
@@ -1398,6 +1420,7 @@ html, body, #root {
 }
 
 .home-greeting {
+  clear: left;
   font-size: 34px;
   font-weight: 800;
   color: var(--text-1);
@@ -1545,6 +1568,7 @@ html, body, #root {
    - a screen opened from a tab (an exercise, Settings, Check-in history, Voice & sounds, Welcome) has a
      sans title (.exercise-title) and small uppercase group labels (.section-label). */
 .toolbox-title {
+  float: left; /* beside the corner or under it, whole (.tab-corner); the line under it clears it */
   font-size: 28px;
   font-weight: 800;
   color: var(--text-1);
@@ -1553,6 +1577,7 @@ html, body, #root {
 }
 
 .toolbox-sub {
+  clear: left;
   font-size: 15px;
   color: var(--text-3);
 }
@@ -1671,27 +1696,28 @@ html, body, #root {
 }
 
 /* ─── SOS ─────────────────────────────────────────── */
+/* The SOS button, on every screen but SOS itself (App.tsx): a pill in the top-right corner, centred
+   on the 60px top bars of the screens over the tabs and 48px tall to tap. Every screen's top row
+   keeps the corner free with an invisible copy of it (.sos-space, below): change the two together. */
 .sos-fab {
   position: absolute;
-  right: 18px;
-  /* 21px above the bar, however tall large text makes it; 58px round at normal text, growing with
-     the label so 'SOS' stays inside the circle (82px at 200%). */
-  bottom: calc(var(--nav-h, 67px) + 21px);
+  top: 10px;
+  right: 16px;
   z-index: 150;
-  width: calc(34px + 1.6em);
-  height: calc(34px + 1.6em);
-  padding: 0;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   border: none;
   background: var(--sos);
   color: white;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   font-family: var(--font-sans);
@@ -1901,12 +1927,9 @@ html, body, #root {
 }
 
 /* ─── Settings ────────────────────────────────────── */
-.home-hero { position: relative; }
-
+/* In Home's top-right corner (.tab-corner), just before the SOS pill. */
 .settings-btn {
-  position: absolute;
-  top: 14px;
-  right: 14px;
+  flex-shrink: 0;
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -2508,6 +2531,13 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   margin-bottom: 16px;
 }
 
+/* At large text on a short screen (under 23 lines of text tall: 640px high from about 175% text,
+   736px at 200%), the line under the heading makes way, so Open SOS and Call 988 are whole on the
+   first screen above the tab bar, down to 300 wide; the three buttons say what it says. */
+@container app (max-height: 23em) {
+  .distress-text { display: none; }
+}
+
 .welcome-overlay { z-index: 300; }
 
 /* The welcome screen has the SOS pill like every other screen: above the sheet, in the corner its
@@ -2674,24 +2704,6 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
     left: 50%;
     transform: translate(-50%, calc(var(--p, 0.5) * -100%));
   }
-}
-
-/* The pill form, in the top-right corner of exercises, the player, the overlays (Settings, Check-in
-   history, Voice & sounds), Welcome and the Check-In tab, centred on their 60px top bars and 48px
-   tall to tap. The player, the history and Check-In keep an invisible copy of this pill at the end of
-   their top rows (.sos-space) to hold the corner free: change the two together. */
-.sos-fab.sos-pill {
-  top: 10px;
-  bottom: auto;
-  right: 16px;
-  width: auto;
-  height: auto;
-  min-width: 48px;
-  min-height: 48px;
-  padding: 0 16px;
-  border-radius: var(--radius-full);
-  font-size: 13px;
-  box-shadow: var(--shadow);
 }
 
 /* ─── Custom meditations ──────────────────────────── */
@@ -3246,10 +3258,29 @@ span.chip { cursor: default; }
 
 .player-voice-btn svg { flex-shrink: 0; }
 
+/* Where 'Voice & sounds' would not fit on one line between the close button and the SOS pill (about
+   150px of buttons, gaps and padding and 8em of words: under 320 wide at normal text, 360 at 130%),
+   it is its icon alone, a 44px circle (its name is still read out: aria-label), so the bar stays one
+   line and the words below keep the room. */
+.player-overlay .exercise-top-bar { container: player-bar / inline-size; }
+@container player-bar (width < calc(150px + 8em)) {
+  .player-voice-btn {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .player-voice-btn > span { display: none; }
+  .player-voice-btn svg { width: 18px; height: 18px; }
+}
+
 /* An invisible copy of the SOS pill, at the right end of a top row the pill floats over
-   (.sos-fab.sos-pill: right 16px, padding 0 16px, 13px heavy label; keep the two in step). Being the
-   same text in the same font, it is as wide as the pill at every text size, so what shares the row
-   (the player's voice button, the check-in progress) makes way rather than running under the pill. */
+   (.sos-fab: right 16px, padding 0 16px, 13px heavy label; keep the two in step). Being the same
+   text in the same font, it is as wide as the pill at every text size, so what shares the row (the
+   player's voice button, the check-in progress, Home's Settings, a tab's title) makes way rather
+   than running under the pill. */
 .sos-space {
   flex-shrink: 0;
   display: inline-flex;

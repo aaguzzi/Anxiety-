@@ -9,8 +9,8 @@ interface Props {
 export default function Navigation({ activeTab, onTabChange }: Props) {
   const ref = useRef<HTMLElement>(null);
 
-  // The bar is as tall as its labels, which grow with the phone's text size. The SOS button above it
-  // and the space at the end of each tab are placed from its real height (--nav-h on .app).
+  // The bar is as tall as its labels, which grow with the phone's text size. The space at the end of
+  // each tab is placed from its real height (--nav-h on .app).
   useLayoutEffect(() => {
     const nav = ref.current;
     const app = nav?.parentElement;

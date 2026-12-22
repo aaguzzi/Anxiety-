@@ -4,6 +4,7 @@ import { questions } from '../data/questions';
 import { exercises } from '../data/exercises';
 import ExerciseCard from './ExerciseCard';
 import { Reach988 } from './CrisisLines';
+import SosSpace from './SosSpace';
 
 interface Props {
   onOpenSOS: () => void;
@@ -14,10 +15,10 @@ interface Props {
 
 type Phase = 'intensity' | 'questions' | 'results';
 
-// The top row of every step (beside its progress) and of the results ends in an invisible copy of the
-// SOS pill that floats over this tab's top-right corner (App.tsx), so the pill never sits on a step's
-// words or buttons where the step opens, at any text size. The questions start where they did.
-const SOS_SPACE = <span className="sos-space checkin-sos-space" aria-hidden="true">SOS</span>;
+// The top row of every step (beside its progress) and of the results ends in room for the SOS pill
+// that floats over the tab's top-right corner (App.tsx), so the pill never sits on a step's words or
+// buttons where the step opens, at any text size. The questions start where they did.
+const SOS_SPACE = <SosSpace className="checkin-sos-space" />;
 
 const LEVEL_WORDS = ['Calm', 'Calm', 'Mild', 'Mild', 'Noticeable', 'Moderate', 'Moderate', 'Strong', 'Strong', 'Intense', 'Overwhelming'];
 
@@ -155,10 +156,12 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
 
   if (phase === 'results') {
     return (
-      <div className="results-wrap" ref={wrapRef}>
-        <div className="checkin-top">{SOS_SPACE}</div>
+      <div className={`results-wrap${highDistress ? ' results-distress' : ''}`} ref={wrapRef}>
         {/* After a hard check-in, the way to help comes first: the results open at their top, and at
-            large text the heading below would otherwise fill the first screen. */}
+            large text the heading below would otherwise fill the first screen. Its card starts high
+            enough for Open SOS and Call 988 to be on the first screen, with the SOS pill on its top
+            corner, above its words (.results-distress). Otherwise the results have the steps' top row. */}
+        {!highDistress && <div className="checkin-top">{SOS_SPACE}</div>}
         {highDistress && (
           <div className="card distress-card">
             <div className="distress-title">That sounds really hard right now</div>
