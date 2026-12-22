@@ -2,9 +2,11 @@ const { chromium } = require('playwright');
 const esbuild = require('esbuild');
 const fs = require('fs');
 const path = require('path');
-// SOS and the ways to it: the trusted contact dials the number that was meant (parseDial, checked
-// directly: extensions however they are written, letters, a helpline's name after its number, any
-// kind of dash or space, two numbers; and on 'Get help' for a contact saved that way),
+// SOS and the ways to it: the trusted contact dials the number that was meant, and Settings says
+// what is left out (parseDial and dialNote, checked directly on every way of writing a number in
+// dial-corpus.cjs: extensions however they are written, letters in any case, a helpline's name or
+// hours after its number, any kind of dash or space, two numbers; and on 'Get help' and in Settings
+// for contacts saved as '211 (United Way)', '116 123 (24/7)' and '1 800 273 Talk'),
 // every SOS step fits the screen at 200% text on a 320/360-wide phone (no sideways panning, the
 // breathing circle and 988 on the first screen, 'Get help' a full-size target apart from 'Skip', each
 // step's way on in full view above the one-line 988 footer, Next in one place from 5 to 1), the
@@ -28,90 +30,28 @@ function loadPhone() {
   return m.exports;
 }
 const phone = loadPhone();
-const DIALS = [
-  ['+1 (416) 555-0199 ext. 2041', '+14165550199', '2041'],
-  ['416-555-0199 x123', '4165550199', '123'],
-  ['416 555 0199 x2041', '4165550199', '2041'],
-  ['416-555-0199,2041', '4165550199', '2041'], // the dialer's own pause
-  ['416-555-0199;2041', '4165550199', '2041'], // and wait
-  ['416-555-0199 #2041', '4165550199', '2041'],
-  ['514 555 0199 poste 12', '5145550199', '12'],
-  ['+44 (0)20 7946 0958', '+442079460958', ''], // the trunk 0 is not dialled after +44
-  ['+44 (0)7700 900123', '+447700900123', ''],
-  ['+39 06 6982 1234', '+390669821234', ''], // a plain 0 is part of the number
-  ['0412 345 678, 02 9876 5432', '0412345678', ''], // two numbers: the first
-  ['0412 345 678 (mobile), 02 9876', '0412345678', ''],
-  ['416-555-0199 or 905-555-0123', '4165550199', ''],
-  ['416-555-0199 / 905-555-0123', '4165550199', ''],
-  ['030/1234567', '0301234567', ''],
-  ['(416) 555-0199', '4165550199', ''],
-  ['+1 416 555 0199', '+14165550199', ''],
-  ['Mum', '', ''],
-  // An extension written out, however it is spelled
-  ['416 555 0199 extension 2041', '4165550199', '2041'],
-  ['416 555 0199 Extension2041', '4165550199', '2041'],
-  ['416 555 0199 extn 2041', '4165550199', '2041'],
-  ['416 555 0199 Ext #2041', '4165550199', '2041'],
-  ['416 555 0199 ext-2041', '4165550199', '2041'],
-  ['416 555 0199 ext no. 2041', '4165550199', '2041'],
-  ['416 555 0199 x. 2041', '4165550199', '2041'],
-  ['416 555 0199 Ext: 2041', '4165550199', '2041'],
-  ['(416) 555-0199, ext. 22', '4165550199', '22'],
-  ['416 555 0199 (ext 2041)', '4165550199', '2041'],
-  ['+1 (416) 555-0199 extension 2041', '+14165550199', '2041'], // longer than the field's old 30 characters
-  // Letters: the keys they are on, as the phone's dialer reads them; a word after a whole number is a note
-  ['1-800-FLOWERS', '18003569377', ''],
-  ['+1-800-FLOWERS', '+18003569377', ''],
-  ['0800 FLOWERS', '08003569377', ''],
-  ['1-800-GOT-JUNK', '18004685865', ''],
-  ['1-800-Flowers', '18003569377', ''],
-  ['555-HELP', '5554357', ''],
-  ['1 800 GOT JUNK', '18004685865', ''],
-  ['13 YARN', '139276', ''],
-  ['1 800 356 WAVE', '18003569283', ''],
-  ['800 FLOWERS', '8003569377', ''],
-  ['1-800-FLOWERS 24/7', '18003569377', ''], // a note after the spelled number is not dialled
-  ['0412 345 678 mob', '0412345678', ''],
-  // A word after a short number is its name, not keys, whatever its case: the plain number
-  ['116 123 Samaritans', '116123', ''],
-  ['116 123 (Samaritans)', '116123', ''],
-  ['116 123 SAMARITANS', '116123', ''],
-  ['211 United Way', '211', ''],
-  ['211 (United Way)', '211', ''],
-  ['811 Health Link', '811', ''],
-  ['988 Lifeline', '988', ''],
-  ['988 Suicide & Crisis Lifeline', '988', ''],
-  ['1737 Need to talk', '1737', ''],
-  ['1737 NEED TO TALK', '1737', ''],
-  ['13 11 14 Lifeline', '131114', ''],
-  ['12345 mob', '12345', ''],
-  ['111 NHS', '111', ''],
-  ['999 POLICE', '999', ''],
-  ['0800 (FLOWERS)', '0800', ''], // a word in brackets is a note
-  // Any dash or space from an e-mail signature, a web page or a document
-  ['416\u2011555\u20110199', '4165550199', ''], // non-breaking hyphen
-  ['416\u2013555\u20130199', '4165550199', ''], // en dash
-  ['416\u2014555\u20140199', '4165550199', ''], // em dash
-  ['(416) 555\u20120199', '4165550199', ''], // figure dash
-  ['416\u2212555\u22120199', '4165550199', ''], // minus sign
-  ['416\u00a0555\u00a00199', '4165550199', ''], // non-breaking spaces
-  ['+1\u00a0416\u2011555\u20110199', '+14165550199', ''],
-  ['416\u00ad555\u00ad0199', '4165550199', ''], // soft hyphens
-  ['416\u200b555\u200b0199', '4165550199', ''], // zero-width spaces
-  ['416_555_0199', '4165550199', ''],
-  ['\uff14\uff11\uff16 555 0199', '4165550199', ''], // full-width digits
-  ['+44\u2013(0)20 7946 0958', '+442079460958', ''],
-  ['+61 (0)4 1234 5678', '+61412345678', ''],
-  // Two numbers with only a space (or a spaced dash) between them
-  ['07700900123 07700900124', '07700900123', ''],
-  ['416-555-0199 416-555-0200', '4165550199', ''],
-  ['0412 345 678 02 9876 5432', '0412345678', ''],
-  ['416-555-0199 \u2013 905-555-0123', '4165550199', ''],
-  ['416-555-0199 & 905-555-0123', '4165550199', ''],
-];
+// Every way of writing a number in tests/web/dial-corpus.cjs: what is dialled, and what Settings says.
+const DIALS = require('./dial-corpus.cjs');
+// The parts of Settings' note, as the corpus writes them.
+const NOTE_PART = (code) => {
+  const [k, v] = code.split('=');
+  return {
+    keys: 'Letters are dialled as the keys they are on.',
+    past: 'The letters past the end of the number are not dialled.',
+    incomplete: v ? `The number looks incomplete: "${v}" is not dialled as keys. Write it in digits.` : 'The number looks incomplete. Write it in digits.',
+    ext: `The ${v} after it is not dialled. For an extension, write "ext ${v}".`,
+    left: 'The digits after it are not dialled.',
+    first: 'Only the first number is dialled.',
+  }[k];
+};
+const noteText = code => code ? code.split('+').map(NOTE_PART).join(' ') : '';
+
 const wrong = DIALS.filter(([raw, number, ext]) => { const d = phone.parseDial(raw); return d.number !== number || d.ext !== ext; })
-  .map(([raw]) => `${raw} -> ${JSON.stringify(phone.parseDial(raw))}`);
+  .map(([raw]) => `${JSON.stringify(raw)} -> ${JSON.stringify(phone.parseDial(raw))}`);
 check(`parseDial reads ${DIALS.length} ways of writing a number`, wrong.length === 0, wrong.join('; '));
+const wrongSaid = DIALS.filter(([raw, , , note]) => phone.dialNote(raw) !== noteText(note))
+  .map(([raw, , , note]) => `${JSON.stringify(raw)} -> "${phone.dialNote(raw)}", not "${noteText(note)}"`);
+check(`Settings says what is left out, for each of the ${DIALS.length}`, wrongSaid.length === 0, wrongSaid.join('; '));
 check('the link pauses before the extension', phone.telHref('+1 (416) 555-0199 ext. 2041') === 'tel:+14165550199,2041', phone.telHref('+1 (416) 555-0199 ext. 2041'));
 check('a field with no digits is not offered as a call', !phone.canDial('Mum') && phone.canDial('911'));
 check('Settings shows the number grouped, with the extension', phone.showDial('+1 (416) 555-0199 ext. 2041') === '+1 416 555 0199, then extension 2041', phone.showDial('+1 (416) 555-0199 ext. 2041'));
@@ -129,7 +69,10 @@ check('Settings shows the number grouped, with the extension', phone.showDial('+
   // after a slash; digits in a note (hours, times, a flat) get a plain note.
   const tip = ['416 555 0199 (2041)', '416 555 0199 / 2041', '416 555 0199/2041'];
   const plainNote = ['416-555-0199 (Mon-Fri 9-5)', '0412 345 678 (24/7)', '416-555-0199 after 6pm', '416 555 0199 Apt 4',
-    '416-555-0199 (24/7)', '416-555-0199 (9-5)', '416-555-0199 (24-7)', '416-555-0199 (9 - 5)', '1-800-FLOWERS 24/7'];
+    '416-555-0199 (24/7)', '416-555-0199 (9-5)', '416-555-0199 (24-7)', '416-555-0199 (9 - 5)', '1-800-FLOWERS 24/7',
+    // hours without brackets, and after a short helpline number
+    '0412 345 678 24/7', '416-555-0199 24/7', '07700 900123 24/7', '416-555-0199 9/5', '416-555-0199 24-7', '0412 345 678 24 hrs',
+    '416-555-0199 24hrs', '988 (24/7)', '988 24/7', '988 24hrs', '116 123 (24/7)', '13 11 14 (24/7)', '1737 (24/7)', '211 (24 hrs)'];
   const wrongNote = [
     ...tip.filter(r => !/^The 2041 after it is not dialled\. For an extension, write "ext 2041"\.$/.test(phone.dialNote(r))),
     ...plainNote.filter(r => /ext/.test(phone.dialNote(r)) || !/The digits after it are not dialled\.$/.test(phone.dialNote(r))),
@@ -426,6 +369,41 @@ const sosStep = page => page.evaluate(() => {
     check("Settings: '211 (United Way)' will dial 211, and '416-555-0199 (Mon-Fri 9-5)' is not offered 'ext 95'",
       said[0] === 'Will dial: 211' && said[1] === 'Will dial: 416 555 0199 · The digits after it are not dialled.', JSON.stringify(said));
     await page.close();
+  }
+
+  // ── A helpline saved with its hours after it, and one spelled in title case after a space: 'Get
+  // help' dials the line itself (not the hours as digits, not the spelled number's first digits), at
+  // normal and 200% text, and Settings says what it dials and what it leaves out, inside its card.
+  for (const [saved, href, detail, said] of [
+    ['116 123 (24/7)', 'tel:116123', '116123', 'Will dial: 116123 · The digits after it are not dialled.'],
+    ['1 800 273 Talk', 'tel:18002738255', '1 800 273 8255', 'Will dial: 1 800 273 8255 · Letters are dialled as the keys they are on.'],
+  ]) {
+    for (const k of [1, 2]) {
+      const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Help line', contactPhone: saved } });
+      await zoom(page, k);
+      await page.locator('.sos-fab').click();
+      await page.getByRole('button', { name: 'Get help' }).click();
+      const card = page.locator('.support-btn', { hasText: 'Call Help line' });
+      await card.waitFor();
+      await zoom(page, k);
+      const got = { href: await card.getAttribute('href'), detail: (await card.locator('.support-detail').textContent()).trim() };
+      await card.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${OUT}/s06-gethelp-${saved.replace(/\W+/g, '_')}-${k * 100}.png` });
+      check(`a contact saved as '${saved}' dials ${href} from SOS > Get help at ${k * 100}%`, got.href === href && got.detail === detail, JSON.stringify(got));
+      await page.getByRole('button', { name: 'Close SOS' }).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+      await zoom(page, k);
+      await page.locator('#contact-dial').scrollIntoViewIfNeeded();
+      const m = await page.evaluate(() => {
+        const d = document.querySelector('#contact-dial');
+        const r = d.getBoundingClientRect(), c = d.closest('.card').getBoundingClientRect();
+        return { text: d.textContent.trim(), inCard: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, pageWider: document.documentElement.scrollWidth - innerWidth };
+      });
+      await page.screenshot({ path: `${OUT}/s06-settings-${saved.replace(/\W+/g, '_')}-${k * 100}.png` });
+      check(`Settings at ${k * 100}%: '${saved}' says "${said}", inside its card`, m.text === said && m.inCard && m.pageWider <= 0, JSON.stringify(m));
+      await page.close();
+    }
   }
 
   // ── Opening SOS from an exercise pauses it: it does not run on, finish and count unseen
