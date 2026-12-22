@@ -129,12 +129,14 @@ html, body, #root {
   display: flex;
   padding: 8px 0 max(env(safe-area-inset-bottom, 0px), 8px);
   z-index: 100;
+  /* Its width (the phone's) against its own text size decides how the tabs share it (below). */
+  container-type: inline-size;
 }
 
 .nav-tab {
-  /* Sized from the label, with the spare width shared out evenly, so at large text the labels keep
-     even gaps instead of running into each other. Only when even that does not fit does 'Check-In'
-     break at its hyphen. */
+  /* At large text (see the @container rule below for other sizes): sized from the label, with the
+     spare width shared out evenly, so the labels keep even gaps instead of running into each other.
+     Only when even that does not fit does 'Check-In' break at its hyphen. */
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
@@ -151,6 +153,14 @@ html, body, #root {
   font-weight: 600;
   transition: color var(--transition);
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Four equal quarters, the icons evenly spaced, while a quarter has room for the longest label and
+   some space either side: 14em of the bar's own text size is 224px at normal size, 291px at 130%,
+   336px at 150% and 448px at 200%. Past that (large text), the tabs are sized from their labels as
+   above. A WebView without container queries (before Chrome 105) keeps the label-sized tabs. */
+@container (min-width: 14em) {
+  .nav-tab { flex: 1 1 0; min-width: max-content; }
 }
 
 .nav-tab.active { color: var(--cat-defusion-ink); }
@@ -1078,6 +1088,23 @@ html, body, #root {
   margin: 12px auto 0;
 }
 
+/* An exercise left part way and opened again carries on where it was, and says so, just above it,
+   with a quiet way to start it afresh. */
+.draft-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  margin: -12px 0 16px;
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.draft-note p { flex: 1 1 10em; margin: 0; }
+.draft-note .btn { min-height: 44px; padding: 10px 16px; margin-right: -16px; }
+
 .form-textarea {
   padding: 12px 14px;
   border: 1.5px solid var(--border);
@@ -1904,13 +1931,50 @@ html, body, #root {
   line-height: 1.6;
 }
 
+/* Under the chart when the week has practice but no check-ins: set apart from the chart's legend. */
+.week-no-checkins {
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* The chosen day, said in words, between the arrows that choose it (48px targets: a seventh of the
+   chart is narrower than a finger at phone widths, so the bars are not buttons). */
+.week-caption-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: -8px -10px 8px;
+}
+
 .week-caption {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-1);
   min-height: 20px;
-  margin-bottom: 14px;
+  text-align: center;
 }
+
+.week-step {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.week-step svg { width: 20px; height: 20px; }
+.week-step:disabled { opacity: 0.3; cursor: default; }
 
 .week-plot {
   position: relative;
@@ -1950,12 +2014,7 @@ html, body, #root {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: none;
-  border: none;
   border-radius: 6px;
-  cursor: pointer;
-  padding: 0;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .week-slot.selected { background: rgba(122, 106, 174, 0.08); }
@@ -2021,22 +2080,33 @@ html, body, #root {
 }
 
 /* ─── History ─────────────────────────────────────── */
-/* Check-ins by month, newest first, each month headed by its name and a summary line that stays at
-   the top while its check-ins scroll under it. HistoryView draws 60 at a time ('Show older'). */
+/* Check-ins by month, newest first, each month headed by its name, which stays at the top while its
+   check-ins scroll under it, and a summary line that scrolls away with them (so at large text the part
+   that stays is one short line). HistoryView draws 60 at a time ('Show older'), and 'Go to a month'
+   at the top reaches an older month at once. */
+.history-jump { margin-bottom: 20px; }
+
+.history-jump select {
+  min-height: 48px;
+  color: var(--text-1);
+}
+
 .history-month + .history-month { margin-top: 20px; }
 
-.history-month-head {
+.history-month-title {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 8px 0 10px;
+  margin: 0;
+  padding: 8px 0 4px;
   background: var(--bg);
 }
 
-.history-month-title { margin: 0; }
+/* Focused (for screen readers) after 'Go to a month'; it is not a control, so no ring. */
+.history-month-title:focus { outline: none; }
 
 .history-month-summary {
-  margin-top: 2px;
+  margin-bottom: 10px;
   font-size: 13px;
   color: var(--text-2);
   line-height: 1.5;

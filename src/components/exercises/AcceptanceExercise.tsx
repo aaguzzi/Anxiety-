@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { StepBack, useStepStart, WaitingButton } from './CompletionScreen';
+import { useDraft } from './draft';
 
 // ─── Make Room ────────────────────────────────────────
 // Each step's colour fills its number while it is the current step, under a white letter: the
@@ -37,8 +38,8 @@ const MAKE_ROOM_STEPS = [
 ];
 
 export function MakeRoom({ onComplete }: ExerciseProps) {
-  const [step, setStep] = useState(0);
-  const [reflections, setReflections] = useState<string[]>(['', '', '', '']);
+  const [step, setStep] = useDraft('step', 0);
+  const [reflections, setReflections] = useDraft<string[]>('reflections', ['', '', '', '']);
   const [done, setDone] = useState(false);
   const stepRef = useStepStart<HTMLDivElement>(step);
 
@@ -108,9 +109,9 @@ export function MakeRoom({ onComplete }: ExerciseProps) {
 
 // ─── Soften and Allow ─────────────────────────────────
 export function SoftenAllow({ onComplete }: ExerciseProps) {
-  const [phase, setPhase] = useState<'locate' | 'describe' | 'soften' | 'allow' | 'done'>('locate');
-  const [location, setLocation] = useState('');
-  const [description, setDescription] = useState('');
+  const [phase, setPhase] = useDraft<'locate' | 'describe' | 'soften' | 'allow' | 'done'>('phase', 'locate');
+  const [location, setLocation] = useDraft('location', '');
+  const [description, setDescription] = useDraft('description', '');
   const stepRef = useStepStart<HTMLDivElement>(phase);
 
   const phases = {

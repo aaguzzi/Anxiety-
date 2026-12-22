@@ -4,8 +4,10 @@ const { chromium } = require('playwright');
 // 200% too); Leaves on a Stream shows the whole thought on its leaf; no exercise slides sideways at
 // large text or on a narrow phone; a closing screen opens
 // at its top and counts the practice as soon as it appears (so the round button counts it too);
-// steps can be stepped back through without losing what was typed; a button that waits for an
-// answer says what it needs; and every main button is the same navy.
+// steps can be stepped back through without losing what was typed; leaving part way (the round
+// button, drawn as a close X) keeps what was written for the next opening, with 'Start again', until
+// the closing screen is reached; a button that waits for an answer says what it needs; and every main
+// button is the same navy.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -384,6 +386,67 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       await page.waitForTimeout(150);
     }
     check('every main button in the exercises is the same navy, with no colour or fading of its own', colours.length === 0, colours.join('; '));
+    await page.close();
+  }
+
+  // ── Leaving an exercise part way keeps what was written: opened again, it carries on where it was
+  //    and says so, with 'Start again'; once its closing screen is reached it starts afresh
+  {
+    const page = await open(browser, 360, 640, errors);
+    await openExercise(page, 'Soften and Allow');
+    const arrow = await ov(page).locator('.back-btn path').getAttribute('d');
+    check("the round button that leaves an exercise is drawn as a close X, not Back's arrow", arrow === 'M18 6L6 18M6 6l12 12', arrow);
+    const input = ov(page).locator('.label-input');
+    await input.fill('A tight band across my chest');
+    await tapAfterScrolling(page, btn(page, 'I found it'));
+    await input.fill('Heavy, grey');
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    check('the round button still leaves at once, with nothing to answer', await ov(page).count() === 0);
+    await openExercise(page, 'Soften and Allow');
+    const note = ov(page).locator('.draft-note');
+    const back = await ov(page).getByText('Describe it', { exact: true }).isVisible() && await input.inputValue() === 'Heavy, grey';
+    check("opened again, it is at the same step with what was written, and says it carries on", back && await note.isVisible() && /where you left off/.test(await note.textContent()));
+    await tapAfterScrolling(page, btn(page, 'Back'));
+    check('… and the step before still has its answer', await input.inputValue() === 'A tight band across my chest');
+    await page.screenshot({ path: `${OUT}/e07-soften-allow-kept-360.png` });
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    await openExercise(page, 'Soften and Allow');
+    await ov(page).getByRole('button', { name: 'Start again' }).click();
+    check("'Start again' clears it: the first step, empty, and the note gone", await ov(page).getByText('Locate the feeling', { exact: true }).isVisible() && await input.inputValue() === '' && await note.count() === 0);
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    await openExercise(page, 'Soften and Allow');
+    check("… and stays cleared when it is opened again", await input.inputValue() === '' && await note.count() === 0);
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+
+    // Values Compass, kept part way through, then finished: the next opening starts afresh.
+    await openExercise(page, 'Values Compass');
+    await ov(page).locator('.domain-card', { hasText: 'Health' }).click();
+    await tapAfterScrolling(page, ov(page).getByRole('button', { name: /^Continue with/ }));
+    await ov(page).locator('.intention-input').first().fill('Walk after lunch');
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    await openExercise(page, 'Values Compass');
+    check('Values Compass opened again keeps the area and the intention', await ov(page).locator('.intention-input').first().inputValue() === 'Walk after lunch');
+    await tapAfterScrolling(page, btn(page, 'Set my compass'));
+    await page.getByText('Compass set.').waitFor();
+    check('reaching the end still counts the practice once', await practised(page, 'values-compass') === 1);
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    await openExercise(page, 'Values Compass');
+    check('after its closing screen, it opens afresh (nothing chosen, no note)', await ov(page).locator('.domain-card.selected').count() === 0 && await ov(page).locator('.draft-note').count() === 0);
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+
+    // An exercise opened and left without an answer opens as new, without the note.
+    await openExercise(page, 'Make Room');
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    await openExercise(page, 'Make Room');
+    check('an exercise left with nothing written opens as new, without the note', await ov(page).locator('.draft-note').count() === 0);
     await page.close();
   }
 

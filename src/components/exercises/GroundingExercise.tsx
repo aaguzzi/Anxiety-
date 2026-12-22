@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { StepBack, useStepStart } from './CompletionScreen';
+import { useDraft } from './draft';
 
 // ─── 5-4-3-2-1 Grounding ──────────────────────────────
 const SENSES = [
@@ -12,7 +13,7 @@ const SENSES = [
 ];
 
 export function Grounding54321({ onComplete }: ExerciseProps) {
-  const [inputs, setInputs] = useState<string[][]>(
+  const [inputs, setInputs] = useDraft<string[][]>('inputs', () =>
     SENSES.map(s => Array(s.count).fill(''))
   );
   const [done, setDone] = useState(false);
@@ -25,7 +26,7 @@ export function Grounding54321({ onComplete }: ExerciseProps) {
     });
   }
 
-  const [ticked, setTicked] = useState<boolean[][]>(SENSES.map(s => Array(s.count).fill(false)));
+  const [ticked, setTicked] = useDraft<boolean[][]>('ticked', () => SENSES.map(s => Array(s.count).fill(false)));
   const isDone = (si: number, ii: number) => ticked[si][ii] || inputs[si][ii].trim().length > 0;
   const doneCount = SENSES.reduce((n, s, si) => n + Array.from({ length: s.count }, (_, ii) => isDone(si, ii)).filter(Boolean).length, 0);
 

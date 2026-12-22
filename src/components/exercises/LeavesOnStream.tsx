@@ -1,6 +1,7 @@
 import { useState, useRef, useLayoutEffect } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen from './CompletionScreen';
+import { useDraft } from './draft';
 
 interface Leaf {
   id: number;
@@ -11,9 +12,9 @@ interface Leaf {
 }
 
 export default function LeavesOnStream({ onComplete }: ExerciseProps) {
-  const [thought, setThought] = useState('');
+  const [thought, setThought] = useDraft('thought', '');
   const [leaves, setLeaves] = useState<Leaf[]>([]);
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useDraft('count', 0);
   const [done, setDone] = useState(false);
   const nextId = useRef(0);
   // A thought too long for the stream (more than five lines on its leaf) makes the stream taller,

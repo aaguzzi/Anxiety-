@@ -89,10 +89,15 @@ export default function Home({
   const featuredExercise = exercises.find(e => e.id === config.featuredId)!;
   const quickExercises = config.quickIds.map(id => exercises.find(e => e.id === id)!).filter(Boolean);
 
-  // The chart covers the last 7 days: someone whose check-ins are all older is told so and offered one,
-  // rather than shown an empty chart.
-  const weekKeys = new Set(lastNDays(7).map(d => localDateKey(d)));
-  const checkedInThisWeek = checkins.some(c => weekKeys.has(localDateKey(new Date(c.at))));
+  // The chart covers the last 7 days: their check-ins, and a dot for each day with practice. Someone
+  // whose check-ins are all older still sees the week's practice, with a note that offers a check-in;
+  // with no practice this week either, they get only the note, not an empty chart. Someone who has
+  // never checked in is asked to start.
+  const weekKeys = lastNDays(7).map(d => localDateKey(d));
+  const inWeek = new Set(weekKeys);
+  const checkedInThisWeek = checkins.some(c => inWeek.has(localDateKey(new Date(c.at))));
+  const practisedThisWeek = weekKeys.some(k => (history[k] ?? []).length > 0);
+  const showChart = checkedInThisWeek || (checkins.length > 0 && practisedThisWeek);
 
   return (
     <div>
@@ -171,9 +176,15 @@ export default function Home({
       <div className="home-section">
         <div className="home-section-title">Your week</div>
         <div className="card week-card">
-          {checkedInThisWeek ? (
+          {showChart ? (
             <>
               <WeekChart checkins={checkins} history={history} />
+              {!checkedInThisWeek && (
+                <div className="week-empty week-no-checkins">
+                  <p>No check-ins in the last 7 days. Check in to see how this week is going.</p>
+                  <button className="btn btn-primary mt-4" onClick={onStartCheckin}>Do a check-in</button>
+                </div>
+              )}
               <button className="btn btn-ghost w-full" onClick={onOpenHistory}>View check-in history</button>
             </>
           ) : (

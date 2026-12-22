@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckinEntry } from '../types';
 import { CategoryBadge } from './ExerciseCard';
 
@@ -15,6 +15,8 @@ interface Month {
   label: string;
   count: number;
   average: number;
+  /** How many check-ins, newest first, go up to the end of this month. */
+  end: number;
 }
 
 const monthKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
@@ -26,17 +28,18 @@ export default function HistoryView({ checkins, onClose }: Props) {
   // Each month's summary counts all of its check-ins, also those not shown yet.
   const months = useMemo(() => {
     const m = new Map<string, Month & { sum: number }>();
-    for (const c of sorted) {
+    sorted.forEach((c, i) => {
       const d = new Date(c.at);
       const key = monthKey(d);
       let e = m.get(key);
       if (!e) {
-        e = { key, label: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), count: 0, average: 0, sum: 0 };
+        e = { key, label: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), count: 0, average: 0, sum: 0, end: 0 };
         m.set(key, e);
       }
       e.count++;
       e.sum += c.level;
-    }
+      e.end = i + 1;
+    });
     for (const e of m.values()) e.average = Math.round((e.sum / e.count) * 10) / 10;
     return m;
   }, [sorted]);
@@ -55,6 +58,26 @@ export default function HistoryView({ checkins, onClose }: Props) {
   const thisYear = new Date().getFullYear();
   const older = sorted.length - limit;
 
+  // 'Go to a month': draws the check-ins down to the end of that month (if not drawn yet), then
+  // brings its heading to the top, so an older month is one choice away rather than many screens.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [goTo, setGoTo] = useState<string | null>(null);
+  function jump(key: string) {
+    const month = months.get(key);
+    if (!month) return;
+    setLimit(l => Math.max(l, month.end));
+    setGoTo(key);
+  }
+  useLayoutEffect(() => {
+    if (!goTo) return;
+    const sc = scrollRef.current;
+    const head = document.getElementById(`month-${goTo}`);
+    const section = head?.closest('section');
+    if (sc && section) sc.scrollTop += section.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+    head?.focus({ preventScroll: true });
+    setGoTo(null);
+  }, [goTo]);
+
   return (
     <div className="exercise-overlay">
       <div className="exercise-overlay-inner">
@@ -65,9 +88,28 @@ export default function HistoryView({ checkins, onClose }: Props) {
             </svg>
           </button>
         </div>
-        <div className="exercise-scroll">
+        <div className="exercise-scroll" ref={scrollRef}>
           <div className="exercise-title">Check-in history</div>
           <p className="exercise-subtitle">Noticing patterns, not judging them.</p>
+
+          {months.size > 1 && (
+            <div className="history-jump">
+              <label className="settings-row-title" htmlFor="history-jump">Go to a month</label>
+              <select
+                id="history-jump"
+                className="form-input w-full mt-2"
+                value=""
+                onChange={e => jump(e.target.value)}
+              >
+                <option value="" disabled>Choose a month</option>
+                {[...months.values()].map(m => (
+                  <option key={m.key} value={m.key}>
+                    {m.label} · {m.count} check-in{m.count !== 1 ? 's' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {sorted.length === 0 && (
             <p className="settings-row-sub">No check-ins yet. Your entries will appear here.</p>
@@ -75,11 +117,9 @@ export default function HistoryView({ checkins, onClose }: Props) {
 
           {groups.map(({ month, items }) => (
             <section key={month.key} className="history-month" aria-labelledby={`month-${month.key}`}>
-              <div className="history-month-head">
-                <h2 className="section-label history-month-title" id={`month-${month.key}`}>{month.label}</h2>
-                <div className="history-month-summary">
-                  {month.count} check-in{month.count !== 1 ? 's' : ''} · average anxiety {month.average}/10
-                </div>
+              <h2 className="section-label history-month-title" id={`month-${month.key}`} tabIndex={-1}>{month.label}</h2>
+              <div className="history-month-summary">
+                {month.count} check-in{month.count !== 1 ? 's' : ''} · average anxiety {month.average}/10
               </div>
               <div className="history-list">
                 {items.map(c => {

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import { Exercise, Category, CheckinEntry } from '../types';
 import { questions } from '../data/questions';
 import { exercises } from '../data/exercises';
@@ -28,6 +28,15 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   const submitted = useRef(false);
   const advancing = useRef(false);
   const [highDistress, setHighDistress] = useState(false);
+
+  // Every step (the level, each question, the results) opens at its own top, with its question
+  // showing. The steps are swapped inside the tab's one scroller, which would otherwise keep the
+  // scroll the person needed to reach the button they tapped (at large text, Continue and the lower
+  // answers are further down than the screen), and the next question would open above the screen.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    wrapRef.current?.closest('.screen')?.scrollTo(0, 0);
+  }, [phase, currentQ]);
 
   function handleSelect(optionId: string) {
     if (submitted.current || advancing.current) return;
@@ -101,7 +110,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
 
   if (phase === 'intensity') {
     return (
-      <div className="checkin-wrap">
+      <div className="checkin-wrap" ref={wrapRef}>
         <div className="progress-bar">
           {[0, ...questions].map((_, i) => (
             <div key={i} className={`progress-seg ${i === 0 ? 'done' : ''}`} />
@@ -138,15 +147,9 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
 
   if (phase === 'results') {
     return (
-      <div className="results-wrap">
-        <div className="results-hero">
-          <span className="results-icon">🌿</span>
-          <div className="results-title">Here's what might help</div>
-          <div className="results-sub">
-            Based on your check-in, these practices fit what you're experiencing right now.
-          </div>
-        </div>
-
+      <div className="results-wrap" ref={wrapRef}>
+        {/* After a hard check-in, the way to help comes first: the results open at their top, and at
+            large text the heading below would otherwise fill the first screen. */}
         {highDistress && (
           <div className="card distress-card">
             <div className="distress-title">That sounds really hard right now</div>
@@ -157,6 +160,14 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
             <Reach988 />
           </div>
         )}
+
+        <div className="results-hero">
+          <span className="results-icon">🌿</span>
+          <div className="results-title">Here's what might help</div>
+          <div className="results-sub">
+            Based on your check-in, these practices fit what you're experiencing right now.
+          </div>
+        </div>
 
         <div className="home-section-title">Recommended for you</div>
         <div className="results-exercises">
@@ -196,7 +207,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   const selectedId = answers[currentQ];
 
   return (
-    <div className="checkin-wrap">
+    <div className="checkin-wrap" ref={wrapRef}>
       <div className="progress-bar">
         {[0, ...questions].map((_, i) => (
           <div key={i} className={`progress-seg ${i <= currentQ + 1 ? 'done' : ''}`} />

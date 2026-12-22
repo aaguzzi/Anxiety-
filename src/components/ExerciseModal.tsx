@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Exercise } from '../types';
 import { categoryMeta } from '../data/exercises';
 import BoxBreathing from './exercises/BreathingExercise';
@@ -11,6 +11,7 @@ import ValuesCompass from './exercises/ValuesCompass';
 import { ObserverSelf, PresentMoment } from './exercises/MindfulnessExercise';
 import OneSmallStep from './exercises/CommittedAction';
 import { ReachedEndContext, SuspendedContext } from './exercises/CompletionScreen';
+import { Draft, DraftContext } from './exercises/draft';
 
 type ExerciseComponent = React.FC<{ onComplete: () => void }>;
 
@@ -45,11 +46,24 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
   const meta = categoryMeta[exercise.category];
   const Component = EXERCISE_MAP[exercise.component];
   const counted = useRef(false);
+  // Leaving part way (the round button, the phone's back gesture) keeps what was written and chosen,
+  // so opening the same exercise again carries on from there; 'Start again' clears it.
+  const [opening, setOpening] = useState(() => ({ n: 0, draft: new Draft(exercise.id) }));
+  const draft = useRef(opening.draft);
+  draft.current = opening.draft;
+  const [ended, setEnded] = useState(false);
   const reachedEnd = useCallback(() => {
+    // From its closing screen on, nothing of this exercise is kept for next time.
+    draft.current.end();
+    setEnded(true);
     if (counted.current) return;
     counted.current = true;
     onReachedEnd();
   }, [onReachedEnd]);
+  const startAgain = () => {
+    opening.draft.end();
+    setOpening(o => ({ n: o.n + 1, draft: new Draft(exercise.id, true) }));
+  };
   // 'Finish' only appears at the end, so it counts too (once) in case an end screen did not.
   const finish = useCallback(() => { reachedEnd(); onClose(); }, [reachedEnd, onClose]);
 
@@ -66,9 +80,11 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
     <div className="exercise-overlay exercise-modal" aria-hidden={suspended || undefined}>
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
+          {/* Leaving, drawn as the player's and SOS's close (an X): the arrow is 'Back', one step,
+              under an exercise's main button. */}
           <button className="back-btn" onClick={onClose} aria-label="Close exercise">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M19 12H5M12 5l-7 7 7 7" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
             </svg>
           </button>
           <span
@@ -84,13 +100,22 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
           <div className="exercise-subtitle">{exercise.subtitle}</div>
           {rationaleFirst && rationale}
 
+          {opening.draft.restored && !ended && (
+            <div className="draft-note">
+              <p>You're back where you left off.</p>
+              <button type="button" className="btn btn-ghost" onClick={startAgain}>Start again</button>
+            </div>
+          )}
+
           <ReachedEndContext.Provider value={reachedEnd}>
             <SuspendedContext.Provider value={suspended}>
-              {Component ? (
-                <Component onComplete={finish} />
-              ) : (
-                <div style={{ color: 'var(--text-3)', fontSize: 14 }}>Exercise coming soon.</div>
-              )}
+              <DraftContext.Provider value={opening.draft}>
+                {Component ? (
+                  <Component key={opening.n} onComplete={finish} />
+                ) : (
+                  <div style={{ color: 'var(--text-3)', fontSize: 14 }}>Exercise coming soon.</div>
+                )}
+              </DraftContext.Provider>
             </SuspendedContext.Provider>
           </ReachedEndContext.Provider>
 

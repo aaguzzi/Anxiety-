@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { WaitingButton } from './CompletionScreen';
+import { useDraft } from './draft';
 
 export default function OneSmallStep({ onComplete }: ExerciseProps) {
-  const [form, setForm] = useState({
+  const [form, setForm] = useDraft('form', {
     blocking: '',
     value: '',
     step: '',

@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { StepBack, useStepStart, WaitingButton } from './CompletionScreen';
+import { useDraft } from './draft';
 
 const DOMAINS = [
   { id: 'relationships', emoji: '💞', name: 'Relationships' },
@@ -14,9 +14,9 @@ const DOMAINS = [
 ];
 
 export default function ValuesCompass({ onComplete }: ExerciseProps) {
-  const [phase, setPhase] = useState<'select' | 'intend' | 'done'>('select');
-  const [selected, setSelected] = useState<string[]>([]);
-  const [intentions, setIntentions] = useState<Record<string, string>>({});
+  const [phase, setPhase] = useDraft<'select' | 'intend' | 'done'>('phase', 'select');
+  const [selected, setSelected] = useDraft<string[]>('selected', []);
+  const [intentions, setIntentions] = useDraft<Record<string, string>>('intentions', {});
   const stepRef = useStepStart<HTMLDivElement>(phase);
 
   function toggleDomain(id: string) {

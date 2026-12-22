@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { useReachedEnd, WaitingButton } from './CompletionScreen';
+import { useDraft } from './draft';
 
 // Keep the thought verbatim ("…the thought that I'm worthless"); only soften a leading capital
 // on ordinary words so the sentence reads naturally.
@@ -12,9 +13,9 @@ export function asEmbeddedThought(raw: string): string {
 
 // ─── Thought Labeling ─────────────────────────────────
 export function ThoughtLabeling({ onComplete }: ExerciseProps) {
-  const [thought, setThought] = useState('');
-  const [submitted, setSubmitted] = useState(false);
-  const [count, setCount] = useState(0);
+  const [thought, setThought] = useDraft('thought', '');
+  const [submitted, setSubmitted] = useDraft('submitted', false);
+  const [count, setCount] = useDraft('count', 0);
   const [finished, setFinished] = useState(false);
 
   function submit() {
@@ -103,7 +104,7 @@ export function ThoughtLabeling({ onComplete }: ExerciseProps) {
 
 // ─── Name the Story ───────────────────────────────────
 export function NameTheStory({ onComplete }: ExerciseProps) {
-  const [storyName, setStoryName] = useState('');
+  const [storyName, setStoryName] = useDraft('storyName', '');
   const [practiced, setPracticed] = useState(false);
   // Its last part (the phrase practised, and what to do with it) is its end.
   const reachedEnd = useReachedEnd();

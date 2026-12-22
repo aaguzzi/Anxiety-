@@ -1,4 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Meditation, MeditationSetup } from '../types';
 import { BALANCES, ENDINGS, estimateSeconds, LENGTHS, POSITIONS, PRACTICES } from '../lib/meditationScript';
 import { STARTER_GROUPS, starterMeditations } from '../data/starterMeditations';
@@ -70,6 +71,23 @@ function PlayIcon() {
   );
 }
 
+/**
+ * Closing up a list or a long request ('Show fewer', 'Show less'): the button that was tapped stays
+ * where it was on the screen, with what is left of the list or the request just above it. Otherwise
+ * the screen keeps its scroll while everything above the button shrinks away, and lands a section
+ * or more further on, with the button gone from view.
+ */
+function collapseInPlace(button: HTMLElement | null, collapse: () => void) {
+  const screen = button?.closest('.screen');
+  if (!button || !screen) {
+    collapse();
+    return;
+  }
+  const before = button.getBoundingClientRect().top;
+  flushSync(collapse);
+  screen.scrollTop += button.getBoundingClientRect().top - before;
+}
+
 /** How many of the person's own meditations show before 'Show all'. */
 const YOURS_SHOWN = 3;
 
@@ -87,19 +105,22 @@ interface SavedRowProps {
  *  'Show more' when there is more) and its length and date. */
 function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onDelete, onKeep }: SavedRowProps) {
   const promptRef = useRef<HTMLSpanElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
 
-  // Whether the three lines hide part of the request; checked again whenever the width or text size changes.
+  // Whether the three lines hide part of the request; checked again whenever the width or text size
+  // changes. Not while it is shown in full (nothing is hidden then), so 'Show less' stays the same
+  // button, in the same place, as it turns back into 'Show more'.
   useLayoutEffect(() => {
     const el = promptRef.current;
-    if (!el) return;
+    if (!el || open) return;
     const check = () => setCut(el.scrollHeight > el.clientHeight + 1);
     check();
     const observer = new ResizeObserver(check);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [open]);
 
   const date = new Date(m.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
@@ -123,7 +144,13 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
         </button>
       )}
       {(cut || open) && (
-        <button className="saved-med-more" aria-expanded={open} aria-controls={`prompt-${m.id}`} onClick={() => setOpen(o => !o)}>
+        <button
+          ref={moreRef}
+          className="saved-med-more"
+          aria-expanded={open}
+          aria-controls={`prompt-${m.id}`}
+          onClick={() => (open ? collapseInPlace(moreRef.current, () => setOpen(false)) : setOpen(true))}
+        >
           {open ? 'Show less' : 'Show more'}
         </button>
       )}
@@ -144,6 +171,7 @@ export default function Meditate({
   const [prompt, setPrompt] = useState('');
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const showAllRef = useRef<HTMLButtonElement>(null);
   const set = (patch: Partial<MeditationSetup>) => onSetup({ ...setup, ...patch });
 
   async function create() {
@@ -174,7 +202,12 @@ export default function Meditate({
         ))}
       </div>
       {saved.length > YOURS_SHOWN && (
-        <button className="btn btn-ghost w-full mt-2" aria-expanded={showAll} onClick={() => setShowAll(v => !v)}>
+        <button
+          ref={showAllRef}
+          className="btn btn-ghost w-full mt-2"
+          aria-expanded={showAll}
+          onClick={() => (showAll ? collapseInPlace(showAllRef.current, () => setShowAll(false)) : setShowAll(true))}
+        >
           {showAll ? 'Show fewer' : `Show all ${saved.length}`}
         </button>
       )}

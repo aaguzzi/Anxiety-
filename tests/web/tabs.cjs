@@ -7,9 +7,15 @@ const fs = require('fs');
 // - meditations say in full when to use them, the person's own requests show three lines and
 //   'Show more', and Delete/Keep get their own line; the person's own meditations come straight
 //   after 'For right now' (the three newest, 'Show all'); the Voice & sounds card lines up;
+// - check-in: every step (each question, the results) opens at its top at large text, wherever the
+//   step before was scrolled to; after a hard check-in, Open SOS is on the results' first screen;
+// - Meditate: 'Show fewer' and 'Show less' leave their button where it was;
 // - Home: the featured practice before the update notice, whose link is only 'Update'; a week with
-//   no check-ins says so and offers one;
-// - Check-in history: by month, with a summary, 60 at a time;
+//   no check-ins says so and offers one, and still shows the week's practice; the day is chosen with
+//   48px arrows, not the narrow bars;
+// - the tab bar: four equal tabs at normal and 130% text;
+// - Check-in history: by month, with a summary, 60 at a time; at 200% the part that stays at the top
+//   is one short line; 'Go to a month' reaches an older month at once;
 // - words readable (4.5:1), targets big enough, every control a button, every field named.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
@@ -284,6 +290,72 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     await page.close();
   }
 
+  // ── Check-in: each step opens at its top, with its question, at large text; reaching a step's way on
+  //    (Continue, the lower answers) needs a scroll there, which must not carry over to the next step
+  for (const [w, k] of [[360, 1.3], [360, 2], [320, 2]]) {
+    const page = await open(browser, { w }, errors);
+    await tab(page, 'Check-In');
+    await page.locator('.intensity-slider').fill('9');
+    await zoom(page, k);
+    const toEnd = () => page.evaluate(() => { const s = document.querySelector('.screen'); s.scrollTop = s.scrollHeight; });
+    const opened = () => page.evaluate(() => {
+      const s = document.querySelector('.screen'), first = document.querySelector('.q-text, .results-wrap > :first-child');
+      return { scrollTop: Math.round(s.scrollTop), top: Math.round(first.getBoundingClientRect().top - s.getBoundingClientRect().top) };
+    });
+    const late = [];
+    await toEnd();
+    await page.getByRole('button', { name: 'Continue' }).tap();
+    for (const step of ['question 1', 'question 2', 'question 3', 'results']) {
+      await page.waitForTimeout(350);
+      await zoom(page, k);
+      const o = await opened();
+      if (o.scrollTop !== 0 || o.top < 0) late.push(`${step}: ${JSON.stringify(o)}`);
+      if (step === 'results') break;
+      await toEnd();
+      await page.locator('.option-btn').last().tap();
+    }
+    check(`${w}x640, ${k * 100}% text: each check-in step opens at its top, its question on screen`, late.length === 0, late.join('; '));
+    const sos = await page.evaluate(() => {
+      const b = [...document.querySelectorAll('.results-wrap .btn-sos')][0].getBoundingClientRect(), nav = document.querySelector('.nav').getBoundingClientRect();
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), navTop: Math.round(nav.top) };
+    });
+    check(`${w}x640, ${k * 100}% text: after a hard check-in, Open SOS is on the results' first screen`, sos.top >= 0 && sos.bottom <= sos.navTop, sos);
+    if (w === 360 && k === 2) await page.screenshot({ path: `${OUT}/t08-checkin-results-360-200.png` });
+    await page.close();
+  }
+
+  // ── Meditate: closing up the list or a long request leaves the button where it was
+  for (const k of [1, 2]) {
+    const saved = Array.from({ length: 12 }, (_, i) => meditation(i + 1));
+    saved[11] = meditation(12, { title: 'Before a Difficult Conversation', prompt: LONG_PROMPT + ' ' + LONG_PROMPT });
+    const page = await open(browser, { storage: { 'ac-meditations': saved } }, errors);
+    await tab(page, 'Meditate');
+    await zoom(page, k);
+    const yours = page.locator('.home-section', { hasText: 'Your meditations' });
+    // Brought to a spot on the screen by scrolling, the way a finger would, then tapped there.
+    const placeAt = (loc, y) => loc.evaluate((el, y) => { const sc = el.closest('.screen'); sc.scrollTop += el.getBoundingClientRect().top - y; }, y);
+    const topOf = loc => loc.evaluate(el => Math.round(el.getBoundingClientRect().top));
+    await yours.getByRole('button', { name: 'Show all 12' }).tap();
+    await zoom(page, k);
+    const toggle = yours.locator('button[aria-expanded]').last();
+    await placeAt(toggle, 300);
+    const before = await topOf(toggle);
+    await toggle.tap();
+    const after = await topOf(toggle);
+    const third = await yours.locator('.saved-med').nth(2).evaluate(e => Math.round(e.getBoundingClientRect().bottom));
+    check(`${k * 100}% text: 'Show fewer' leaves its button where it was, the three newest just above it`,
+      Math.abs(after - before) <= 2 && await toggle.textContent() === 'Show all 12' && third <= after && third > 0, { before, after, third });
+    const first = yours.locator('.saved-med').first();
+    await first.getByRole('button', { name: 'Show more' }).tap();
+    const less = first.getByRole('button', { name: 'Show less' });
+    await placeAt(less, 200);
+    const b2 = await topOf(less);
+    await less.tap();
+    const a2 = await topOf(first.getByRole('button', { name: 'Show more' }));
+    check(`${k * 100}% text: 'Show less' leaves its button where it was`, Math.abs(a2 - b2) <= 2, { before: b2, after: a2 });
+    await page.close();
+  }
+
   // ── Home: the practice first, then the update notice; a week with no check-ins
   {
     const page = await open(browser, { phone: true, update: true }, errors);
@@ -306,6 +378,51 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     check('… and offers a check-in, and the history', await card.getByRole('button', { name: 'Do a check-in' }).isVisible() && await card.getByRole('button', { name: 'View check-in history' }).isVisible());
     await card.getByRole('button', { name: 'Do a check-in' }).click();
     check('Do a check-in opens the check-in', await page.locator('.intensity-slider').isVisible());
+    await page.close();
+  }
+  {
+    // Practice on each of the last 6 days, and check-ins only from before the week.
+    const history = {};
+    for (let i = 0; i < 6; i++) {
+      const d = new Date(Date.now() - i * day);
+      history[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`] = ['box-breathing', 'meditation'];
+    }
+    const page = await open(browser, { storage: { 'ac-checkins': [checkin(9 * day, 6)], 'ac-history': history } }, errors);
+    const card = page.locator('.week-card');
+    const dots = await card.locator('.week-labels .week-dot.on').count();
+    check("a week with practice but no check-ins still shows the week's practice", await card.locator('.week-chart').isVisible() && dots === 6, `${dots} dots`);
+    check('… says there were no check-ins, and offers one and the history', await card.getByText('No check-ins in the last 7 days').isVisible() &&
+      await card.getByRole('button', { name: 'Do a check-in' }).isVisible() && await card.getByRole('button', { name: 'View check-in history' }).isVisible());
+    await page.close();
+  }
+  {
+    const page = await open(browser, { w: 320, storage: { 'ac-checkins': [checkin(0, 6), checkin(day, 3)] } }, errors);
+    const card = page.locator('.week-card');
+    const caption = () => card.locator('.week-caption').textContent();
+    const prev = card.getByRole('button', { name: 'Previous day' }), next = card.getByRole('button', { name: 'Next day' });
+    const sizes = await card.locator('.week-step').evaluateAll(bs => bs.map(b => [Math.round(b.getBoundingClientRect().width), Math.round(b.getBoundingClientRect().height)]));
+    check('the week chart: the bars are not buttons (too narrow to tap); the arrows that choose the day are 48x48',
+      await card.locator('.week-bars button').count() === 0 && sizes.length === 2 && sizes.every(([w, h]) => w >= 48 && h >= 48), sizes);
+    const today = await caption();
+    await prev.tap();
+    const yesterday = await caption();
+    await next.tap();
+    check('Previous day and Next day change the day shown, and Next stops at today',
+      /anxiety 6\/10/.test(today) && /anxiety 3\/10/.test(yesterday) && yesterday !== today && await caption() === today && await next.isDisabled(), { today, yesterday });
+    await page.close();
+  }
+
+  // ── The tab bar: four equal tabs, the icons evenly spaced, at normal and 130% text
+  for (const [w, k] of [[360, 1], [320, 1], [412, 1], [360, 1.3], [320, 1.3]]) {
+    const page = await open(browser, { w }, errors);
+    if (k !== 1) await zoom(page, k);
+    const m = await page.evaluate(() => [...document.querySelectorAll('.nav-tab')].map(t => {
+      const r = t.getBoundingClientRect(), i = t.querySelector('svg').getBoundingClientRect();
+      return { w: Math.round(r.width * 10) / 10, icon: Math.round((i.left + i.right) / 2) };
+    }));
+    const spacing = m.slice(1).map((t, i) => t.icon - m[i].icon);
+    check(`${w} wide, ${k * 100}% text: the four tabs are equal and their icons evenly spaced`,
+      Math.max(...m.map(t => t.w)) - Math.min(...m.map(t => t.w)) <= 1 && Math.max(...spacing) - Math.min(...spacing) <= 1, { widths: m.map(t => t.w), spacing });
     await page.close();
   }
 
@@ -336,6 +453,60 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     check('Show older adds 60 more', (await h()).cards === 120);
     check('history opens quickly', opened < 3000, `${opened} ms`);
     await page.screenshot({ path: `${OUT}/t07-history-months.png` });
+    await page.close();
+  }
+  {
+    const many = Array.from({ length: 300 }, (_, i) => checkin(i * day / 2 + 3600e3, (i % 10) + 1));
+    const page = await open(browser, { storage: { 'ac-checkins': many } }, errors);
+    await page.getByRole('button', { name: 'View check-in history' }).click();
+    await page.locator('.history-item').first().waitFor();
+    await page.waitForTimeout(400);
+    const months = await page.evaluate(() => {
+      const all = JSON.parse(localStorage.getItem('ac-checkins')).map(c => new Date(c.at)).sort((a, b) => b - a);
+      const out = [];
+      for (const d of all) { const k = `${d.getFullYear()}-${d.getMonth()}`; if (!out.length || out[out.length - 1].key !== k) out.push({ key: k, label: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), n: 0 }); out[out.length - 1].n++; }
+      return out;
+    });
+    const options = await page.locator('#history-jump option:not([disabled])').allTextContents();
+    check("'Go to a month' at the top lists every month, newest first, with its count", await page.getByLabel('Go to a month').isVisible() &&
+      options.length === months.length && options.every((o, i) => o.startsWith(months[i].label) && o.includes(`${months[i].n} check-in`)), options);
+    // The oldest month whose start is past the first 60.
+    let before = 0, target = null;
+    for (const m of months) { if (before >= 60) { target = m; break; } before += m.n; }
+    const scrollTop = () => page.evaluate(() => document.querySelector('.exercise-overlay .exercise-scroll').scrollTop);
+    await page.locator('#history-jump').selectOption(target.key);
+    await page.waitForTimeout(150);
+    const landed = await page.evaluate(key => {
+      const sc = document.querySelector('.exercise-overlay .exercise-scroll').getBoundingClientRect();
+      const head = document.getElementById(`month-${key}`).getBoundingClientRect();
+      return { headTop: Math.round(head.top - sc.top), focused: document.activeElement.id };
+    }, target.key);
+    check(`choosing ${target.label} brings its heading to the top, without scrolling through the months before it`,
+      landed.headTop >= -1 && landed.headTop <= 10 && landed.focused === `month-${target.key}` && await scrollTop() > 0, landed);
+    const drawn = await page.locator('.history-item').count();
+    check('… with that whole month drawn, and Show older still there for the rest', drawn === before + target.n &&
+      await page.getByRole('button', { name: `Show older check-ins (${300 - drawn} more)` }).isVisible(), { drawn, expected: before + target.n });
+    await page.screenshot({ path: `${OUT}/t09-history-jumped.png` });
+    await page.close();
+  }
+  for (const w of [360, 320]) {
+    const many = Array.from({ length: 80 }, (_, i) => checkin(i * day / 2 + 3600e3, (i % 10) + 1));
+    const page = await open(browser, { w, storage: { 'ac-checkins': many } }, errors);
+    await page.getByRole('button', { name: 'View check-in history' }).click();
+    await page.locator('.history-item').first().waitFor();
+    await page.waitForTimeout(400);
+    await zoom(page, 2);
+    await page.evaluate(() => { document.querySelector('.exercise-overlay .exercise-scroll').scrollTop = 1500; });
+    await page.waitForTimeout(100);
+    const stuck = await page.evaluate(() => {
+      const sc = document.querySelector('.exercise-overlay .exercise-scroll').getBoundingClientRect();
+      const at = [...document.querySelectorAll('.history-month *')].filter(e => getComputedStyle(e).position === 'sticky')
+        .map(e => e.getBoundingClientRect()).filter(r => Math.abs(r.top - sc.top) < 1);
+      return { stuck: at.length, height: at.length ? Math.round(at[0].height) : 0, area: Math.round(sc.height) };
+    });
+    check(`${w}x640, 200% text: the month that stays at the top of the history is one short line (under a tenth of the list)`,
+      stuck.stuck === 1 && stuck.height <= stuck.area / 10, stuck);
+    if (w === 360) await page.screenshot({ path: `${OUT}/t10-history-200.png` });
     await page.close();
   }
 

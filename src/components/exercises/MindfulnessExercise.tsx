@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { StepBack, useStepStart, WaitingButton } from './CompletionScreen';
+import { useDraft } from './draft';
 
 // ─── Observer Self ────────────────────────────────────
 const OBSERVER_SLIDES = [
@@ -86,7 +87,7 @@ export function ObserverSelf({ onComplete }: ExerciseProps) {
 
 // ─── Coming Back to Now ───────────────────────────────
 export function PresentMoment({ onComplete }: ExerciseProps) {
-  const [answers, setAnswers] = useState({ doing: '', noticing: '', intention: '' });
+  const [answers, setAnswers] = useDraft('answers', { doing: '', noticing: '', intention: '' });
   const [done, setDone] = useState(false);
 
   function update(key: keyof typeof answers, val: string) {
