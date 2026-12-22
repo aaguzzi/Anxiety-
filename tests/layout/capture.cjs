@@ -12,9 +12,10 @@
 // reminders, the update banner. The plain web build is captured as well where it looks different.
 //
 // Text size: Android WebView multiplies every font size (and every fixed line height) by the
-// system font scale. That is imitated here by reading each element's own computed font size and
-// line height and writing them back multiplied, again after every re-render (a MutationObserver
-// added before the app loads).
+// system font scale, as it works out the styles. That is imitated here by multiplying the px font
+// sizes and line heights in the app's style sheet once, as it loads, and those the app writes on
+// elements as it writes them (textZoomInit). Nothing is put back to 100% in between, so scroll
+// positions are kept as on a phone. tests/layout/text-zoom.cjs checks it.
 //
 // Keyboard: variant f focuses a text field at 360x640, then makes the viewport 340 high, the way
 // the web view shrinks when the keyboard opens, and scrolls the field into view as Chrome does.
@@ -31,14 +32,15 @@ const BRIDGE = fs.readFileSync(path.join(ROOT, 'node_modules/@capacitor/android/
 const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 const MAX_SCREENS = 30;
 
-const VARIANTS = [
+const VARIANTS_ALL = [
   { id: 'a', w: 360, h: 640, text: 1, label: '360x640, text 100% (most common small Android)' },
   { id: 'b', w: 320, h: 640, text: 1, label: '320x640, text 100% (narrow: large display size)' },
   { id: 'c', w: 412, h: 915, text: 1, label: '412x915, text 100% (large phone)' },
   { id: 'd', w: 360, h: 640, text: 1.3, label: '360x640, text 130%' },
   { id: 'e', w: 360, h: 640, text: 2, label: '360x640, text 200%' },
   { id: 'f', w: 360, h: 640, text: 1, kb: 340, label: '360x640, a text field focused, then the viewport 340 high (keyboard open)' },
-].filter(v => !process.env.VARIANTS || process.env.VARIANTS.split(',').includes(v.id));
+];
+const VARIANTS = VARIANTS_ALL.filter(v => !process.env.VARIANTS || process.env.VARIANTS.split(',').includes(v.id));
 
 // A time zone in which it is now the given hour, so Home shows the same time of day on every run.
 function zoneAt(hour) {
@@ -139,75 +141,142 @@ function timersInit() {
   };
 }
 
-// Runs in the page: Android WebView text zoom. Every element gets its own computed font size (and
-// line height, unless "normal") multiplied, written inline; redone whenever elements are added,
-// change class, or have their inline font size changed by the app.
+// Runs in the page: Android WebView text zoom. The WebView multiplies every font size, and every
+// fixed line height, while it works out the styles, so the page is never laid out at 100% text.
+// Imitated the same way here, without ever putting a size back to 100% to measure it (that lays
+// the page out at 100% for a moment, and every scroll position the app or a tap had set is cut
+// down to what the shorter page allows, and stays cut down):
+// - the app's style sheets: each px font size and px line height in them is multiplied once, as
+//   soon as the sheet has loaded (before the app first draws anything);
+// - the browser's own sizes where the app sets none (16px text, 13.3px form controls): a rule of
+//   no weight in front of the app's own multiplies them;
+// - sizes the app writes on an element (React's style={{ fontSize: 16 }}): multiplied as they are
+//   written, from the value the app wrote. el.style is wrapped to see the write; one made another
+//   way (setAttribute('style'), say) is caught by a MutationObserver just after.
+// Sizes in em, rem or % and plain-number line heights follow the multiplied size they are relative
+// to, and are left alone; so are widths, padding and every other box size.
 function textZoomInit(k) {
   if (!k || k === 1) return;
   window.__textScale = k;
-  const ORIG = new WeakMap();
-  const OURS = new WeakMap();
-  const SKIP = new Set(['HEAD', 'SCRIPT', 'STYLE', 'LINK', 'META', 'TITLE', 'NOSCRIPT', 'TEMPLATE', 'BR']);
-  let observer = null;
-  let passes = 0;
-  const setp = (s, p, v, prio = '') => (v ? s.setProperty(p, v, prio) : s.removeProperty(p));
-  function pass() {
-    if (!document.body) return;
-    passes++;
-    const els = [...document.querySelectorAll('html, body, body *')].filter(el => !SKIP.has(el.tagName) && !(el instanceof SVGElement));
-    // Elements with `transition: all` would animate the change and report a size mid-way: switch
-    // their transitions off for the pass.
-    const still = [];
-    for (const el of els) {
-      const cs = getComputedStyle(el);
-      if (/\b(all|font|font-size|line-height)\b/.test(cs.transitionProperty) && cs.transitionDuration.split(',').some(d => parseFloat(d) > 0)) {
-        still.push([el, el.style.getPropertyValue('transition'), el.style.getPropertyPriority('transition')]);
-        el.style.setProperty('transition', 'none', 'important');
+  const stats = window.__textZoom = { sheets: 0, rules: 0, inline: 0, lateSheets: 0, unhandled: [] };
+  const PROPS = ['font-size', 'line-height'];
+  const ABS = /(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|pt|pc|in|cm|mm|vw|vh|vmin|vmax|svw|svh|lvw|lvh|dvw|dvh)\b/gi;
+  const KEYWORD = { 'xx-small': 9, 'x-small': 10, small: 13, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, 'xxx-large': 48 };
+  const scale = (prop, value) => {
+    const v = (value || '').trim();
+    if (!v) return v;
+    if (/\b(var|env|attr)\(/i.test(v)) { // what it stands for is not known here
+      if (stats.unhandled.length < 20 && !stats.unhandled.includes(`${prop}: ${v}`)) stats.unhandled.push(`${prop}: ${v}`);
+      return v;
+    }
+    if (prop === 'font-size' && KEYWORD[v.toLowerCase()]) return `${KEYWORD[v.toLowerCase()] * k}px`;
+    return v.replace(ABS, (m, n, unit) => (unit.toLowerCase() === 'px' ? `${+(parseFloat(n) * k).toFixed(3)}px` : `calc(${n}${unit} * ${k})`));
+  };
+
+  // Style sheets, each once.
+  const scaledSheets = new WeakSet();
+  const scaleRules = rules => {
+    for (const r of rules) {
+      if (r.style) {
+        for (const p of PROPS) {
+          const v = r.style.getPropertyValue(p);
+          const nv = scale(p, v);
+          if (nv !== v.trim()) { r.style.setProperty(p, nv, r.style.getPropertyPriority(p)); stats.rules++; }
+        }
       }
+      if (r.styleSheet) scaleSheet(r.styleSheet); // @import
+      if (r.cssRules) scaleRules(r.cssRules); // @media, @container, @supports, @keyframes, nesting
     }
-    for (const el of els) {
-      const s = el.style;
-      const ours = OURS.get(el);
-      if (!ours) { ORIG.set(el, { fs: s.getPropertyValue('font-size'), lh: s.getPropertyValue('line-height') }); continue; }
-      const orig = ORIG.get(el);
-      const fs = s.getPropertyValue('font-size');
-      const lh = s.getPropertyValue('line-height');
-      if (fs !== ours.fs) orig.fs = fs; // the app set its own value since
-      if (lh !== ours.lh) orig.lh = lh;
-      setp(s, 'font-size', orig.fs);
-      setp(s, 'line-height', orig.lh);
-    }
-    const natural = els.map(el => { const cs = getComputedStyle(el); return [parseFloat(cs.fontSize), cs.lineHeight]; });
-    els.forEach((el, i) => {
-      const [fs, lh] = natural[i];
-      const s = el.style;
-      if (fs > 0) s.setProperty('font-size', `${+(fs * k).toFixed(3)}px`);
-      if (/px$/.test(lh)) s.setProperty('line-height', `${+(parseFloat(lh) * k).toFixed(3)}px`);
-      OURS.set(el, { fs: s.getPropertyValue('font-size'), lh: s.getPropertyValue('line-height') });
-    });
-    if (still.length) {
-      void document.documentElement.offsetWidth; // apply the new sizes while transitions are off
-      for (const [el, v, prio] of still) setp(el.style, 'transition', v, prio);
-    }
-    if (observer) observer.takeRecords();
+  };
+  function scaleSheet(sheet) {
+    if (!sheet || sheet === uaSheet || scaledSheets.has(sheet)) return;
+    let rules;
+    try { rules = sheet.cssRules; } catch { return; } // another origin's, or not loaded yet
+    scaledSheets.add(sheet);
+    stats.sheets++;
+    if (document.querySelector('#root > *')) stats.lateSheets++; // the app had drawn at 100% first
+    scaleRules(rules);
   }
-  observer = new MutationObserver(records => {
-    for (const r of records) {
-      if (r.type === 'childList') {
-        for (const n of r.addedNodes) if (n.nodeType === 1 && !(n instanceof SVGElement)) return pass();
-      } else if (r.target.nodeType === 1 && !(r.target instanceof SVGElement)) {
-        if (r.attributeName === 'class') return pass();
-        const o = OURS.get(r.target);
-        const s = r.target.style;
-        if (!o || s.getPropertyValue('font-size') !== o.fs || s.getPropertyValue('line-height') !== o.lh) return pass();
-      }
+  let uaSheet = null;
+  const scanSheets = () => {
+    if (!uaSheet && document.documentElement) {
+      // The browser's own sizes, measured where no author style reaches (a shadow root).
+      const host = document.createElement('div');
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<button></button><span style="font-size: medium"></span>';
+      document.documentElement.appendChild(host);
+      const control = parseFloat(getComputedStyle(root.firstChild).fontSize);
+      const medium = parseFloat(getComputedStyle(root.lastChild).fontSize);
+      host.remove();
+      uaSheet = new CSSStyleSheet();
+      uaSheet.replaceSync(`:where(html) { font-size: ${+(medium * k).toFixed(3)}px }\n` +
+        `:where(button, input, select, textarea) { font-size: ${+(control * k).toFixed(3)}px }`);
+      document.adoptedStyleSheets = [uaSheet, ...document.adoptedStyleSheets];
     }
+    for (const sheet of document.styleSheets) scaleSheet(sheet);
+    for (const sheet of document.adoptedStyleSheets) scaleSheet(sheet);
+  };
+  document.addEventListener('load', e => { if (e.target instanceof HTMLLinkElement) scanSheets(); }, true);
+  document.addEventListener('DOMContentLoaded', scanSheets);
+  window.addEventListener('load', scanSheets);
+
+  // Sizes on elements. OURS: what is written there now in place of the app's value.
+  const OURS = new WeakMap();
+  const styleOf = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style');
+  const realStyle = el => styleOf.get.call(el);
+  const fixInline = (el, written) => {
+    const st = realStyle(el);
+    let ours = OURS.get(el);
+    for (const p of PROPS) {
+      const v = st.getPropertyValue(p);
+      if (!written.includes(p) && (ours ? v === ours[p] : !v)) continue; // already ours, or none
+      const nv = scale(p, v);
+      if (nv !== v) { st.setProperty(p, nv, st.getPropertyPriority(p)); stats.inline++; }
+      if (!ours) OURS.set(el, (ours = {}));
+      ours[p] = st.getPropertyValue(p);
+    }
+  };
+  const WRITES = { fontSize: ['font-size'], 'font-size': ['font-size'], lineHeight: ['line-height'], 'line-height': ['line-height'], font: PROPS, cssText: PROPS };
+  const wrapped = new WeakMap();
+  const wrap = el => {
+    let w = wrapped.get(el);
+    if (w) return w;
+    const st = realStyle(el);
+    const setProperty = (name, value, prio) => {
+      st.setProperty(name, value, prio);
+      const props = WRITES[String(name).trim().toLowerCase()];
+      if (props) fixInline(el, props);
+    };
+    w = new Proxy(st, {
+      get(t, prop) {
+        if (prop === 'setProperty') return setProperty;
+        const v = Reflect.get(t, prop);
+        return typeof v === 'function' ? v.bind(t) : v;
+      },
+      set(t, prop, value) {
+        t[prop] = value;
+        if (WRITES[prop]) fixInline(el, WRITES[prop]);
+        return true;
+      },
+    });
+    wrapped.set(el, w);
+    return w;
+  };
+  Object.defineProperty(HTMLElement.prototype, 'style', {
+    configurable: true, enumerable: styleOf.enumerable,
+    get() { return wrap(this); },
+    set(v) { wrap(this).cssText = v; },
   });
-  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
-  document.addEventListener('DOMContentLoaded', pass);
-  window.addEventListener('load', pass);
-  window.__tzPass = pass;
-  window.__tzPasses = () => passes;
+  const visit = el => { if (el instanceof HTMLElement) fixInline(el, []); };
+  const observer = new MutationObserver(records => {
+    scanSheets();
+    for (const r of records) {
+      if (r.type === 'attributes') visit(r.target);
+      else for (const n of r.addedNodes) if (n.nodeType === 1 && n.isConnected) { visit(n); n.querySelectorAll('[style]').forEach(visit); }
+    }
+    observer.takeRecords(); // the writes just made
+  });
+  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
 }
 
 // Runs in the page after fake-phone.js: lets a scene hold a call to the phone (to catch a state
@@ -1365,7 +1434,7 @@ async function runVariant(browser, v) {
         if (!manifest.variants[v.id].textCheck && v.text !== 1) {
           manifest.variants[v.id].textCheck = await c.page.evaluate(() => {
             const fs = sel => { const e = document.querySelector(sel); return e ? getComputedStyle(e).fontSize : null; };
-            return { body: fs('body'), navTab: fs('.nav-tab'), passes: window.__tzPasses ? window.__tzPasses() : 0 };
+            return { body: fs('body'), navTab: fs('.nav-tab'), ...(window.__textZoom || {}) };
           }).catch(() => null);
         }
         await c.context.close().catch(() => {});
@@ -1376,13 +1445,15 @@ async function runVariant(browser, v) {
   return shots;
 }
 
-(async () => {
+// tests/layout/text-zoom.cjs uses the same page set-up.
+module.exports = { textZoomInit, openScene, sceneApi, scenes, VARIANTS_ALL, PHONE, MEDITATIONS };
+if (require.main === module) (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   for (const f of fs.readdirSync(OUT)) if (/\.(png|json)$/.test(f)) fs.unlinkSync(path.join(OUT, f));
   for (const v of VARIANTS) manifest.variants[v.id] = { label: v.label, viewport: `${v.w}x${v.h}`, textScale: v.text, ...(v.kb ? { keyboardViewport: `${v.w}x${v.kb}` } : {}) };
   manifest.notes.push(
     `Home shows the time of day; it was night (local time 23:00-05:00) in every scene except home-morning (time zones ${NIGHT} / ${MORNING}).`,
-    'Variants d and e multiply every element\'s computed font size and fixed line height, the way Android WebView text zoom does; nothing else (padding, widths, icons) changes.',
+    'Variants d and e multiply every font size and fixed line height (those in the style sheet as it loads, those the app writes on elements as it writes them), the way Android WebView text zoom does; the page is never laid out at 100% text in between, so scroll positions are as on a phone; nothing else (padding, widths, icons) changes.',
     'Variant f: the field was focused at 360x640, the viewport then made 340 high and the field scrolled into view if needed (as Chrome does on Android when the keyboard opens).',
     'Problems are listed on the screenful where they first appear in a scene (a later screenful repeats only new ones). "small", "contrast": n = count on that screenful, names = examples. ' +
       '"covered"/"unreachable"/"partlyHidden" come from scrolling each control to the centre of its scroll container and hit-testing its centre (C) and corners.',
