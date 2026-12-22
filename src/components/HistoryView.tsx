@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckinEntry } from '../types';
 import { CategoryBadge } from './ExerciseCard';
 
@@ -78,6 +78,27 @@ export default function HistoryView({ checkins, onClose }: Props) {
     setGoTo(null);
   }, [goTo]);
 
+  // Once the month picker has scrolled away (after a jump, or a long way down), 'Go to a month' in
+  // the top bar brings it back: to the top of the history, with the picker focused. Hidden while the
+  // whole picker is in view.
+  const pickerRef = useRef<HTMLSelectElement>(null);
+  const [pickerAway, setPickerAway] = useState(false);
+  const hasPicker = months.size > 1;
+  useEffect(() => {
+    const sc = scrollRef.current;
+    const picker = pickerRef.current;
+    if (!sc || !picker) return;
+    const seen = new IntersectionObserver(([e]) => {
+      setPickerAway(e.intersectionRatio < 1 && e.boundingClientRect.top < (e.rootBounds?.top ?? 0));
+    }, { root: sc, threshold: [0, 1] });
+    seen.observe(picker);
+    return () => seen.disconnect();
+  }, [hasPicker]);
+  function backToPicker() {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    pickerRef.current?.focus({ preventScroll: true });
+  }
+
   return (
     <div className="exercise-overlay">
       <div className="exercise-overlay-inner">
@@ -87,6 +108,16 @@ export default function HistoryView({ checkins, onClose }: Props) {
               <path d="M19 12H5M12 5l-7 7 7 7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
+          {hasPicker && pickerAway && (
+            <button type="button" className="bar-btn history-to-picker" onClick={backToPicker} aria-label="Go to a month">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+                <path d="M3.5 10h17M8 3v4M16 3v4" strokeLinecap="round" />
+              </svg>
+            </button>
+          )}
+          {/* Holds the corner free for the SOS pill that floats over it. */}
+          <span className="player-sos-space history-sos-space" aria-hidden="true">SOS</span>
         </div>
         <div className="exercise-scroll" ref={scrollRef}>
           <div className="exercise-title">Check-in history</div>
@@ -97,6 +128,7 @@ export default function HistoryView({ checkins, onClose }: Props) {
               <label className="settings-row-title" htmlFor="history-jump">Go to a month</label>
               <select
                 id="history-jump"
+                ref={pickerRef}
                 className="form-input w-full mt-2"
                 value=""
                 onChange={e => jump(e.target.value)}

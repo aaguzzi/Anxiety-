@@ -360,8 +360,10 @@ html, body, #root {
 }
 
 /* Leaving a screen (back or close, always at top left): a 36px circle to see, in a 48px target to tap.
-   The negative margin keeps the bar laid out as for the 36px circle. */
-.back-btn {
+   The negative margin keeps the bar laid out as for the 36px circle. A few screens have another
+   round button in the bar, the same size (.bar-btn), at its other end. */
+.back-btn,
+.bar-btn {
   width: 48px;
   height: 48px;
   margin: -6px;
@@ -378,7 +380,8 @@ html, body, #root {
   -webkit-tap-highlight-color: transparent;
 }
 
-.back-btn svg {
+.back-btn svg,
+.bar-btn svg {
   width: 18px;
   height: 18px;
 }
@@ -496,6 +499,18 @@ html, body, #root {
 }
 /* Keeps its place between phases and while paused. */
 .breathing-countdown.is-hidden { visibility: hidden; }
+/* In the middle of the circle: in SOS, and in the Toolbox where large text on a short screen leaves
+   no room for it under the words (useStartView). At large text it is drawn smaller, just enough to
+   stay inside the circle at its smallest (--count-fit, from useFitInside): a transform, which the
+   phone's text size does not change. */
+.breathing-ring-wrap > .breathing-countdown {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(var(--count-fit, 1));
+  margin: 0;
+  pointer-events: none;
+}
 /* An unseen copy that only says how tall the count will be. */
 .breathing-countdown.breathing-measure {
   position: absolute;
@@ -2086,6 +2101,13 @@ html, body, #root {
    at the top reaches an older month at once. */
 .history-jump { margin-bottom: 20px; }
 
+/* 'Go to a month' in the top bar, once the picker has scrolled away: at the other end from the back
+   arrow, just before the room kept for the SOS pill. */
+.history-to-picker { margin-left: auto; }
+.history-to-picker + .history-sos-space { margin-left: 0; }
+/* Only as wide as the pill: one line no taller than the bar's 36px buttons at any text size. */
+.history-sos-space { line-height: 1; }
+
 .history-jump select {
   min-height: 48px;
   color: var(--text-1);
@@ -2219,17 +2241,8 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 .sos-overlay .breathing-scene { gap: 8px; padding: 0; }
 .sos-overlay .breathing-ring-wrap { width: 168px; height: 168px; }
 .sos-overlay .breathing-cycle-info { color: var(--text-2); }
-/* The count is in the middle of the circle, so nothing under it moves when it comes and goes. At
-   large text it is drawn smaller, just enough to stay inside the circle at its smallest
-   (--count-fit, from useFitInside): a transform, which the phone's text size does not change. */
-.sos-overlay .breathing-countdown {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%) scale(var(--count-fit, 1));
-  margin: 0;
-  pointer-events: none;
-}
+/* The count is in the middle of the circle, so nothing under it moves when it comes and goes (see
+   .breathing-ring-wrap > .breathing-countdown). */
 
 .sos-caveat {
   font-size: 13px;

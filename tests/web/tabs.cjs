@@ -15,7 +15,8 @@ const fs = require('fs');
 //   48px arrows, not the narrow bars;
 // - the tab bar: four equal tabs at normal and 130% text;
 // - Check-in history: by month, with a summary, 60 at a time; at 200% the part that stays at the top
-//   is one short line; 'Go to a month' reaches an older month at once;
+//   is one short line; 'Go to a month' reaches an older month at once, and once the picker has
+//   scrolled away, the same in the top bar brings it back;
 // - words readable (4.5:1), targets big enough, every control a button, every field named.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
@@ -488,6 +489,66 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       await page.getByRole('button', { name: `Show older check-ins (${300 - drawn} more)` }).isVisible(), { drawn, expected: before + target.n });
     await page.screenshot({ path: `${OUT}/t09-history-jumped.png` });
     await page.close();
+  }
+
+  // ── Check-in history: once the month picker has scrolled away (after a jump to an old month),
+  //    'Go to a month' in the top bar, opposite the back arrow and clear of the SOS pill, brings it
+  //    back (to the top, the picker focused); hidden while the picker is in view. Home keeps its place
+  //    while the history is open, at 200% too. With the layout capture's text size (multiplied as the
+  //    page loads, as Android does, so scroll positions are kept).
+  {
+    const C = require('../layout/capture.cjs');
+    const many = Array.from({ length: 300 }, (_, i) => checkin(i * day / 2 + 3600e3, (i % 10) + 1, i % 3 ? {} : { note: 'A short note.' }));
+    const wrong = [];
+    for (const [w, text] of [[360, 1], [360, 2], [320, 2]]) {
+      const c = await C.openScene(browser, { id: 'h', w, h: 640, text }, { seed: { storage: { 'ac-settings': { onboarded: true }, 'ac-checkins': many } } });
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x640, ${text * 100}%`;
+      try {
+        await s.load();
+        await s.btn('View check-in history').scrollIntoViewIfNeeded();
+        const home = () => page.evaluate(() => document.querySelector('.screen').scrollTop);
+        const homeBefore = await home();
+        await s.tap(s.btn('View check-in history'));
+        await page.locator('.history-item').first().waitFor();
+        await page.waitForTimeout(300);
+        const button = page.locator('.exercise-top-bar').getByRole('button', { name: 'Go to a month' });
+        if (await button.count() !== 0) wrong.push(`${where}: the button is there while the picker is in view`);
+        const keys = await page.evaluate(() => [...document.querySelectorAll('#history-jump option')].filter(o => o.value).map(o => o.value));
+        await page.locator('#history-jump').selectOption(keys[keys.length - 1]);
+        await page.waitForTimeout(300);
+        const bar = await page.evaluate(() => {
+          const r = e => e && e.getBoundingClientRect();
+          const b = r(document.querySelector('.exercise-top-bar [aria-label="Go to a month"]'));
+          const back = r(document.querySelector('.exercise-top-bar .back-btn'));
+          const sos = r(document.querySelector('.sos-fab'));
+          const top = r(document.querySelector('.exercise-top-bar'));
+          return b && { w: b.width, h: b.height, rightOfBack: b.left > back.right + 40, clearOfSos: b.right <= sos.left, inBar: b.top >= 0 && b.bottom <= top.bottom + 6, barH: Math.round(top.height) };
+        });
+        if (!bar || bar.w < 48 || bar.h < 48 || !bar.rightOfBack || !bar.clearOfSos || !bar.inBar || bar.barH !== 60) wrong.push(`${where}, after the jump: ${JSON.stringify(bar)}`);
+        if (w === 360 && text === 2) await page.screenshot({ path: `${OUT}/t09b-history-go-to-a-month-200.png` });
+        await s.tap(button, 'Go to a month');
+        await page.waitForTimeout(300);
+        const back = await page.evaluate(() => ({ top: document.querySelector('.exercise-overlay .exercise-scroll').scrollTop, focused: document.activeElement.id }));
+        if (back.top !== 0 || back.focused !== 'history-jump' || await button.count() !== 0) wrong.push(`${where}, after 'Go to a month': ${JSON.stringify(back)}, button ${await button.count()}`);
+        // Scrolled down by hand, it is there again.
+        await page.evaluate(() => { document.querySelector('.exercise-overlay .exercise-scroll').scrollTop = 2000; });
+        await page.waitForTimeout(300);
+        if (await button.count() !== 1) wrong.push(`${where}: not there after scrolling down by hand`);
+        if (c.blocked.length) wrong.push(`${where}: a tap did not reach ${JSON.stringify(c.blocked)}`);
+        const homeOpen = await home();
+        await page.locator('.exercise-top-bar .back-btn').click();
+        await page.waitForTimeout(300);
+        const homeAfter = await home();
+        if (homeOpen !== homeBefore || homeAfter !== homeBefore) wrong.push(`${where}: Home moved ${homeBefore} -> ${homeOpen} -> ${homeAfter}`);
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("history at 100% and 200%: once the month picker has scrolled away, 'Go to a month' (48px, in the top bar opposite the back arrow, clear of SOS) takes it back to the top with the picker focused; not there while the picker is in view; Home keeps its place",
+      wrong.length === 0, wrong.join('; '));
   }
   for (const w of [360, 320]) {
     const many = Array.from({ length: 80 }, (_, i) => checkin(i * day / 2 + 3600e3, (i % 10) + 1));

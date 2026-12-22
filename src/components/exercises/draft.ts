@@ -38,6 +38,14 @@ export class Draft {
     drafts.set(this.id, this.values);
   }
 
+  /** The field is back to how the exercise starts: there is nothing of it to keep. */
+  drop(field: string) {
+    if (this.ended) return;
+    delete this.values[field];
+    if (Object.keys(this.values).length > 0) drafts.set(this.id, this.values);
+    else if (drafts.get(this.id) === this.values) drafts.delete(this.id);
+  }
+
   /** The exercise reached its end, or is started again: nothing is kept from this opening any more. */
   end() {
     this.ended = true;
@@ -53,18 +61,39 @@ export const DraftContext = createContext<Draft | null>(null);
  */
 export function useDraft<T>(field: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
   const draft = useContext(DraftContext);
-  const [value, setValue] = useState<T>(() => {
-    if (draft?.has(field)) return draft.get(field) as T;
-    return typeof initial === 'function' ? (initial as () => T)() : initial;
-  });
+  // How the exercise starts, also when it opens with a kept answer, so an answer changed and then
+  // changed back (a value chosen and unchosen, a circle ticked and unticked, words typed and
+  // deleted) is not something kept: the exercise then opens as new, without 'You're back where
+  // you left off'.
+  const [start] = useState<T>(() => (typeof initial === 'function' ? (initial as () => T)() : initial));
+  const [value, setValue] = useState<T>(() => (draft?.has(field) ? draft.get(field) as T : start));
   // The latest value, so a change worked out from the one before is kept at once, in the handler.
   const latest = useRef(value);
   latest.current = value;
   const set = useCallback((next: SetStateAction<T>) => {
     const v = typeof next === 'function' ? (next as (prev: T) => T)(latest.current) : next;
     latest.current = v;
-    draft?.put(field, v);
+    if (sameAnswer(v, start)) draft?.drop(field);
+    else draft?.put(field, v);
     setValue(v);
-  }, [draft, field]);
+  }, [draft, field, start]);
   return [value, set];
+}
+
+/**
+ * Whether two answers say the same: equal strings, numbers and booleans, lists with the same items
+ * in the same places, and records with the same entries, where an entry that is empty ('') is the
+ * same as none (an intention written and deleted again).
+ */
+function sameAnswer(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameAnswer(x, b[i]));
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const filled = (o: object) => Object.entries(o).filter(([, v]) => v !== '' && v !== undefined);
+    const fa = filled(a), fb = new Map(filled(b));
+    return fa.length === fb.size && fa.every(([k, v]) => fb.has(k) && sameAnswer(v, fb.get(k)));
+  }
+  return false;
 }

@@ -13,10 +13,14 @@ interface CycleConfig {
   edge: string;
 }
 
-function BreathingVisual({ phase, duration, color, edge }: { phase: Phase; duration: number; color: string; edge: string }) {
+// The circle's smallest size (at rest and breathed out) and its largest, in the Toolbox exercises.
+const CIRCLE_REST = 80;
+const CIRCLE_FULL = 160;
+
+function BreathingVisual({ phase, duration, color, edge, children }: { phase: Phase; duration: number; color: string; edge: string; children?: React.ReactNode }) {
   const isExpanding = phase === 'inhale';
   const isHeld = phase === 'hold-in' || phase === 'hold-out';
-  const size = isExpanding ? 160 : isHeld && phase === 'hold-in' ? 160 : 80;
+  const size = isExpanding ? CIRCLE_FULL : isHeld && phase === 'hold-in' ? CIRCLE_FULL : CIRCLE_REST;
 
   return (
     <div className="breathing-ring-wrap">
@@ -39,6 +43,7 @@ function BreathingVisual({ phase, duration, color, edge }: { phase: Phase; durat
           transition: `width ${duration}s ease-in-out, height ${duration}s ease-in-out`,
         }}
       />
+      {children}
     </div>
   );
 }
@@ -103,7 +108,61 @@ function useFirstScreen(sceneRef: RefObject<HTMLDivElement>, ready: boolean, rin
 }
 
 /**
- * A count drawn in the middle of a circle whose sizes are fixed (SOS): the phone's text size makes
+ * Scrolls the exercise, if it needs to, so that the circle (from its top) and everything under it
+ * down to the bottom of `end` are in view together, clear of Pause and Stop where they are pinned
+ * to the bottom of the screen. It scrolls as little as it can, so what is already in view stays (at
+ * the normal text size, nothing moves). When they do not fit together, it returns false and does
+ * not scroll; `anyway` then puts the circle's top at the top of the screen, which shows as much
+ * under it as there is room for.
+ */
+function bringIntoView(scene: HTMLElement, end: HTMLElement | null, anyway = false) {
+  const sc = scene.closest<HTMLElement>('.exercise-scroll');
+  const ring = scene.querySelector<HTMLElement>('.breathing-ring-wrap');
+  const controls = scene.querySelector<HTMLElement>('.breathing-controls');
+  if (!sc || !ring || !controls || !end) return true;
+  const view = sc.getBoundingClientRect();
+  // As far down as it can go with the circle's top still in view (up, if it is above the screen).
+  const most = ring.getBoundingClientRect().top - view.top;
+  // As far down as it must go for `end` to be 4px clear of Pause and Stop's bar, where it is pinned.
+  const least = end.getBoundingClientRect().bottom - (view.bottom - controls.offsetHeight - 4);
+  const fits = least <= most;
+  const by = fits ? Math.min(Math.max(0, least), most) : anyway ? most : 0;
+  if (by) sc.scrollTop += by;
+  return fits;
+}
+
+/**
+ * As a Toolbox breathing exercise starts: the circle, what to do now and the count, together in view
+ * above Pause and Stop, with one scroll if the text is large (see bringIntoView). Where even with
+ * the circle at the top of the screen there is no room for the count under the words (large text on
+ * a short phone), the count goes into the middle of the circle, as in SOS, and `words` (the label,
+ * or the Sigh's instructions under it) come into view, as far as they fit. Worked out as it starts,
+ * before anything is drawn, and kept until it stops: Steady keeps everything in its place from then
+ * on, so this one scroll holds for every breath, and nothing moves.
+ */
+function useStartView(sceneRef: RefObject<HTMLDivElement>, started: boolean, words: string) {
+  const [inRing, setInRing] = useState(false);
+  useLayoutEffect(() => {
+    if (!started) {
+      setInRing(false);
+      return;
+    }
+    const scene = sceneRef.current;
+    if (!scene) return;
+    if (!inRing) {
+      // The count under the words (under the Sigh's instructions too, so they come into view with it).
+      const count = scene.querySelector<HTMLElement>('.breathing-phase > .breathing-countdown');
+      if (!bringIntoView(scene, count)) setInRing(true); // drawn again first, and then here again
+      return;
+    }
+    bringIntoView(scene, scene.querySelector<HTMLElement>(words), true);
+  }, [started, inRing]); // eslint-disable-line react-hooks/exhaustive-deps
+  return inRing;
+}
+
+/**
+ * A count drawn in the middle of a circle whose sizes are fixed (SOS, and the Toolbox exercises at
+ * large text on a short screen, see useStartView): the phone's text size makes
  * the count bigger but not the circle, so once the count's line (one em, at line-height 1) is
  * taller than `room`, the inside of the circle at its smallest, it is drawn smaller, just enough to
  * fit (the scale it returns, for a transform, which the text size does not change). Measured on the
@@ -206,11 +265,27 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
 
   // Begin may have been scrolled to at large text: starting brings the circle back into view.
   const sceneRef = useStepStart<HTMLDivElement>(started);
-  const squeeze = useFirstScreen(sceneRef, !started && !finished, 200);
+  const squeeze = useFirstScreen(sceneRef, !started && !finished, CIRCLE_FULL + 40);
+  // At large text on a short screen, the count is in the middle of the circle (see useStartView),
+  // inside its 2px edge when it is smallest.
+  const inRing = useStartView(sceneRef, started, '.breathing-phase-label-box');
+  const ringCountRef = useRef<HTMLDivElement>(null);
+  const countFit = useFitInside(ringCountRef, CIRCLE_REST - 4, started && inRing);
 
   if (finished) {
     return <BreathingDone onFinish={onComplete} onAgain={() => { setFinished(false); begin(); }} />;
   }
+
+  // Held in place for the whole exercise (the number only hidden between phases).
+  const countdown = (inside: boolean) => (
+    <div
+      ref={inside ? ringCountRef : undefined}
+      className={`breathing-countdown${count > 0 ? '' : ' is-hidden'}`}
+      style={inside && countFit < 1 ? { '--count-fit': countFit } as React.CSSProperties : undefined}
+    >
+      {Math.max(count, 0)}
+    </div>
+  );
 
   return (
     <div className="breathing-scene" ref={sceneRef} style={squeezed(squeeze)}>
@@ -219,7 +294,9 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
         duration={currentPhase.duration}
         color={config.color}
         edge={config.edge}
-      />
+      >
+        {started && inRing && countdown(true)}
+      </BreathingVisual>
 
       <div className="breathing-phase">
         {/* Before Begin, 'Ready' alone: Begin is replaced by Pause and Stop higher up, where the
@@ -233,10 +310,7 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
         ) : (
           <span className="breathing-phase-label">Ready</span>
         )}
-        {/* Held in place for the whole exercise (the number only hidden between phases). */}
-        {started && (
-          <div className={`breathing-countdown${count > 0 ? '' : ' is-hidden'}`}>{Math.max(count, 0)}</div>
-        )}
+        {started && !inRing && countdown(false)}
       </div>
 
       <div className="breathing-cycle-info">
@@ -379,9 +453,12 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
   // Starting adds the count above Pause and Stop: a copy of it, unseen, says how tall it is.
   const countRef = useRef<HTMLDivElement>(null);
   const squeeze = useFirstScreen(sceneRef, !autoStart && !running && !finished, 168, countRef);
-  // SOS: the count is in the middle of the circle, inside its 2px edge when it is smallest.
+  // SOS, and the Toolbox at large text on a short screen (see useStartView): the count is in the
+  // middle of the circle, inside its 2px edge when it is smallest.
+  const inRing = useStartView(sceneRef, running && !autoStart, '.breathing-phase-detail-box');
+  const countInRing = running && (autoStart || inRing);
   const ringCountRef = useRef<HTMLDivElement>(null);
-  const countFit = useFitInside(ringCountRef, SIGH_REST - 4, autoStart && running);
+  const countFit = useFitInside(ringCountRef, SIGH_REST - 4, countInRing);
 
   if (finished) {
     return <BreathingDone onFinish={onComplete} onAgain={() => { setFinished(false); begin(); }} />;
@@ -416,8 +493,9 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
             transition: `width ${transition}, height ${transition}`,
           }}
         />
-        {/* SOS: the count in the middle of the circle, so nothing under it moves when it comes and goes. */}
-        {autoStart && running && (
+        {/* The count in the middle of the circle: in SOS, so nothing under it moves when it comes and
+            goes, and in the Toolbox where there is no room for it under the words. */}
+        {countInRing && (
           <div
             ref={ringCountRef}
             className={`breathing-countdown${moving && count > 0 ? '' : ' is-hidden'}`}
@@ -442,7 +520,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
           </>
         )}
         {/* While it runs the count keeps its place, paused or not, so Pause and Stop stay put. */}
-        {running && !autoStart && (
+        {running && !countInRing && (
           <div className={`breathing-countdown${moving && count > 0 ? '' : ' is-hidden'}`}>{Math.max(count, 0)}</div>
         )}
         {!running && !autoStart && (

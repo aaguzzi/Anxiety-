@@ -1,13 +1,15 @@
 const { chromium } = require('playwright');
 // The Toolbox exercises: the breathing exercises open ready to start, with 'Begin' on the first
 // screen (at 130% text too), and once started keep Pause and Stop on screen and in one place (at
-// 200% too); Leaves on a Stream shows the whole thought on its leaf; no exercise slides sideways at
-// large text or on a narrow phone; a closing screen opens
-// at its top and counts the practice as soon as it appears (so the round button counts it too);
-// steps can be stepped back through without losing what was typed; leaving part way (the round
-// button, drawn as a close X) keeps what was written for the next opening, with 'Start again', until
-// the closing screen is reached; a button that waits for an answer says what it needs; and every main
-// button is the same navy.
+// 200% too), with the circle, what to do now and the count in view above them in every phase (at
+// 150-200% text, the count in the circle where there is no room for it under the words); Leaves on
+// a Stream shows the whole thought on its leaf; no exercise slides sideways at large text or on a
+// narrow phone; a closing screen opens at its top and counts the practice as soon as it appears (so
+// the round button counts it too); steps can be stepped back through without losing what was typed;
+// leaving part way (the round button, drawn as a close X) keeps what was written for the next
+// opening, with 'Start again', until the closing screen is reached, and an answer taken back again
+// is not kept; a button that waits for an answer says what it needs; and every main button is the
+// same navy.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -159,6 +161,104 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     check(`${w}x${h}, ${k * 100}% text: once started, Pause and Stop are on screen and take their own taps`, off.length === 0, off.slice(0, 3).join('; '));
     check(`${w}x${h}, ${k * 100}% text: Pause stays in one place from breath to breath, and Resume is where Pause was`, moved.length === 0, moved.join('; '));
     await page.close();
+  }
+
+  // ── Once started, at every phase of a whole cycle and when paused: the circle (from its top), what
+  //    to do now and the count (in the circle where there is no room under the words), and the
+  //    Sigh's instructions, together in view above Pause and Stop, which stay in one place. With the
+  //    layout capture's text size (multiplied as the page loads, as Android does, so scroll positions
+  //    are kept), whether Begin was scrolled to and tapped or activated where it was (TalkBack).
+  {
+    const C = require('../layout/capture.cjs');
+    const PHASES = {
+      'Box Breathing': ['Breathe in', 'Hold', 'Breathe out', 'Hold'],
+      '4-7-8 Breathing': ['Breathe in', 'Hold', 'Breathe out slowly'],
+      'Physiological Sigh': ['First inhale', 'Top-up inhale', 'Long exhale'],
+    };
+    const look = () => {
+      const q = sel => document.querySelector(`.exercise-modal ${sel}`);
+      const view = q('.exercise-scroll').getBoundingClientRect();
+      const bar = q('.breathing-controls').getBoundingClientRect();
+      const clear = Math.min(view.bottom, bar.top); // above Pause and Stop's bar
+      const whole = sel => { const r = q(sel)?.getBoundingClientRect(); return !!r && r.top >= view.top - 1 && r.bottom <= clear + 1; };
+      const count = q('.breathing-countdown'), wrap = q('.breathing-ring-wrap');
+      const inRing = wrap.contains(count);
+      // In the circle: inside it at its smallest (80px, the Sigh's 60px), within its 2px edge, at the ring's size.
+      const zoom = parseFloat(getComputedStyle(wrap).zoom) || 1;
+      const rest = ((wrap.classList.contains('sigh-ring-wrap') ? 60 : 80) - 4) * zoom + 0.5;
+      const c = count.getBoundingClientRect();
+      return {
+        label: q('.breathing-phase-label').textContent,
+        ringTop: wrap.getBoundingClientRect().top >= view.top - 1,
+        words: whole('.breathing-phase-label-box') && (!q('.breathing-phase-detail-box') || whole('.breathing-phase-detail-box')),
+        count: whole('.breathing-countdown') && (!inRing || (c.height <= rest && c.width <= rest)),
+        inRing,
+        bar: [Math.round(bar.top), Math.round(bar.bottom)],
+        barSeen: bar.top >= view.top && bar.bottom <= view.bottom + 0.5,
+        scrollTop: Math.round(q('.exercise-scroll').scrollTop),
+      };
+    };
+    const runs = [];
+    for (const title of Object.keys(PHASES)) {
+      for (const [w, h] of [[360, 640], [320, 640], [360, 760], [412, 915]]) {
+        runs.push({ title, w, h, text: 1.5, scrolled: w === 320 }, { title, w, h, text: 1.7, scrolled: w !== 320 });
+        runs.push({ title, w, h, text: 2, scrolled: false }, { title, w, h, text: 2, scrolled: true });
+      }
+      runs.push({ title, w: 360, h: 640, text: 1, scrolled: false, still: true }, { title, w: 360, h: 640, text: 1.3, scrolled: false, still: true });
+    }
+    const hidden = [], moved = [], scrolledAtSmall = [];
+    let inRingSeen = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      const s = C.sceneApi(c);
+      const where = `${r.title} ${r.w}x${r.h} ${Math.round(r.text * 100)}%${r.scrolled ? ' (Begin scrolled to)' : ''}`;
+      try {
+        await s.load();
+        await s.openExercise(r.title);
+        await s.wait(400);
+        if (r.scrolled) await tapAfterScrolling(s.page, s.btn('Begin', s.ov()));
+        else await s.btn('Begin', s.ov()).evaluate(e => e.click());
+        const want = PHASES[r.title];
+        const spots = new Set();
+        for (let i = 0; i < want.length; i++) {
+          await s.ticks({ frozen: false, scale: 8 });
+          await s.until(([lab, prev]) => {
+            const l = document.querySelector('.exercise-modal .breathing-phase-label');
+            const n = document.querySelector('.exercise-modal .breathing-countdown');
+            return l && l.textContent === lab && n && !n.classList.contains('is-hidden') && (window.__ph || 0) === prev;
+          }, [want[i], i], 20000);
+          await s.ticks({ frozen: true });
+          await s.wait(150);
+          const m = await s.page.evaluate(look);
+          await s.page.evaluate(() => { window.__ph = (window.__ph || 0) + 1; });
+          if (!m.ringTop || !m.words || !m.count || !m.barSeen) hidden.push(`${where}, ${m.label}: ${JSON.stringify(m)}`);
+          if (m.inRing) inRingSeen++;
+          spots.add(m.bar.join('-'));
+          if (r.still && m.scrollTop !== 0) scrolledAtSmall.push(`${where}: ${m.scrollTop}`);
+          await s.ticks({ frozen: false, scale: 8 });
+          await s.until(lab => document.querySelector('.exercise-modal .breathing-phase-label').textContent !== lab, want[i], 20000);
+        }
+        await s.ticks({ frozen: true });
+        await s.btn('Pause', s.ov()).evaluate(e => e.click());
+        await s.wait(150);
+        const p = await s.page.evaluate(look);
+        if (!p.ringTop || !p.words || !p.barSeen) hidden.push(`${where}, paused: ${JSON.stringify(p)}`);
+        spots.add(p.bar.join('-'));
+        if (spots.size > 1) moved.push(`${where}: ${[...spots].join(', ')}`);
+        if (r.title === 'Physiological Sigh' && r.w === 360 && r.h === 640 && r.text === 2) await s.page.screenshot({ path: `${OUT}/e05b-sigh-paused-360-200.png` });
+      } catch (e) {
+        hidden.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check('150-200% text at 360x640, 320x640, 360x760 and 412x915: once started, in every phase and paused, the circle (from its top), what to do now, the count and the Sigh\'s instructions are in view together, above Pause and Stop',
+      hidden.length === 0, hidden.slice(0, 4).join('; '));
+    check('… where there is no room for the count under the words (the Sigh at 200% on 640px), it is in the circle, inside it at its smallest', inRingSeen > 0, `${inRingSeen} phases`);
+    check('… and Pause and Stop stay in one place through the cycle and when paused', moved.length === 0, moved.join('; '));
+    check('at 100% and 130% text, starting does not scroll the exercise (all of it was already in view)', scrolledAtSmall.length === 0, scrolledAtSmall.join('; '));
   }
 
   // ── Leaves on a Stream: the whole thought is on its leaf, wrapping, inside the stream
@@ -447,6 +547,66 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     await page.waitForTimeout(150);
     await openExercise(page, 'Make Room');
     check('an exercise left with nothing written opens as new, without the note', await ov(page).locator('.draft-note').count() === 0);
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+
+    // An answer given and taken back again is not something kept: chosen then unchosen, ticked then
+    // unticked, typed then cleared, the exercise opens as new, without the note.
+    const undone = [];
+    const reopened = async (title, what, blank) => {
+      await ov(page).locator('.back-btn').click();
+      await page.waitForTimeout(150);
+      await openExercise(page, title);
+      const note = await ov(page).locator('.draft-note').count();
+      const isBlank = await blank();
+      if (note !== 0 || !isBlank) undone.push(`${what}: note ${note}, blank ${isBlank}`);
+    };
+    await openExercise(page, 'Values Compass');
+    const health = ov(page).locator('.domain-card', { hasText: 'Health' });
+    await health.click();
+    await health.click();
+    await reopened('Values Compass', 'Values Compass, Health chosen and unchosen', async () => await ov(page).locator('.domain-card.selected').count() === 0);
+    await tapAfterScrolling(page, health);
+    await tapAfterScrolling(page, ov(page).getByRole('button', { name: /^Continue with/ }));
+    await ov(page).locator('.intention-input').first().fill('Walk after lunch');
+    await ov(page).locator('.intention-input').first().fill('');
+    await tapAfterScrolling(page, btn(page, 'Back'));
+    await tapAfterScrolling(page, health);
+    await reopened('Values Compass', 'Values Compass, an intention written and deleted, then back and Health unchosen', async () => await ov(page).locator('.domain-card.selected').count() === 0);
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    await openExercise(page, '5-4-3-2-1 Grounding');
+    const circle = ov(page).locator('button.sense-check').first();
+    await circle.click();
+    await circle.click();
+    await reopened('5-4-3-2-1 Grounding', '5-4-3-2-1, a circle ticked and unticked', async () => await ov(page).locator('button.sense-check[aria-pressed="true"]').count() === 0);
+    const field = ov(page).locator('.sense-input').first();
+    await field.fill('lamp');
+    await field.fill('');
+    await reopened('5-4-3-2-1 Grounding', '5-4-3-2-1, a thing typed and cleared', async () => await field.inputValue() === '');
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    await openExercise(page, 'Make Room');
+    const reflection = ov(page).locator('.step-reflection');
+    await reflection.fill('my chest');
+    await reflection.fill('');
+    await tapAfterScrolling(page, ov(page).getByRole('button', { name: /^Next:/ }));
+    await tapAfterScrolling(page, btn(page, 'Back'));
+    await reopened('Make Room', 'Make Room, typed and cleared, a step on and back', async () =>
+      await reflection.inputValue() === '' && await ov(page).locator('.step-num.current').textContent() === 'N');
+    check('an answer given and taken back (chosen and unchosen, ticked and unticked, typed and cleared, a step on and back) opens as new, without the note', undone.length === 0, undone.join('; '));
+    // … while one still there is kept, and said so.
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    await openExercise(page, '5-4-3-2-1 Grounding');
+    await circle.click();
+    await circle.click();
+    await ov(page).locator('button.sense-check').nth(1).click();
+    await ov(page).locator('.back-btn').click();
+    await page.waitForTimeout(150);
+    await openExercise(page, '5-4-3-2-1 Grounding');
+    check('… while a circle still ticked is kept, with the note', await ov(page).locator('.draft-note').count() === 1 &&
+      await ov(page).locator('button.sense-check[aria-pressed="true"]').count() === 1 && await circle.getAttribute('aria-pressed') === 'false');
     await page.close();
   }
 
