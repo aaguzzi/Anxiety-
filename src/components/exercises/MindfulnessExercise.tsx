@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ExerciseProps } from '../../types';
-import CompletionScreen, { StepBack, useStepStart, WaitingButton } from './CompletionScreen';
+import CompletionScreen, { StepBack, StepBar, useStepStart, WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
 
 // ─── Observer Self ────────────────────────────────────
@@ -60,26 +60,32 @@ export function ObserverSelf({ onComplete }: ExerciseProps) {
     <div ref={stepRef}>
       <div className="meditation-scene">
         <div key={idx + '-icon'} className="meditation-icon">{slide.icon}</div>
-        <div key={idx + '-text'} className="meditation-text">{slide.text}</div>
-        <div className="meditation-progress">
-          {OBSERVER_SLIDES.map((_, i) => (
-            <div
-              key={i}
-              className={`meditation-dot ${i === idx ? 'active' : ''}`}
-            />
-          ))}
+        {/* Every slide's words take the room of the longest, so Continue and Back stay in one place
+            from the first slide to the last. Continue is held at the bottom of the screen where its
+            place is below it, but never above the slide's words. */}
+        <div className="meditation-slide">
+          <div className="steady-words">
+            {OBSERVER_SLIDES.map((s, i) => <div key={`room-${i}`} className="meditation-text steady-words-room" aria-hidden="true">{s.text}</div>)}
+            <div key={idx + '-text'} className="meditation-text steady-words-now">{slide.text}</div>
+          </div>
+          <div className="meditation-progress">
+            {OBSERVER_SLIDES.map((_, i) => (
+              <div
+                key={i}
+                className={`meditation-dot ${i === idx ? 'active' : ''}`}
+              />
+            ))}
+          </div>
+          <StepBar
+            label={isLast ? 'Complete' : 'Continue'}
+            labels={['Continue', 'Complete']}
+            onClick={() => {
+              if (isLast) setDone(true);
+              else setIdx(i => i + 1);
+            }}
+          />
         </div>
       </div>
-
-      <button
-        className="btn btn-primary w-full mt-6"
-        onClick={() => {
-          if (isLast) setDone(true);
-          else setIdx(i => i + 1);
-        }}
-      >
-        {isLast ? 'Complete' : 'Continue'}
-      </button>
       {idx > 0 && <StepBack onClick={() => setIdx(i => i - 1)} />}
     </div>
   );

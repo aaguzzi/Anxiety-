@@ -98,14 +98,15 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
         <div className="exercise-scroll">
           <div className="exercise-title">{exercise.title}</div>
           <div className="exercise-subtitle">{exercise.subtitle}</div>
-          {rationaleFirst && rationale}
-
+          {/* Straight under the title and subtitle, so it is on the first screen at any text size: the
+              person learns at once that their answers were kept, and can start again from there. */}
           {opening.draft.restored && !ended && (
             <div className="draft-note">
               <p>You're back where you left off.</p>
               <button type="button" className="btn btn-ghost" onClick={startAgain}>Start again</button>
             </div>
           )}
+          {rationaleFirst && rationale}
 
           <ReachedEndContext.Provider value={reachedEnd}>
             <SuspendedContext.Provider value={suspended}>

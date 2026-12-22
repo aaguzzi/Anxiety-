@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ExerciseProps } from '../../types';
-import CompletionScreen, { StepBack, useStepStart } from './CompletionScreen';
+import CompletionScreen, { StepBack, StepBar, useStepStart } from './CompletionScreen';
 import { useDraft } from './draft';
 
 // ─── 5-4-3-2-1 Grounding ──────────────────────────────
@@ -170,33 +170,32 @@ export function BodyScan({ onComplete }: ExerciseProps) {
         {regionIdx + 1} of {BODY_REGIONS.length}
       </div>
 
-      <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-1)', marginBottom: 20 }}>
-        {region.area}
-      </div>
+      {/* Every region's name and words take the room of the longest, so Continue and Back stay in
+          one place from the first region to the last. Continue is held at the bottom of the screen
+          where its place is below it, but never above the region's name. */}
+      <div>
+        <div className="steady-words body-scan-words">
+          {BODY_REGIONS.map((r, i) => (
+            <div key={`room-${i}`} className="steady-words-room" aria-hidden="true">
+              <div className="body-scan-area">{r.area}</div>
+              <div className="body-scan-prompt">{r.prompt}</div>
+            </div>
+          ))}
+          <div>
+            <div className="body-scan-area">{region.area}</div>
+            <div key={regionIdx} className="body-scan-prompt body-scan-prompt-now">{region.prompt}</div>
+          </div>
+        </div>
 
-      <div
-        key={regionIdx}
-        style={{
-          fontSize: 17,
-          fontFamily: 'Georgia, serif',
-          color: 'var(--text-1)',
-          lineHeight: 1.8,
-          marginBottom: 36,
-          animation: 'fadeIn 600ms ease forwards',
-        }}
-      >
-        {region.prompt}
+        <StepBar
+          label={isLast ? 'Complete scan' : 'Continue'}
+          labels={['Continue', 'Complete scan']}
+          onClick={() => {
+            if (isLast) setDone(true);
+            else setRegionIdx(i => i + 1);
+          }}
+        />
       </div>
-
-      <button
-        className="btn btn-primary w-full"
-        onClick={() => {
-          if (isLast) setDone(true);
-          else setRegionIdx(i => i + 1);
-        }}
-      >
-        {isLast ? 'Complete scan' : 'Continue'}
-      </button>
       {regionIdx > 0 && <StepBack onClick={() => setRegionIdx(i => i - 1)} />}
     </div>
   );

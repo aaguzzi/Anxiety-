@@ -1,19 +1,21 @@
 const { chromium } = require('playwright');
 // The Toolbox exercises: the breathing exercises open ready to start, with 'Begin' on the first
 // screen at every text size up to 200% on four phones (pinned to the bottom of the screen where
-// there is no room for it, in the place Pause takes over), and once started keep Pause and Stop on
-// screen and in one place (at 200% too; Stop does not move sideways when Pause becomes Resume),
-// with the circle, what to do now and the count in view above them in every phase (at 150-200%
-// text, the count in the circle where there is no room for it under the words, never drawn smaller
-// than at 100% text); Make Room's questions are words above their boxes, in full at 200% text, and
-// the written exercises' boxes are three lines tall at any text size; Leaves on a Stream shows the
-// whole thought on its leaf; no exercise slides sideways at large text or on a narrow phone; a
-// closing screen opens at its top and counts the practice as soon as it appears (so
-// the round button counts it too); steps can be stepped back through without losing what was typed;
-// leaving part way (the round button, drawn as a close X) keeps what was written for the next
-// opening, with 'Start again', until the closing screen is reached, and an answer taken back again
-// is not kept; a button that waits for an answer says what it needs; and every main button is the
-// same navy.
+// there is no room for it, in the place Pause takes over; 180px wide, with the breath-hold choice,
+// the note on dizziness and the Sigh's words on what to do on that screen with it), and once
+// started keep Pause and Stop on screen and in one place (at 200% too; Stop does not move sideways
+// when Pause becomes Resume), with the circle, what to do now and the count in view above them in
+// every phase (at 150-200% text, the count in the circle where there is no room for it under the
+// words, never drawn smaller than at 100% text); Make Room's questions are words above their boxes,
+// in full at 200% text, and the written exercises' boxes are three lines tall at any text size;
+// Leaves on a Stream shows the whole thought on its leaf; no exercise slides sideways at large text
+// or on a narrow phone; a closing screen opens at its top and counts the practice as soon as it
+// appears (so the round button counts it too); The Observer Self's and the Brief Body Scan's
+// Continue and Back stay in one place from step to step; steps can be stepped back through without
+// losing what was typed; leaving part way (the round button, drawn as a close X) keeps what was
+// written for the next opening, with 'Start again' on its first screen, until the closing screen is
+// reached, and an answer taken back again is not kept; a button that waits for an answer says what
+// it needs; and every main button is the same navy.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -118,7 +120,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       const hold = await place(page, '.exercise-modal .hold-toggle');
       if (!begin || begin.bottom > begin.height) late.push(`${title}: Begin at ${JSON.stringify(begin)}`);
       if (hold && (hold.bottom > begin.top || hold.bottom > hold.height)) late.push(`${title}: 'Skip the breath-holds' not above Begin on screen`);
-      const label = await ov(page).locator('.breathing-phase-label').textContent();
+      const label = await ov(page).locator('.breathing-phase:not(.breathing-measure) .breathing-phase-label').textContent();
       if (label !== 'Ready') late.push(`${title}: says '${label}' before Begin`);
       if (w === 360 && k === 1) await noteColours(page, title);
       if (w === 360 && k === 1 && title === 'Physiological Sigh') await page.screenshot({ path: `${OUT}/e01-sigh-ready-360.png` });
@@ -179,6 +181,105 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
     check("100-200% text at 320x640, 360x640, 360x780 and 412x915: each breathing exercise opens with Begin whole on the first screen, taking its own tap", late.length === 0, late.slice(0, 4).join('; '));
     check('… at 200% text on a 640px phone, where the exercise lays it out below the screen, by being pinned to its bottom', unpinned.length === 0, unpinned.join('; '));
+  }
+
+  // ── Before Begin, all there is to choose and read to start is on the first screen with it, as the
+  //    exercise opens: 'Skip the breath-holds' (whole, its box taking its own tap) with the note on
+  //    dizziness under it, and the Physiological Sigh's words on what to do, all in Begin's bar, which
+  //    is pinned to the bottom of the screen where the exercise lays them out below it. Begin is 180px
+  //    wide at every text size. Where the bar is pinned, the scroll area keeps the bar's height free at
+  //    its bottom (so what is focused is brought into view above it, never under it), and moving
+  //    between the choice and Begin with a keyboard scrolls nothing. With the layout capture's text
+  //    size, at 100-200% on five phones.
+  {
+    const C = require('../layout/capture.cjs');
+    const runs = [];
+    for (const title of ['Box Breathing', '4-7-8 Breathing', 'Physiological Sigh']) {
+      for (const [w, h] of [[320, 570], [320, 640], [360, 568], [360, 640], [412, 915]]) {
+        for (const text of [1, 1.3, 1.5, 2]) runs.push({ title, w, h, text });
+      }
+    }
+    const hidden = [], wide = [], room = [], scrolled = [];
+    let pinnedRuns = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      const s = C.sceneApi(c);
+      const where = `${r.title} ${r.w}x${r.h} ${Math.round(r.text * 100)}%`;
+      try {
+        await s.load();
+        await s.openExercise(r.title);
+        await s.wait(400);
+        const m = await s.page.evaluate(sigh => {
+          const sc = document.querySelector('.exercise-modal .exercise-scroll');
+          const v = sc.getBoundingClientRect();
+          const begin = [...sc.querySelectorAll('button')].find(b => b.textContent.trim() === 'Begin');
+          const bar = begin.parentElement;
+          const box = sc.querySelector('input[type="checkbox"]');
+          const note = box && document.getElementById(box.getAttribute('aria-describedby'));
+          const words = [...sc.querySelectorAll('p')].find(p => p.textContent.trim() === sigh);
+          // Whole on the screen, and what is drawn at its middle is it (for the box, it or its label).
+          const seen = el => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            const own = !!hit && (hit === el || el.contains(hit) || [...(el.labels || [])].some(l => l.contains(hit)));
+            return r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5 && own;
+          };
+          const label = box && box.labels[0];
+          const scene = bar.parentElement;
+          const end = scene.getBoundingClientRect().bottom - parseFloat(getComputedStyle(scene).paddingBottom);
+          const drawn = bar.getBoundingClientRect().bottom + parseFloat(getComputedStyle(bar).marginBottom);
+          return {
+            scrollTop: sc.scrollTop, pinned: end - drawn > 1, width: begin.getBoundingClientRect().width,
+            begin: seen(begin), box: box ? seen(box) : null, label: label ? seen(label) : null,
+            note: note ? seen(note) : null, words: words ? seen(words) : null,
+            pad: parseFloat(getComputedStyle(sc).scrollPaddingBottom) || 0, barHeight: bar.offsetHeight,
+          };
+        }, 'Two breaths in through your nose, then one long breath out.');
+        const sigh = r.title === 'Physiological Sigh';
+        const missing = [];
+        if (m.scrollTop !== 0) missing.push(`opened scrolled ${m.scrollTop}px`);
+        if (!m.begin) missing.push('Begin');
+        if (!sigh && !m.box) missing.push("'Skip the breath-holds' box");
+        if (!sigh && !m.label) missing.push("its words");
+        if (!sigh && !m.note) missing.push('the note on dizziness');
+        if (sigh && !m.words) missing.push('the words on what to do');
+        if (missing.length) hidden.push(`${where}${m.pinned ? ' (pinned)' : ''}: ${missing.join(', ')}`);
+        if (Math.abs(m.width - 180) > 0.5) wide.push(`${where}: ${m.width}`);
+        if (m.pinned) {
+          pinnedRuns++;
+          if (Math.abs(m.pad - m.barHeight) > 1) room.push(`${where}: keeps ${m.pad}px for a ${m.barHeight}px bar`);
+          // With a keyboard: to Begin, back to the choice before it, and on to Begin again.
+          const at = () => s.page.evaluate(() => {
+            const sc = document.querySelector('.exercise-modal .exercise-scroll');
+            const a = document.activeElement;
+            return { st: sc.scrollTop, on: a.tagName === 'INPUT' ? 'box' : a.textContent.trim() };
+          });
+          const moves = [];
+          await s.btn('Begin', s.ov()).focus();
+          await s.wait(100);
+          moves.push(await at());
+          if (!sigh) {
+            for (const key of ['Shift+Tab', 'Tab']) {
+              await s.page.keyboard.press(key);
+              await s.wait(120);
+              moves.push(await at());
+            }
+          }
+          const expected = sigh ? ['Begin'] : ['Begin', 'box', 'Begin'];
+          if (moves.some((x, i) => x.st !== 0 || x.on !== expected[i])) scrolled.push(`${where}: ${JSON.stringify(moves)}`);
+        }
+      } catch (e) {
+        hidden.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("100-200% text at 320x570, 320x640, 360x568, 360x640 and 412x915: before Begin, 'Skip the breath-holds' (its box taking its own tap) and the note on dizziness, and the Physiological Sigh's words on what to do, are whole on the first screen with Begin, pinned with it where it is pinned", hidden.length === 0 && pinnedRuns >= 6, [`${pinnedRuns} pinned`, ...hidden.slice(0, 4)].join('; '));
+    check('… Begin is 180px wide at every text size', wide.length === 0, wide.slice(0, 4).join('; '));
+    check("… where Begin's bar is pinned, the scroll area keeps the bar's height free at its bottom", room.length === 0, room.slice(0, 4).join('; '));
+    check('… and moving to Begin and the breath-hold choice with a keyboard scrolls nothing', scrolled.length === 0, scrolled.slice(0, 3).join('; '));
   }
 
   // ── Once started, Pause and Stop are on screen without scrolling, take their own taps, and stay in
@@ -571,6 +672,80 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     check('the written exercises\' boxes (Make Room, Coming Back to Now, One Small Step) are three lines tall at 100% and 200% text', short.length === 0, short.slice(0, 4).join('; '));
   }
 
+  // ── The Observer Self and the Brief Body Scan: Continue (and 'Complete' on the last step) and Back
+  //    stay in one place from the first step to the last: every step's words take the room of the
+  //    longest, and where that puts Continue below the screen it is held at the bottom of it. Tapping
+  //    through as a person does (scrolling only until the whole button is on screen), Continue is in
+  //    the same place in the exercise on every step, and on the same spot on the screen, whole and
+  //    taking its own tap without scrolling, from the second step on; Back is in the same place in
+  //    the exercise on every step it is there. With the layout capture's text size, 100-200% on three
+  //    phones.
+  {
+    const C = require('../layout/capture.cjs');
+    const runs = [];
+    for (const title of ['The Observer Self', 'Brief Body Scan']) {
+      for (const [w, h] of [[320, 640], [360, 640], [412, 915]]) {
+        for (const text of [1, 1.3, 1.5, 2]) runs.push({ title, w, h, text });
+      }
+    }
+    const moved = [], unseen = [];
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      const s = C.sceneApi(c);
+      const where = `${r.title} ${r.w}x${r.h} ${Math.round(r.text * 100)}%`;
+      try {
+        await s.load();
+        await s.openExercise(r.title);
+        await s.wait(400);
+        const main = s.ov().locator('.btn-primary').last();
+        const tap = async loc => {
+          await loc.evaluate(el => {
+            const sc = el.closest('.exercise-scroll');
+            const v = sc.getBoundingClientRect(), b = el.getBoundingClientRect();
+            if (b.bottom > v.bottom) sc.scrollTop += b.bottom - v.bottom + 4;
+            else if (b.top < v.top) sc.scrollTop -= v.top - b.top + 4;
+          });
+          await s.wait(60);
+          await loc.tap();
+        };
+        if (r.title === 'Brief Body Scan') await tap(s.btn('Begin body scan', s.ov()));
+        const steps = [];
+        for (let i = 0; i < 7; i++) {
+          await s.wait(250);
+          steps.push(await main.evaluate(b => {
+            const sc = b.closest('.exercise-scroll');
+            const v = sc.getBoundingClientRect(), r = b.getBoundingClientRect();
+            const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            const back = sc.querySelector('.step-back');
+            return {
+              // What it says (not the unseen longer label that holds its room).
+              label: [...b.querySelectorAll('span:not([aria-hidden])')].filter(x => !x.children.length).map(x => x.textContent).join('') || b.textContent.trim(),
+              top: Math.round(r.top - v.top), bottom: Math.round(r.bottom - v.top),
+              inPage: Math.round(r.top - v.top + sc.scrollTop),
+              back: back ? Math.round(back.getBoundingClientRect().top - v.top + sc.scrollTop) : null,
+              seen: r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5 && !!hit && (hit === b || b.contains(hit)),
+            };
+          }));
+          await tap(main);
+        }
+        const same = xs => new Set(xs).size === 1;
+        const later = steps.slice(1);
+        if (!same(steps.map(x => x.inPage)) || !same(later.map(x => `${x.top}-${x.bottom}`)) || !same(later.map(x => x.back)) || !/^Complete/.test(steps[6].label)) {
+          moved.push(`${where}: in the page ${steps.map(x => x.inPage).join(',')}; on screen ${steps.map(x => `${x.top}-${x.bottom}`).join(',')}; Back ${steps.map(x => x.back).join(',')}`);
+        }
+        if (later.some(x => !x.seen)) unseen.push(`${where}: ${later.map(x => x.seen ? 1 : 0).join('')}`);
+      } catch (e) {
+        moved.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check('The Observer Self and the Brief Body Scan at 100-200% text on 320x640, 360x640 and 412x915: Continue (then Complete) is in the same place on every step, and Back on every step it is there', moved.length === 0, moved.slice(0, 3).join('; '));
+    check('… and from the second step on, Continue is whole on the screen, taking its own tap, without scrolling', unseen.length === 0, unseen.slice(0, 4).join('; '));
+  }
+
   // ── Stepping back within an exercise keeps what was written; the round button leaves
   {
     const page = await open(browser, 360, 640, errors);
@@ -768,6 +943,56 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     check('… while a circle still ticked is kept, with the note', await ov(page).locator('.draft-note').count() === 1 &&
       await ov(page).locator('button.sense-check[aria-pressed="true"]').count() === 1 && await circle.getAttribute('aria-pressed') === 'false');
     await page.close();
+  }
+
+  // ── A written exercise opened again with what was written says so on its first screen: 'You're back
+  //    where you left off' and 'Start again' come straight under the title, whole and taking their
+  //    own tap, as it opens (nothing scrolled), at 200% text on a 360x640 phone too. With the layout
+  //    capture's text size.
+  {
+    const C = require('../layout/capture.cjs');
+    const runs = [];
+    for (const title of ['5-4-3-2-1 Grounding', 'Leaves on a Stream', 'Thought Labeling', 'Name the Story', 'Make Room', 'Soften and Allow', 'Coming Back to Now', 'One Small Step']) {
+      for (const [w, h, text] of [[360, 640, 2], [320, 640, 1.5], [412, 915, 2], [360, 640, 1]]) runs.push({ title, w, h, text });
+    }
+    const late = [];
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      const s = C.sceneApi(c);
+      const where = `${r.title} ${r.w}x${r.h} ${Math.round(r.text * 100)}%`;
+      try {
+        await s.load();
+        await s.openExercise(r.title);
+        await s.wait(300);
+        await s.ov().locator('textarea, input[type="text"], input:not([type])').first().fill('Something kept');
+        await s.wait(100);
+        await s.ov().locator('.back-btn').click();
+        await s.wait(300);
+        await s.openExercise(r.title);
+        await s.wait(400);
+        const m = await s.page.evaluate(() => {
+          const sc = document.querySelector('.exercise-modal .exercise-scroll');
+          const v = sc.getBoundingClientRect();
+          const said = [...sc.querySelectorAll('p')].find(p => /where you left off/.test(p.textContent));
+          const again = [...sc.querySelectorAll('button')].find(b => b.textContent.trim() === 'Start again');
+          const seen = el => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            return r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5 && !!hit && (hit === el || el.contains(hit));
+          };
+          return { scrollTop: sc.scrollTop, said: seen(said), again: seen(again) };
+        });
+        if (m.scrollTop !== 0 || !m.said || !m.again) late.push(`${where}: ${JSON.stringify(m)}`);
+      } catch (e) {
+        late.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("the eight written exercises opened again (100% and 200% text on 360x640, 150% on 320x640, 200% on 412x915): 'You're back where you left off' and 'Start again' are whole on the first screen", late.length === 0, late.slice(0, 4).join('; '));
   }
 
   check('no page errors', errors.length === 0, errors.join('; '));

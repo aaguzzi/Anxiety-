@@ -1184,7 +1184,8 @@ const EXERCISES = [
     await s.shot('ex-body-scan');
     await s.tap(s.btn('Begin body scan', s.ov()));
     for (let i = 0; i < 2; i++) await s.tap(s.btn('Continue', s.ov()));
-    await s.text('Chest & shoulders');
+    // The step's count: every region's name is also on the page, unseen, holding the room.
+    await s.text('3 of 7');
     await s.shot('ex-body-scan-region');
     for (let i = 0; i < 4; i++) await s.tap(s.btn('Continue', s.ov()));
     await s.tap(s.btn('Complete scan', s.ov()));
