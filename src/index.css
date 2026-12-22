@@ -440,7 +440,7 @@ html, body, #root {
 /* Close enough together that 'Begin' is on the first screen of a small phone, under the circle,
    so the screen does not change shape when the exercise starts. */
 /* At large text on a short screen the exercise sets --scene-gap, --scene-top and --ring-zoom so
-   that Begin, and then Pause and Stop, are on the first screen (useFirstScreen). */
+   that Begin, and then Pause and Stop, are on the first screen (useBreathingLayout). */
 .breathing-scene {
   display: flex;
   flex-direction: column;
@@ -449,17 +449,70 @@ html, body, #root {
   padding: var(--scene-top, 8px) 0 24px;
 }
 
-/* In the Toolbox the scene reaches up, unseen, to the top of the exercise (over its title and
-   subtitle), and the circle is as far down in it as that, so its parts are where they always were.
-   Begin's bar, with all that is needed to start in it, can then be pinned whole to the bottom of the
-   screen even where it is taller than the room left under the title (200% text on a short phone):
-   over the title, rather than with Begin below the screen. Only the scene's own parts take taps. */
-.exercise-modal .breathing-scene {
-  margin-top: -100vh;
+/* A Toolbox exercise's words under the circle: before Begin and once started, one over the other,
+   the other unseen, so both take the room of the taller and the bar under them stays in one place
+   (BreathingWords). What is needed to start sits at the bottom of its room, just above Begin. */
+.breathing-words {
+  display: grid;
+  align-self: stretch;
+}
+.breathing-words > * { grid-area: 1 / 1; }
+.breathing-words-room { visibility: hidden; pointer-events: none; }
+.breathing-ready,
+.breathing-running {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--scene-gap, 20px);
+}
+.breathing-ready > .breathing-need { margin-top: auto; }
+/* Unseen, only to say how tall the count and the breath's name are (useBreathingLayout). */
+.breathing-count-probe,
+.breathing-name-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
   pointer-events: none;
 }
-.exercise-modal .breathing-scene > .breathing-stage { margin-top: 100vh; }
-.exercise-modal .breathing-scene > * { pointer-events: auto; }
+.breathing-name-probe {
+  right: 0;
+  display: flex;
+  justify-content: center;
+  text-align: center;
+}
+/* Where large text needs the room (useBreathingLayout): 'Ready' and what the exercise is wait for
+   Begin (measured where they would be, unseen); and on a short phone at the largest text, the circle
+   waits too, and the bar is held at the bottom of the screen (the scene is at least as tall as the
+   screen under the circle's top), with what is needed to start just under the title. */
+.breathing-quiet .breathing-ready > :not(.breathing-need) {
+  position: absolute;
+  left: 0;
+  right: 0;
+  visibility: hidden;
+}
+.breathing-compact:not(.is-running) > .breathing-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  visibility: hidden;
+}
+.breathing-compact { min-height: calc(var(--scene-room, 0px) + var(--scene-top, 8px) + 12px); }
+.exercise-modal .breathing-compact > .breathing-controls { margin-top: auto; }
+.breathing-compact .breathing-ready > .breathing-need { margin-top: 0; }
+/* And where that is not enough (phones 600px high or less, at the largest text), the breath's name
+   is set smaller (as in SOS), and the subtitle is not shown (still read by a screen reader; its
+   margin kept), so what to do now, the count and what is needed to start stay in view. */
+.exercise-scroll.breathing-bare .exercise-subtitle {
+  height: 0;
+  overflow: hidden;
+}
+.breathing-small .breathing-running .breathing-phase-label,
+.breathing-small .breathing-running .breathing-phase-label-room,
+.breathing-name-probe.is-small .breathing-phase-label,
+.breathing-name-probe.is-small .breathing-phase-label-room { font-size: 20px; }
 
 /* The ring is at most 200px (the circle's largest size plus 40). */
 .breathing-ring-wrap {
@@ -521,7 +574,7 @@ html, body, #root {
 /* Keeps its place between phases and while paused. */
 .breathing-countdown.is-hidden { visibility: hidden; }
 /* In the middle of the circle: in SOS, and in the Toolbox where large text on a short screen leaves
-   no room for it under the words (useStartView). At large text it is drawn smaller, just enough to
+   no room for it under the words (useBreathingLayout). At large text it is drawn smaller, just enough to
    stay inside the circle at its smallest in SOS, and inside the ring around it at rest in the
    Toolbox (--count-fit, from useFitInside): a transform, which the phone's text size does not
    change. Over the ring, not in it, so the ring's zoom does not shrink it as well. */
@@ -533,17 +586,8 @@ html, body, #root {
   margin: 0;
   pointer-events: none;
 }
-/* An unseen copy over the scene, as wide as it, that only says how tall what starting brings will be
-   (the Sigh's breath names, words and count). */
+/* What waits unseen is measured in place, inside the scene. */
 .breathing-scene { position: relative; }
-.breathing-phase.breathing-measure {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
 
 .breathing-phase-detail,
 .breathing-phase-detail-room {
@@ -566,7 +610,7 @@ html, body, #root {
   min-width: 180px;
 }
 
-/* What the Sigh's breaths are, said with Begin in its bar before it starts. */
+/* What the Sigh's breaths are, said just above Begin before it starts. */
 .breathing-ready-words {
   margin: 0;
   font-size: 14px;
@@ -2659,13 +2703,13 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   z-index: 1;
   align-self: stretch;
   justify-content: center;
-  margin: -8px -24px -12px;
-  padding: 8px 24px 12px;
+  margin: -4px -24px -12px;
+  padding: 4px 24px 12px;
   background: var(--bg);
 }
-/* The words they cover then fade into them, rather than being cut across. Within the gap above them
-   when nothing is under them; while pinned over the words (useBottomBar), over a whole line of them, so
-   a line cut by the bar reads as going on under it. */
+/* What scrolls under them fades into them, rather than being cut across, within the gap above them
+   (from the words' bottom edge where the exercise lays them out). The exercise keeps its words clear
+   of the bar and this fade wherever it puts them (useBreathingLayout). */
 .exercise-modal .breathing-controls::before {
   content: '';
   position: absolute;
@@ -2676,21 +2720,11 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
   pointer-events: none;
 }
-.exercise-modal .breathing-controls[data-pinned]::before { height: max(calc(var(--scene-gap, 20px) - 4px), 1.5em); }
 
 /* Pause is as wide as Resume (PauseButton), so Stop keeps its place beside it. Begin is as wide as
    it always was. */
 .breathing-controls .btn { min-width: 120px; }
 .breathing-controls .breathing-start-btn { min-width: 180px; }
-
-/* Before Begin, the bar holds what is needed to start (the breath-hold choice and what it is for, or
-   what the Sigh's breaths are) above Begin, one under the other, the same distance apart as the
-   scene's parts; wherever Begin is pinned, they are pinned with it. Pause and Stop are side by side. */
-.breathing-controls.breathing-start-bar {
-  flex-direction: column;
-  align-items: center;
-  gap: var(--scene-gap, 20px);
-}
 
 /* The Observer Self's and the Brief Body Scan's Continue: in one place from the first step to the
    last (the words above it take the room of the longest), and where that place is below the screen,

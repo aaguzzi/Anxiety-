@@ -6,7 +6,9 @@ const { chromium } = require('playwright');
 // started keep Pause and Stop on screen and in one place (at 200% too; Stop does not move sideways
 // when Pause becomes Resume), with the circle, what to do now and the count in view above them in
 // every phase (at 150-200% text, the count in the circle where there is no room for it under the
-// words, never drawn smaller than at 100% text); Make Room's questions are words above their boxes,
+// words, never drawn smaller than at 100% text); their bar is one bar from before Begin to after
+// Stop (the same top and height, Begin in the row Pause and Stop take and back there after Stop),
+// with nothing needed under it or its fade, and the title never shown cut through; Make Room's questions are words above their boxes,
 // in full at 200% text, and the written exercises' boxes are three lines tall at any text size;
 // Leaves on a Stream shows the whole thought on its leaf; no exercise slides sideways at large text
 // or on a narrow phone; a closing screen opens at its top and counts the practice as soon as it
@@ -120,7 +122,8 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       const hold = await place(page, '.exercise-modal .hold-toggle');
       if (!begin || begin.bottom > begin.height) late.push(`${title}: Begin at ${JSON.stringify(begin)}`);
       if (hold && (hold.bottom > begin.top || hold.bottom > hold.height)) late.push(`${title}: 'Skip the breath-holds' not above Begin on screen`);
-      const label = await ov(page).locator('.breathing-phase:not(.breathing-measure) .breathing-phase-label').textContent();
+      // The words shown before Begin (not the unseen copy keeping the room of the words once started).
+      const label = await ov(page).locator('.breathing-words > .breathing-ready .breathing-phase-label').textContent();
       if (label !== 'Ready') late.push(`${title}: says '${label}' before Begin`);
       if (w === 360 && k === 1) await noteColours(page, title);
       if (w === 360 && k === 1 && title === 'Physiological Sigh') await page.screenshot({ path: `${OUT}/e01-sigh-ready-360.png` });
@@ -440,6 +443,143 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     check('at 100% and 130% text, starting does not scroll the exercise (all of it was already in view)', scrolledAtSmall.length === 0, scrolledAtSmall.join('; '));
   }
 
+  // ── One bar for Begin, and then for Pause and Stop, from before Begin to after Stop, at 100-200%
+  //    text on four phones and at 200% on two short ones (with the layout capture's text size):
+  //    drawn at the same top and the same height before Begin, in every phase of a whole cycle,
+  //    paused and after Stop; Begin in the row Pause and Stop then take (the same top and height,
+  //    centred where they are centred), and back in the same place after Stop. Nothing the bar's
+  //    fade reaches over: before Begin, what is needed to start (the breath-hold choice and its
+  //    note, the Sigh's words on what to do); once started and paused, the breath's name, what to do
+  //    now, the count and how far through ('Cycle 1 of 4'), all in view between the top of the
+  //    screen and the fade above the bar. The title and the subtitle are never shown cut through
+  //    their lines, before Begin, once started, paused or after Stop (at large text they may be
+  //    scrolled wholly out of view once started).
+  {
+    const C = require('../layout/capture.cjs');
+    const PHASES = {
+      'Box Breathing': ['Breathe in', 'Hold', 'Breathe out', 'Hold'],
+      '4-7-8 Breathing': ['Breathe in', 'Hold', 'Breathe out slowly'],
+      'Physiological Sigh': ['First inhale', 'Top-up inhale', 'Long exhale'],
+    };
+    // The screen as it is now: the bar, its buttons, and each line of the words against the top of
+    // the screen and the top of the bar's fade.
+    const snap = () => {
+      const q = sel => document.querySelector(`.exercise-modal ${sel}`);
+      const sc = q('.exercise-scroll');
+      const view = sc.getBoundingClientRect();
+      const bar = q('.breathing-controls');
+      const b = bar.getBoundingClientRect();
+      const fadeTop = Math.min(b.top, view.bottom) - (parseFloat(getComputedStyle(bar, '::before').height) || 0);
+      const R = x => Math.round(x);
+      const rect = el => { if (!el) return null; const r = el.getBoundingClientRect(); return [R(r.left), R(r.top), R(r.right), R(r.bottom)]; };
+      const button = name => [...bar.querySelectorAll('button')].find(x => x.textContent.trim() === name);
+      // The lines of an element's text, as drawn (each line once, less what a box around it that
+      // clips what overflows it leaves out: the subtitle where it is not shown).
+      const lines = el => {
+        const out = [];
+        if (!el) return out;
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          if (!n.textContent.trim() || getComputedStyle(n.parentElement).visibility === 'hidden') continue;
+          const clips = [];
+          for (let a = n.parentElement; a && a !== sc; a = a.parentElement) if (getComputedStyle(a).overflowY !== 'visible') clips.push(a.getBoundingClientRect());
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const r of range.getClientRects()) {
+            const t = Math.max(r.top, ...clips.map(c => c.top)), bt = Math.min(r.bottom, ...clips.map(c => c.bottom));
+            if (r.width >= 1 && bt - t >= 1 && !out.some(o => Math.abs(o[0] - t) < 1)) out.push([t, bt]);
+          }
+        }
+        return out;
+      };
+      // Whole between the top of the screen and the bar's fade (1px for rounding).
+      const clear = el => { const ls = lines(el); return ls.length > 0 && ls.every(([t, bt]) => t >= view.top - 1 && bt <= fadeTop + 1); };
+      const words = q('.breathing-words > :is(.breathing-ready, .breathing-running)');
+      const shown = sel => words && words.querySelector(sel);
+      const count = [...document.querySelectorAll('.exercise-modal .breathing-countdown')].find(e => !e.closest('.breathing-words-room, .breathing-count-probe'));
+      const c = count && count.getBoundingClientRect();
+      // Cut: a line partly above the top of the screen.
+      const cut = el => lines(el).some(([t, bt]) => t < view.top - 1 && bt > view.top + 1);
+      return {
+        bar: [R(b.top), R(b.height)],
+        begin: rect(button('Begin')), pause: rect(bar.querySelector('.btn-secondary')), stop: rect(button('Stop')),
+        need: [...(words ? words.querySelectorAll('.breathing-need') : [])].map(clear),
+        name: clear(shown('.breathing-phase-label')), detail: shown('.breathing-phase-detail') ? clear(shown('.breathing-phase-detail')) : null,
+        cycle: clear(shown('.breathing-cycle-info')),
+        count: !!c && c.top >= view.top - 1 && c.bottom <= fadeTop + 1,
+        cut: [cut(q('.exercise-title')) && 'title', cut(q('.exercise-subtitle')) && 'subtitle'].filter(Boolean),
+      };
+    };
+    const runs = [];
+    for (const title of Object.keys(PHASES)) {
+      for (const [w, h] of [[320, 640], [360, 640], [360, 780], [412, 915]]) {
+        for (const text of [1, 1.3, 1.5, 2]) runs.push({ title, w, h, text });
+      }
+      runs.push({ title, w: 320, h: 570, text: 2 }, { title, w: 360, h: 568, text: 2 });
+    }
+    const moved = [], row = [], back = [], covered = [], cut = [];
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      const s = C.sceneApi(c);
+      const where = `${r.title} ${r.w}x${r.h} ${Math.round(r.text * 100)}%`;
+      try {
+        await s.load();
+        await s.openExercise(r.title);
+        await s.wait(400);
+        const shots = [['before Begin', await s.page.evaluate(snap)]];
+        const first = shots[0][1];
+        if (!first.need.length || first.need.some(x => !x)) covered.push(`${where}, before Begin: what is needed to start`);
+        // A person's tap on Begin where it is drawn.
+        await s.btn('Begin', s.ov()).tap();
+        const want = PHASES[r.title];
+        for (let i = 0; i < want.length; i++) {
+          await s.ticks({ frozen: false, scale: 8 });
+          await s.until(lab => {
+            const l = document.querySelector('.exercise-modal .breathing-words > .breathing-running .breathing-phase-label');
+            const n = [...document.querySelectorAll('.exercise-modal .breathing-countdown')].find(e => !e.closest('.breathing-words-room'));
+            return l && l.textContent === lab && n && !n.classList.contains('is-hidden');
+          }, want[i], 20000);
+          await s.ticks({ frozen: true });
+          await s.wait(150);
+          shots.push([want[i], await s.page.evaluate(snap)]);
+          await s.ticks({ frozen: false, scale: 8 });
+          await s.until(lab => document.querySelector('.exercise-modal .breathing-words > .breathing-running .breathing-phase-label').textContent !== lab, want[i], 20000);
+        }
+        await s.ticks({ frozen: true });
+        await s.btn('Pause', s.ov()).tap();
+        await s.wait(150);
+        shots.push(['paused', await s.page.evaluate(snap)]);
+        await s.btn('Stop', s.ov()).tap();
+        await s.wait(400);
+        shots.push(['after Stop', await s.page.evaluate(snap)]);
+        for (const [when, m] of shots) {
+          if (m.bar[0] !== first.bar[0] || m.bar[1] !== first.bar[1]) moved.push(`${where}, ${when}: bar at ${m.bar.join('+')}, ${first.bar.join('+')} before Begin`);
+          if (m.cut.length) cut.push(`${where}, ${when}: ${m.cut.join(', ')}`);
+          if (when === 'after Stop' && first.begin.some((x, i) => Math.abs(x - m.begin[i]) > 1)) back.push(`${where}: Begin at ${m.begin}, ${first.begin} before`);
+          if (m.pause) {
+            // Begin in the row Pause and Stop take: the same top and height, centred where they are.
+            const [bl, bt, br, bb] = first.begin, [pl, pt, , pb] = m.pause, [, st, sr, sb] = m.stop;
+            if (Math.abs(bt - pt) > 1 || Math.abs(bb - pb) > 1 || Math.abs(bt - st) > 1 || Math.abs(bb - sb) > 1 || Math.abs((bl + br) - (pl + sr)) > 2) row.push(`${where}, ${when}: Begin ${first.begin}, Pause ${m.pause}, Stop ${m.stop}`);
+            const hidden = ['name', 'detail', 'count', 'cycle'].filter(k => m[k] === false && !(k === 'count' && when === 'paused'));
+            if (hidden.length) covered.push(`${where}, ${when}: ${hidden.join(', ')}`);
+          }
+        }
+        if (r.title === 'Physiological Sigh' && r.w === 360 && r.h === 640 && r.text === 2) await s.page.screenshot({ path: `${OUT}/e05c-sigh-stopped-360-200.png` });
+      } catch (e) {
+        covered.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check('100-200% text at 320x640, 360x640, 360x780 and 412x915, and 200% at 320x570 and 360x568: the breathing exercises\' bar is drawn at the same top and height before Begin, in every phase, paused and after Stop', moved.length === 0, moved.slice(0, 4).join('; '));
+    check('… Begin is in the row Pause and Stop take (same top and height, centred where they are)', row.length === 0, row.slice(0, 4).join('; '));
+    check('… and is back in the same place after Stop', back.length === 0, back.slice(0, 4).join('; '));
+    check("… nothing is under the bar or its fade: before Begin what is needed to start; once started and paused the breath's name, what to do now, the count and how far through", covered.length === 0, covered.slice(0, 4).join('; '));
+    check('… and the title and subtitle are never shown cut through their lines, before Begin, once started, paused or after Stop', cut.length === 0, cut.slice(0, 4).join('; '));
+  }
+
   // ── Leaves on a Stream: the whole thought is on its leaf, wrapping, inside the stream
   for (const [w, k] of [[360, 1], [320, 1], [360, 2], [320, 2]]) {
     const page = await open(browser, w, 640, errors);
@@ -478,9 +618,11 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     const inhaled = await size();
     check('the Sigh\'s circle grows on the first inhale (it starts small)', inhaled > idle + 30, `${idle} -> ${inhaled}`);
     await btn(page, 'Pause').tap();
-    const paused = await ov(page).locator('.breathing-phase-label').textContent();
+    // The words shown (not the unseen copy keeping the room of the words before Begin).
+    const said = ov(page).locator('.breathing-words > .breathing-running .breathing-phase-label');
+    const paused = await said.textContent();
     await btn(page, 'Resume').tap();
-    const resumed = await ov(page).locator('.breathing-phase-label').textContent();
+    const resumed = await said.textContent();
     check('the Sigh can be paused, and resumes from its first inhale', paused === 'Paused' && resumed === 'First inhale', `${paused} / ${resumed}`);
     await page.evaluate(() => { window.__speed = 40; });
     await page.getByText('Nicely done.').waitFor({ timeout: 10000 });
