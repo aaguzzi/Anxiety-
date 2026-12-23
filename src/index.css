@@ -412,7 +412,9 @@ html, body, #root {
   color: var(--text-1);
   line-height: 1.2;
   margin-bottom: 6px;
-  /* 'Physiological' at large text is wider than a phone: it breaks rather than widening the screen. */
+  /* 'Physiological' at large text is wider than a phone: it breaks rather than widening the screen,
+     with a hyphen where it may (useHyphenated: Blink does not hyphenate a word with a capital letter,
+     even with hyphens: auto). */
   overflow-wrap: break-word;
   hyphens: auto;
 }
@@ -1015,6 +1017,8 @@ html, body, #root {
   font-size: 13px;
   font-weight: 700;
   color: var(--text-1);
+  /* A word wider than the card at large text breaks with a hyphen where it may (useHyphenated), and
+     elsewhere only where a part of it is still wider. */
   overflow-wrap: break-word;
   hyphens: auto;
 }
@@ -2844,10 +2848,12 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
    does not scroll. */
 .main-action[data-pin] .main-action-bar :is(button, a) { scroll-margin-bottom: calc(-1 * var(--action-room, 0px)); }
 
-/* The down arrow that says a screen goes on (below): as large as half the text's height (10px at
-   least, 16px at most, so it grows with the text size but stays in the margin), its middle 12px
-   from the screen's edge, in the scroll area's 24px margin, where no words go. */
-.main-action {
+/* The down arrow that says a screen goes on (below, or under a held bar): as large as half the
+   text's height (10px at least, 16px at most, so it grows with the text size but stays in the
+   margin), its middle 12px from the screen's edge, in the scroll area's 24px margin, where no words
+   go. The same on a Toolbox breathing exercise's bar (.breathing-controls). */
+.main-action,
+.breathing-controls {
   --arrow: clamp(10px, 0.5em, 16px);
   --arrow-line: max(2px, 0.1em);
 }
@@ -2856,7 +2862,10 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
    Where they go on under it, a line along its top, with the down arrow at its right end, says so
    (data-more="under"), and what it cuts fades into it: from the last line whole above it (--fade,
    MainAction), at most a line and a half, so no line that can be read is washed out; and not to
-   solid, so a ghost of the line it cuts still shows that the words go on. */
+   solid, so a ghost of the line it cuts still shows that the words go on. A Toolbox breathing
+   exercise's bar, held at the bottom of the screen before Begin, says the same while the ACT card
+   is wholly under it (BreathingBar): the same line and arrow, over its own fade, which nothing is
+   under. */
 .main-action[data-more="under"] > .main-action-bar::before {
   content: '';
   position: absolute;
@@ -2867,8 +2876,10 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   background: linear-gradient(to bottom, rgba(240, 237, 232, 0), rgba(240, 237, 232, 0.75)); /* --bg, clear to 3/4 */
   pointer-events: none;
 }
-.main-action[data-more="under"] > .main-action-bar { box-shadow: inset 0 1px 0 var(--more-line); }
-.main-action[data-more="under"] > .main-action-bar::after {
+.main-action[data-more="under"] > .main-action-bar,
+.exercise-modal .breathing-controls[data-more="under"] { box-shadow: inset 0 1px 0 var(--more-line); }
+.main-action[data-more="under"] > .main-action-bar::after,
+.exercise-modal .breathing-controls[data-more="under"]::after {
   content: '';
   position: absolute;
   right: calc(12px - var(--arrow) / 2);

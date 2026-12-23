@@ -11,7 +11,9 @@ const { chromium } = require('playwright');
 // with nothing needed under it or its fade, and the title never shown cut through; wherever their
 // page scrolls before Begin, that bar is held at the bottom of the screen at every scroll position,
 // so Begin turns into Pause and Stop under the finger however far the page is scrolled, and Stop
-// (also after 'Go again') puts the page back where it opens; Make Room's questions are words above their boxes,
+// (also after 'Go again') puts the page back where it opens, and before Begin it says the page goes
+// on under it while the ACT card is wholly under it; no word of an exercise's title or a Values
+// Compass area's name is split without a hyphen at large text; Make Room's questions are words above their boxes,
 // in full at 200% text, and the written exercises' boxes are three lines tall at any text size;
 // Leaves on a Stream shows the whole thought on its leaf; no exercise slides sideways at large text
 // or on a narrow phone; a closing screen opens at its top and counts the practice as soon as it
@@ -595,7 +597,12 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
   //    (the circle from its top in view); Stop puts Begin back in that place and the page where it
   //    opens. After the closing screen's 'Go again' (scrolled to, as a person does), Pause and Stop
   //    are in that place too, shown the same way, and Stop puts the page back where it opens, the
-  //    title where it was.
+  //    title where it was. Before Begin, wherever the bar is held at the bottom, the page says it
+  //    goes on under the bar while the ACT card is wholly under it (the line along the bar's top and
+  //    the down arrow of a screen's main action held over its words, data-more="under", the arrow in
+  //    the right-hand margin, clear of every word), and not once any of the card is in view above
+  //    the bar (scrolled to it, or to the end), nor once started; Stop brings it back; where nothing
+  //    scrolls, it is never shown.
   {
     const C = require('../layout/capture.cjs');
     const look = () => {
@@ -606,11 +613,50 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       const rect = el => { if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.left), R(r.top), Math.round(r.right), R(r.bottom)]; };
       const button = name => [...bar.querySelectorAll('button')].find(x => x.textContent.trim() === name);
       const title = sc.querySelector('.exercise-title').getBoundingClientRect();
+      // The 'goes on under the bar' cue on the breathing bar: whether it is set, whether the ACT card is
+      // wholly under the bar (none of it above the bar's top), and what is wrong with how it is drawn:
+      // the line along the bar's top and the arrow (in the screen's right-hand 24px margin, above the
+      // bar, over no word), the same as a screen's main action's (MainAction).
+      const cue = () => {
+        const card = sc.querySelector('.exercise-rationale').getBoundingClientRect();
+        const b = bar.getBoundingClientRect();
+        const on = bar.getAttribute('data-more') === 'under';
+        const bad = [];
+        if (on) {
+          const cs = getComputedStyle(bar), a = getComputedStyle(bar, '::after');
+          // The line: 1px of --more-line along the bar's top, inside it.
+          const probe = document.createElement('i');
+          probe.style.color = 'var(--more-line)';
+          document.body.appendChild(probe);
+          const line = getComputedStyle(probe).color;
+          probe.remove();
+          if (!cs.boxShadow.includes(`${line} 0px 1px 0px`) || !/inset/.test(cs.boxShadow)) bad.push(`line ${cs.boxShadow}, not ${line} along its top`);
+          const w = parseFloat(a.width), right = parseFloat(a.right), bottom = parseFloat(a.bottom);
+          if (a.content === 'none' || !(w >= 10)) bad.push(`arrow ${a.content} ${a.width}`);
+          // Turned 45 degrees: as wide and as tall as its diagonal, about its middle.
+          const half = w * Math.SQRT1_2, cx = b.right - right - w / 2, cy = b.bottom - bottom - w / 2;
+          const box = { left: cx - half, right: cx + half, top: cy - half, bottom: cy + half };
+          if (box.right > v.right + 0.5 || box.left < v.right - 24 - 0.5) bad.push(`arrow ${Math.round(box.left)}-${Math.round(box.right)}, outside the right-hand margin ${Math.round(v.right - 24)}-${Math.round(v.right)}`);
+          if (box.bottom > b.top + 0.5 || box.top < v.top) bad.push(`arrow ${Math.round(box.top)}-${Math.round(box.bottom)} not just above the bar's top ${Math.round(b.top)}`);
+          const range = document.createRange();
+          const tw = document.createTreeWalker(sc, NodeFilter.SHOW_TEXT);
+          while (tw.nextNode()) {
+            const n = tw.currentNode, el = n.parentElement;
+            if (!n.textContent.trim() || bar.contains(el) || getComputedStyle(el).visibility !== 'visible') continue;
+            range.selectNodeContents(n);
+            for (const r of range.getClientRects()) {
+              if (r.width > 0 && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top) bad.push(`arrow over '${n.textContent.trim().slice(0, 20)}'`);
+            }
+          }
+        }
+        return { on, under: card.top > b.top - 0.5, cardTop: Math.round(card.top - v.top), barTop: Math.round(b.top - v.top), bad };
+      };
       return {
         scroll: Math.round(sc.scrollTop), max: sc.scrollHeight - sc.clientHeight, screen: Math.round(v.height),
         bar: rect(bar), inScene: !!bar.closest('.breathing-scene'),
         begin: rect(button('Begin')), pause: rect(bar.querySelector('.btn-secondary')), stop: rect(button('Stop')),
         ringTop: R(sc.querySelector('.breathing-ring-wrap').getBoundingClientRect().top), title: [R(title.top), R(title.bottom)],
+        cue: cue(),
       };
     };
     const to = (page, where) => page.evaluate(where => {
@@ -631,8 +677,17 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       }
       runs.push({ title, w: 320, h: 570, text: 2 }, { title, w: 360, h: 568, text: 2 }, { title, w: 300, h: 600, text: 2 });
     }
-    const unheld = [], moved = [], notBack = [], shown = [], again = [];
-    let held = 0, still = 0, lifted = 0;
+    const unheld = [], moved = [], notBack = [], shown = [], again = [], cues = [];
+    let held = 0, still = 0, lifted = 0, cued = 0, uncued = 0;
+    // The cue as it should be: set exactly while the ACT card is wholly under the bar held at the
+    // bottom before Begin (`idle`), and drawn as it should be.
+    const cueRight = (where, m, idle) => {
+      const want = idle && m.max > 0 && m.cue.under;
+      if (m.cue.on !== want) cues.push(`${where}: the cue ${m.cue.on ? 'shown' : 'not shown'}, the ACT card's top at ${m.cue.cardTop}, the bar's at ${m.cue.barTop}${idle ? '' : ', started'}`);
+      for (const b of m.cue.bad) cues.push(`${where}: ${b}`);
+      if (m.cue.on) cued++;
+      else if (idle && m.max > 0) uncued++;
+    };
     const one = async r => {
       const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
       const s = C.sceneApi(c);
@@ -643,14 +698,27 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         await s.wait(400);
         const o = await s.page.evaluate(look);
         if (o.scroll > 0) lifted++;
+        cueRight(`${where}, as it opens`, o, true);
+        if (o.max > 0 && !o.cue.on && o.cue.under) cues.push(`${where}: as it opens, the page goes on under the bar with nothing to say so`);
         // Where the page scrolls, the bar is at the bottom of the screen at every scroll position.
         if (o.max > 0) {
           held++;
+          // Scrolled a little (the card still under the bar), to just where it comes up from under
+          // the bar, half way and to the end.
+          const comes = o.scroll + Math.max(0, o.cue.cardTop - o.cue.barTop);
+          for (const [pos, at] of [['a little', o.scroll + 20], ['where the card comes up', comes - 1], ['just past it', comes + 2]]) {
+            if (at > o.max || at < 0) continue;
+            await s.page.evaluate(at => { document.querySelector('.exercise-modal .exercise-scroll').scrollTop = at; }, at);
+            await s.wait(80);
+            cueRight(`${where}, scrolled ${pos} (${at})`, await s.page.evaluate(look), true);
+          }
           for (const pos of ['half', 'end']) {
             await to(s.page, pos);
             await s.wait(80);
             const m = await s.page.evaluate(look);
             if (!same(m.bar, o.bar) || Math.abs(m.bar[3] - m.screen) > 1) unheld.push(`${where}: bar at ${o.bar} as it opens, ${m.bar} scrolled to ${pos} (${m.scroll}), the screen ${m.screen} high`);
+            cueRight(`${where}, scrolled to the ${pos}`, m, true);
+            if (pos === 'end' && m.cue.on) cues.push(`${where}: scrolled to the end, the cue still shown`);
           }
           if (Math.abs(o.bar[3] - o.screen) > 1) unheld.push(`${where}: the page scrolls ${o.max}px, the bar at ${o.bar} as it opens, the screen ${o.screen} high`);
         } else {
@@ -666,6 +734,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
           await s.btn('Begin', s.ov()).tap();
           await s.wait(250);
           const b = await s.page.evaluate(look);
+          cueRight(`${where}, started scrolled to the ${pos}`, b, false);
           if (!inRow(a.begin, b)) moved.push(`${where}, Begin tapped scrolled to the ${pos}: Begin ${a.begin}, then Pause ${b.pause}, Stop ${b.stop}`);
           if (b.ringTop < -1) shown.push(`${where}, started scrolled to the ${pos}: the circle's top at ${b.ringTop}`);
           if (started === null) started = b.scroll;
@@ -673,6 +742,8 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
           await s.btn('Stop', s.ov()).tap();
           await s.wait(250);
           const e = await s.page.evaluate(look);
+          cueRight(`${where}, stopped, started scrolled to the ${pos}`, e, true);
+          if (e.cue.on !== o.cue.on) cues.push(`${where}, stopped, started scrolled to the ${pos}: the cue ${e.cue.on ? 'shown' : 'not shown'}, ${o.cue.on ? 'shown' : 'not shown'} as it opens`);
           if (!same(e.begin, o.begin) || Math.abs(e.scroll - o.scroll) > 1) notBack.push(`${where}, started scrolled to the ${pos}: after Stop Begin at ${e.begin} and the page at ${e.scroll}; ${o.begin} and ${o.scroll} as it opens`);
         }
         // To the end, and 'Go again' from the closing screen.
@@ -697,6 +768,11 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         const e = await s.page.evaluate(look);
         if (!same(e.begin, o.begin) || Math.abs(e.scroll - o.scroll) > 1 || !same(e.title, o.title)) again.push(`${where}, Go again then Stop: Begin at ${e.begin}, the page at ${e.scroll}, the title at ${e.title}; ${o.begin}, ${o.scroll} and ${o.title} as it opens`);
         if (r.title === 'Box Breathing' && r.w === 360 && r.h === 640 && r.text === 2) await s.page.screenshot({ path: `${OUT}/e05d-box-again-stopped-360-200.png` });
+        if (r.title === 'Box Breathing' && r.w === 360 && r.h === 640 && r.text === 1) {
+          await to(s.page, 'start');
+          await s.wait(100);
+          await s.page.screenshot({ path: `${OUT}/e05e-box-card-under-cue-360.png` });
+        }
       } catch (e) {
         moved.push(`${where}: ${String(e.message).split('\n')[0]}`);
       }
@@ -711,6 +787,8 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     check('… started from the end of the page, it is shown as when started from where it opens (the circle from its top in view)', shown.length === 0, shown.slice(0, 4).join('; '));
     check('… Stop puts Begin back in its place and the page where it opens, however it was scrolled', notBack.length === 0, notBack.slice(0, 4).join('; '));
     check("… after the closing screen's 'Go again', Pause and Stop are in Begin's place, and Stop puts the page back where it opens (also where it opens scrolled by whole lines of the title)", again.length === 0 && lifted > 0, [`${lifted} opened lifted`, ...again.slice(0, 4)].join('; '));
+    check("… before Begin, where the bar is held at the bottom, the page says it goes on under the bar (its line and down arrow, in the right-hand margin over no word) while the ACT card is wholly under it, as it opens and scrolled a little; not once any of the card is above the bar, nor once started; back after Stop; never where nothing scrolls",
+      cues.length === 0 && cued >= 40, [`${cued} cued, ${uncued} held with the card in view`, ...cues.slice(0, 4)].join('; '));
   }
 
   // ── Leaves on a Stream: the whole thought is on its leaf, wrapping, inside the stream
@@ -1463,6 +1541,102 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     let next = 0;
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
     check("the eight written exercises opened again (100% and 200% text on 360x640, 150% on 320x640, 200% on 412x915): 'You're back where you left off' and 'Start again' are whole on the first screen", late.length === 0, late.slice(0, 4).join('; '));
+  }
+
+  // ── No word split without a hyphen: every exercise's title, and the Values Compass's areas on
+  //    their cards, at 130% text on 320x640 and at 200% on 320x640, 360x640 and 412x915, in the
+  //    test browser's fonts and in Android's (Roboto, android-fonts.cjs). A word wider than its line
+  //    breaks only with a hyphen drawn at the end of the line (where it may: useHyphenated, or where
+  //    the browser hyphenates it), or after a dash; and a word that fits on a line of its own is never
+  //    hyphenated ('Box' over 'Breathing', not 'Box Breath-' over 'ing').
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const TITLES = ['Box Breathing', 'Physiological Sigh', '4-7-8 Breathing', '5-4-3-2-1 Grounding', 'Brief Body Scan', 'Leaves on a Stream', 'Thought Labeling',
+      'Name the Story', 'Make Room', 'Soften and Allow', 'Values Compass', 'The Observer Self', 'Coming Back to Now', 'One Small Step'];
+    // Each word of the elements' text that is on more than one line, as laid out: where it breaks
+    // ('|'), whether a hyphen is drawn there (a box of the next character's at the end of the line
+    // before: a soft hyphen taken, or the browser's own), and whether it would have fitted whole on a
+    // line of its own.
+    const breaks = sel => {
+      const out = [];
+      const range = document.createRange();
+      for (const el of document.querySelectorAll(sel)) {
+        if (!el.getClientRects().length) continue;
+        const cs = getComputedStyle(el);
+        const line = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (tw.nextNode()) {
+          const n = tw.currentNode;
+          for (const m of n.textContent.matchAll(/\S+/g)) {
+            let prev = null, shown = '', bare = false, hyphen = false;
+            for (let i = 0; i < m[0].length; i++) {
+              range.setStart(n, m.index + i);
+              range.setEnd(n, m.index + i + 1);
+              const rs = [...range.getClientRects()].filter(r => r.height > 0);
+              const r = rs[rs.length - 1];
+              if (r && prev !== null && r.top > prev + r.height / 2) {
+                const drawn = m[0][i - 1] === '\u00AD' || rs.some(x => x.width > 0 && Math.abs(x.top - prev) < 1);
+                if (drawn) hyphen = true;
+                else if (!/[-–—/]/.test(m[0][i - 1])) bare = true;
+                shown += drawn ? '-|' : '|';
+              }
+              if (m[0][i] !== '\u00AD') shown += m[0][i];
+              if (r) prev = r.top;
+            }
+            if (!shown.includes('|')) continue;
+            let fits = false;
+            if (hyphen) {
+              const probe = document.createElement('span');
+              probe.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap';
+              probe.textContent = m[0].replace(/\u00AD/g, '');
+              el.appendChild(probe);
+              fits = probe.getBoundingClientRect().width <= line;
+              probe.remove();
+            }
+            out.push({ shown, bare, fits, line: Math.round(line) });
+          }
+        }
+      }
+      return out;
+    };
+    const runs = [];
+    for (const [w, h, text] of [[320, 640, 1.3], [320, 640, 2], [360, 640, 2], [412, 915, 2]]) for (const android of [false, true]) runs.push({ w, h, text, android });
+    const split = [], over = [];
+    let words = 0, hyphenated = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      if (r.android) await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c);
+      const where = `${r.w}x${r.h} ${Math.round(r.text * 100)}%${r.android ? ' (Android fonts)' : ''}`;
+      try {
+        await s.load();
+        await s.page.evaluate(() => document.fonts.ready);
+        for (const title of TITLES) {
+          await s.openExercise(title);
+          await s.wait(250);
+          for (const b of await s.page.evaluate(breaks, '.exercise-modal .exercise-title, .exercise-modal .domain-name')) {
+            words++;
+            if (b.shown.includes('-|')) hyphenated++;
+            if (b.bare) split.push(`${where}, ${title}: '${b.shown}' (a line ${b.line}px)`);
+            if (b.fits) over.push(`${where}, ${title}: '${b.shown}' hyphenated, but it fits on a line (${b.line}px)`);
+          }
+          if (title === 'Values Compass' && r.w === 320 && r.text === 2 && r.android) await s.page.screenshot({ path: `${OUT}/e10-values-cards-320-200.png` });
+          if (title === 'Physiological Sigh' && r.w === 360 && r.text === 2 && r.android) await s.page.screenshot({ path: `${OUT}/e10-sigh-title-360-200.png` });
+          await s.tap(s.ov().locator('.back-btn'), 'Close exercise');
+          await s.wait(300);
+        }
+      } catch (e) {
+        split.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("at 130% text on 320x640 and 200% on 320x640, 360x640 and 412x915, in the test fonts and Android's: no word of an exercise's title or a Values Compass area's name is split without a hyphen ('Relationship|s', 'Physiologic|al')",
+      split.length === 0 && hyphenated >= 20, [`${words} words broken, ${hyphenated} with a hyphen`, ...split.slice(0, 4)].join('; '));
+    check('… and a word that fits on a line of its own is not hyphenated', over.length === 0, over.slice(0, 4).join('; '));
   }
 
   check('no page errors', errors.length === 0, errors.join('; '));

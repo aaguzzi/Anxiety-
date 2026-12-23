@@ -12,6 +12,7 @@ import { ObserverSelf, PresentMoment } from './exercises/MindfulnessExercise';
 import OneSmallStep from './exercises/CommittedAction';
 import { PageEndContext, ReachedEndContext, SuspendedContext } from './exercises/CompletionScreen';
 import { Draft, DraftContext } from './exercises/draft';
+import { useHyphenated } from '../hooks/useHyphenated';
 
 type ExerciseComponent = React.FC<{ onComplete: () => void }>;
 
@@ -48,6 +49,7 @@ interface Props {
 
 export default function ExerciseModal({ exercise, onClose, onCloseTap = onClose, onReachedEnd, suspended = false }: Props) {
   const meta = categoryMeta[exercise.category];
+  const [titleRef, title] = useHyphenated<HTMLDivElement>(exercise.title);
   const Component = EXERCISE_MAP[exercise.component];
   const counted = useRef(false);
   // Leaving part way (the round button, the phone's back gesture) keeps what was written and chosen,
@@ -102,7 +104,8 @@ export default function ExerciseModal({ exercise, onClose, onCloseTap = onClose,
         </div>
 
         <div className="exercise-scroll">
-          <div className="exercise-title">{exercise.title}</div>
+          {/* A word wider than the screen at large text breaks with a hyphen. */}
+          <div className="exercise-title" ref={titleRef}>{title}</div>
           <div className="exercise-subtitle">{exercise.subtitle}</div>
           {/* Straight under the title and subtitle, so it is on the first screen at any text size: the
               person learns at once that their answers were kept, and can start again from there. */}

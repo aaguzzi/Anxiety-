@@ -1,6 +1,7 @@
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { StepBack, useStepStart, WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
+import { useHyphenated } from '../../hooks/useHyphenated';
 
 const DOMAINS = [
   { id: 'relationships', emoji: '💞', name: 'Relationships' },
@@ -12,6 +13,13 @@ const DOMAINS = [
   { id: 'family', emoji: '🏠', name: 'Family' },
   { id: 'spirit', emoji: '✨', name: 'Meaning & Spirit' },
 ];
+
+// An area's name on its card: where a word in it is wider than the card at large text on a narrow
+// phone, it breaks with a hyphen.
+function DomainName({ name }: { name: string }) {
+  const [ref, shown] = useHyphenated<HTMLSpanElement>(name);
+  return <span className="domain-name" ref={ref}>{shown}</span>;
+}
 
 export default function ValuesCompass({ onComplete }: ExerciseProps) {
   const [phase, setPhase] = useDraft<'select' | 'intend' | 'done'>('phase', 'select');
@@ -104,7 +112,7 @@ export default function ValuesCompass({ onComplete }: ExerciseProps) {
             onClick={() => toggleDomain(d.id)}
           >
             <span className="domain-emoji" aria-hidden="true">{d.emoji}</span>
-            <span className="domain-name">{d.name}</span>
+            <DomainName name={d.name} />
           </button>
         ))}
       </div>

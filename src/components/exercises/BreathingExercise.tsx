@@ -295,12 +295,19 @@ function useStartScroll(sceneRef: RefObject<HTMLDivElement>, started: boolean, f
  * The bar of a Toolbox breathing exercise: Begin, and then Pause and Stop, in the same row (see
  * useBreathingLayout). Under the words where nothing on the page scrolls; where it does (`foot`),
  * at the very end of the page, after the ACT card, held at the bottom of the screen
- * (.breathing-end, index.css), so it is in the same place at every scroll position.
+ * (.breathing-end, index.css), so it is in the same place at every scroll position. Before Begin
+ * (`idle`), while the ACT card is wholly under it, it says the page goes on under it, as a screen's
+ * main action held over its words does (data-more="under", see useCardUnder).
  */
-function BreathingBar({ fit, barRef, children }: { fit: BreathingFit; barRef: RefObject<HTMLDivElement>; children: React.ReactNode }) {
+function BreathingBar({ fit, idle, barRef, children }: { fit: BreathingFit; idle: boolean; barRef: RefObject<HTMLDivElement>; children: React.ReactNode }) {
   const pageEnd = useContext(PageEndContext);
+  const under = useCardUnder(barRef, fit.foot && idle && !!pageEnd);
   // The gap above it (and so its fade) as in the scene, wherever it is.
-  const bar = <div className="breathing-controls" ref={barRef} style={squeezed(fit.squeeze)}>{children}</div>;
+  const bar = (
+    <div className="breathing-controls" ref={barRef} style={squeezed(fit.squeeze)} data-more={under ? 'under' : undefined}>
+      {children}
+    </div>
+  );
   if (!pageEnd) return bar;
   return (
     <>
@@ -308,6 +315,34 @@ function BreathingBar({ fit, barRef, children }: { fit: BreathingFit; barRef: Re
       {fit.foot && createPortal(<div className="breathing-end">{bar}</div>, pageEnd)}
     </>
   );
+}
+
+/**
+ * Whether the ACT card after a Toolbox breathing exercise is wholly under its bar, held at the bottom
+ * of the screen (`on`: where it is held there, before Begin): none of it above the bar's top, as it
+ * opens and until it is scrolled to, where nothing on the screen would say there is more to read.
+ * Worked out again as the page is scrolled and wherever something on it changes size.
+ */
+function useCardUnder(barRef: RefObject<HTMLDivElement>, on: boolean) {
+  const [under, setUnder] = useState(false);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const scroll = bar?.closest<HTMLElement>('.exercise-scroll');
+    const card = scroll?.querySelector<HTMLElement>('.exercise-rationale');
+    if (!on || !bar || !scroll || !card) return;
+    const look = () => setUnder(card.getBoundingClientRect().top > bar.getBoundingClientRect().top - 0.5);
+    look();
+    const resized = new ResizeObserver(look);
+    resized.observe(scroll);
+    for (const el of [...scroll.children, bar]) resized.observe(el);
+    scroll.addEventListener('scroll', look, { passive: true });
+    return () => {
+      resized.disconnect();
+      scroll.removeEventListener('scroll', look);
+      setUnder(false);
+    };
+  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  return on && under;
 }
 
 /**
@@ -545,7 +580,7 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
 
       {/* Begin, and then Pause and Stop in the same row: one bar, as tall in both, in its place
           under the words, or held at the bottom of the screen wherever the page scrolls. */}
-      <BreathingBar fit={fit} barRef={barRef}>
+      <BreathingBar fit={fit} idle={!started} barRef={barRef}>
         {started ? (
           <>
             <PauseButton paused={paused} onClick={() => setPaused(p => !p)} />
@@ -814,7 +849,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
       <BreathingWords started={running} ready={readyWords} running={runningWords} names={['Paused', ...SIGH_STEPS.map(s => s.label)]} />
       {/* Begin, and then Pause and Stop in the same row: one bar, as tall in both, in its place
           under the words, or held at the bottom of the screen wherever the page scrolls. */}
-      <BreathingBar fit={layout} barRef={barRef}>
+      <BreathingBar fit={layout} idle={!running} barRef={barRef}>
         {running ? (
           <>
             <PauseButton paused={paused} onClick={togglePause} />
