@@ -25,6 +25,8 @@
 // then whether it is one plain phone number, which Settings does not warn about: digits, spaces,
 // dashes and dots, brackets round one group, '(0)' after the country code, an extension after 'ext',
 // 'x' or ','; every digit dialled. Anything else gets the warning that there is more than a number.
+// Last, the country the number is from ('helplines' for the helplines), which
+// tests/web/dial-properties.cjs uses to take its sample from every country.
 
 // [country, country code, trunk prefix ('' where there is none, '-' where numbers keep their 0 after
 // the country code), [mobile, landline]]. A number is [area (or first group), [other groups], other
@@ -86,6 +88,12 @@ const NOTES = [
   [', 365 days a year', '', 'left'],
   [' after 6pm', '', 'left'],
   [' Apt 4', '', 'left'],
+  [' day or night', '', ''],
+  [' days', '', ''],
+  [' 365 days', '', 'left'],
+  [' (7 x 24)', '', 'left'],
+  [' open 7 x 24', '', 'left'],
+  [' 7x24', '', 'left'],
   [', 2nd line', '', 'left'],
   [' or text 234', '', 'left'],
   [' Mum', '', ''],
@@ -98,6 +106,10 @@ const NOTES = [
   [', ext 12', '12', '', true],
   [' (ext 12)', '12', ''],
   [',12', '12', '', true],
+  // An extension with a word after it is sent; the word is not dialled. (After ', ', one or two
+  // digits and a word are not one: ', 2 rings', ', 1 for veterans', ', 2 Smith St'.)
+  [',2041 Sam', '2041', ''],
+  [', 2041 front desk', '2041', ''],
   // An extension after hours is still sent; the hours are not dialled.
   [' 24/7 ext 12', '12', 'left'],
   [', 24/7, ext 12', '12', 'left'],
@@ -174,22 +186,22 @@ function* ways(cc, trunk, [area, rest, others = []]) {
 
 const codes = (...c) => c.filter(Boolean).join('+');
 const entries = [];
-for (const [, cc, trunk, numbers] of PLACES) {
+for (const [country, cc, trunk, numbers] of PLACES) {
   for (const n of numbers) {
     for (const [written, number, said] of ways(cc, trunk, n)) {
-      for (const [note, ext, noteSaid, plain = false] of NOTES) entries.push([written + note, number, ext, codes(said, noteSaid), plain && plainForm(written)]);
-      for (const [before, beforeSaid] of BEFORE) entries.push([before + written, number, '', codes(beforeSaid, said), false]);
+      for (const [note, ext, noteSaid, plain = false] of NOTES) entries.push([written + note, number, ext, codes(said, noteSaid), plain && plainForm(written), country]);
+      for (const [before, beforeSaid] of BEFORE) entries.push([before + written, number, '', codes(beforeSaid, said), false, country]);
     }
   }
 }
 for (const [written, number] of HELPLINES) {
-  for (const [note, ext, noteSaid, plain = false] of NOTES) entries.push([written + note, number, ext, noteSaid, plain && plainForm(written)]);
-  for (const call of CALL) entries.push([call + written, number, '', '', false]);
+  for (const [note, ext, noteSaid, plain = false] of NOTES) entries.push([written + note, number, ext, noteSaid, plain && plainForm(written), 'helplines']);
+  for (const call of CALL) entries.push([call + written, number, '', '', false, 'helplines']);
 }
 
 // Two numbers in one field: the first is dialled, and Settings says so. Each number of a country,
-// written at home (grouped with spaces, with dashes, or not at all) and from abroad after '+',
-// followed by each other number of that country and by a mobile in North America, the UK and
+// written at home (grouped with spaces, with dashes, or not at all) and from abroad after '+' or
+// '00', followed by each other number of that country and by a mobile in North America, the UK and
 // Australia, written the same ways.
 const SECOND = ['416 555 0123', '07700 900124', '0412 345 679', '+1 416 555 0123', '+44 7700 900124'];
 const BETWEEN = [' ', ', ', ' / ', ' or ', ' & ', '; '];
@@ -203,14 +215,15 @@ function* written2(cc, trunk, [area, rest]) {
   yield [[...head, ...rest].join('-'), want, ''];
   yield [[...head, ...rest].join(''), want, ''];
   yield [`+${cc} ${[area, ...rest].join(' ')}`, `+${cc}${area}${rest.join('')}`, ''];
+  yield [`00${cc} ${[area, ...rest].join(' ')}`, `00${cc}${area}${rest.join('')}`, ''];
 }
-for (const [, cc, trunk, numbers] of PLACES) {
+for (const [country, cc, trunk, numbers] of PLACES) {
   const forms = numbers.map(n => [...written2(cc, trunk, n)]);
   forms.forEach((first, a) => {
     const others = [...forms.filter((_, b) => b !== a).flat().map(([w]) => w), ...SECOND];
     for (const [written, number, said] of first) {
       for (const second of others) {
-        for (const between of BETWEEN) entries.push([written + between + second, number, '', codes(said, 'first'), false]);
+        for (const between of BETWEEN) entries.push([written + between + second, number, '', codes(said, 'first'), false, country]);
       }
     }
   });

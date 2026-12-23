@@ -52,7 +52,7 @@ const phone = loadPhone();
 const DIALS = require('./dial-corpus.cjs');
 // The parts of Settings' note, as the corpus writes them.
 const NOTE_PART = (code) => {
-  const [k, v] = code.split('=');
+  const [k, v, w] = code.split('=');
   return {
     keys: 'Letters are dialled as the keys they are on.',
     past: 'The letters past the end of the number are not dialled.',
@@ -61,6 +61,7 @@ const NOTE_PART = (code) => {
     left: 'The digits after it are not dialled.',
     first: 'Only the first number is dialled.',
     before: 'The digits before it are not dialled.',
+    start: `The "${v}" at the start is read as opening hours and is not dialled. If it is part of the number, write it with a space instead of the dash (${w}).`,
     trunk: 'The 0 after the country code is not dialled.',
     same: 'The digits after it are the same number.',
   }[k];
@@ -104,7 +105,7 @@ function unnamed(raw, d = phone.parseDial(raw), said = phone.dialNote(raw)) {
   const N = d.number.replace(/\D/g, '').length;
   const D = d.number.replace(/\D/g, '') + d.ext;
   const keys = /Letters are dialled as the keys/.test(said);
-  const named = { before: /before it/.test(said), inside: /0 after the country code/.test(said), after: /after it|first number/.test(said) };
+  const named = { before: /before it|at the start/.test(said), inside: /0 after the country code/.test(said), after: /after it|first number/.test(said) };
   // st: 0 before any digit is matched, 1 just after a match, 2 after a match with digits left out since.
   const can = allow => {
     const memo = new Map();
@@ -139,23 +140,24 @@ function unnamed(raw, d = phone.parseDial(raw), said = phone.dialNote(raw)) {
     && !fakeExt('416 555 0199 24/7 ext 2041', 'The digits after it are not dialled.') && !!fakeExt('416 555 0199 24/7 ext 2041 9', 'The digits before it are not dialled.'));
 }
 
-// Settings warns whenever the field holds anything but one plain phone number: an optional +,
-// digits, spaces, dashes, dots, one pair of brackets around one part of it, an optional (0) after the
-// country code, and an optional extension after 'ext', 'x' (or 'poste'), ',' or ';'; and every digit
-// of it dialled (the trunk 0 after the country code aside). Letters, slashes, colons, hours, a name,
-// a second number all count as more. Written here from that description, apart from phone.ts. With
-// nothing to dial, Settings says so instead.
+// Settings warns whenever the field holds anything but one plain phone number: an optional + (or
+// the country code in brackets with its +, '(+44) 20 7946 0958'), digits, spaces, dashes, dots, one
+// pair of brackets around one part of it, an optional (0) after the country code, and an optional
+// extension after 'ext', 'x' (or 'poste'), ',' or ';'; and every digit of it dialled (the trunk 0
+// after the country code aside). Spaces, dashes and dots at either end do not count. Letters,
+// slashes, colons, hours, a name, a second number all count as more. Written here from that
+// description, apart from phone.ts. With nothing to dial, Settings says so instead.
 const WARNING = 'This has more than a phone number in it. Check that the number above is the one to call. Notes such as opening hours can go in the Name field.';
 function plainByHand(raw, code) {
-  let t = raw.normalize('NFKC').replace(/\p{Cf}/gu, '').trim();
+  let t = raw.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/^[\s\p{Pd}\u2212.]+|[\s\p{Pd}\u2212.]+$/gu, '');
   const ext = t.match(/^(.*\d\)?)(?:\s*[,;]+\s*|,?\s*(?:ext|extn|extension|x|poste)\.?\s*)\d+$/i);
   if (ext) t = ext[1];
-  t = t.replace(/^\+/, '').replace(/(\d\s*)\(\s*0\s*\)/, '$1 ');
+  t = t.replace(/^\(\s*\+(\d{1,3})\s*\)/, '$1').replace(/^\+/, '').replace(/(\d\s*)\(\s*0\s*\)/, '$1 ');
   const opens = (t.match(/\(/g) || []).length, closes = (t.match(/\)/g) || []).length;
   const inside = t.match(/\(([^()]*)\)/);
   const ok = opens === closes && opens <= 1 && (!inside || /^\s*\d+(?:[\s\p{Pd}\u2212.]+\d+)*\s*$/u.test(inside[1]))
     && /^[\d\s\p{Pd}\u2212.()]*\d[\d\s\p{Pd}\u2212.()]*$/u.test(t);
-  return ok && !code.split('+').some(c => /^(?:before|left|first|ext=)/.test(c));
+  return ok && !code.split('+').some(c => /^(?:before|start|left|first|ext=)/.test(c));
 }
 {
   const wrongWarn = DIALS.filter(([raw, , , code]) => (phone.dialWarning(raw) === WARNING) !== (phone.canDial(raw) && !plainByHand(raw, code)))
@@ -168,13 +170,22 @@ function plainByHand(raw, code) {
   check(`Settings warns for every one of the ${VARIANTS.length} generated ways that is not one plain number, and for none of the ${plainCount} that are`,
     badWarn.length === 0, badWarn.length ? `${badWarn.length} wrong: ${badWarn.slice(0, 20).join('; ')}` : '');
   const plainOnes = ['+1 (416) 555-0199 ext. 2041', '416-555-0199 x12', '416.555.0199;2041', '416 555 0199, 2041', '+44 (0)20 7946 0958', '011 44 (0)20 7946 0958', '(06-20) 123 4567',
-    '0412 345 678', '(02) 9876 5432', '+61 2 9876 5432', '\uff10\uff14\uff11\uff12 345 678', '416\u2013555\u20130199', ' 988 ', '911'];
+    '0412 345 678', '(02) 9876 5432', '+61 2 9876 5432', '\uff10\uff14\uff11\uff12 345 678', '416\u2013555\u20130199', ' 988 ', '911', '(+44) 20 7946 0958',
+    '(+1) 416 555 0199', '01 23 45 67 89', '+998 71 123 12-12'];
   const moreOnes = ['Call or text 988, 24/7', '416-555-0199 (Mon-Fri 9-5)', '0412 345 678, 02 9876 5432', '0412 345 678 02 9876 5432', '089/1234567', 'Mum 0412 345 678',
     '1-800-FLOWERS', '416 555 0199 2041', '9:00 416 555 0199', '09-17 416-555-0199', '(9-5) 416 555 0199', '416 555 0199 24/7 ext 2041', '(416) (555) 0199', '416 555 0199 #2041',
-    '13 Park Rd, 0412 345 678', '(08-20) 123 4567'];
+    '13 Park Rd, 0412 345 678', '(08-20) 123 4567', '01-23 45 67 89', '(+44) 20 7946 0958 / 07700 900123'];
   const spot = [...plainOnes.filter(r => phone.dialWarning(r) !== ''), ...moreOnes.filter(r => phone.dialWarning(r) !== WARNING)];
   check('Settings warns for hours, a name, letters, a slash, a colon or a second number, and not for one number with its extension or (0)',
     spot.length === 0 && phone.dialWarning('Mum') === '' && phone.dialWarning('') === '', spot.join('; '));
+  // A 0-led range first in the field is read as hours; Settings says how to write it if it is part of the number.
+  const leading = [['01-23 45 67 89', '456789', '01-23', '01 23 45 67 89'], ['(0-22) 123 45 67', '1234567', '0-22', '0 22 123 45 67'], ['02-12 34 56', '3456', '02-12', '02 12 34 56']]
+    .filter(([raw, number, range, spaced]) => phone.parseDial(raw).number !== number || phone.dialWarning(raw) !== WARNING
+      || phone.dialNote(raw) !== `The "${range}" at the start is read as opening hours and is not dialled. If it is part of the number, write it with a space instead of the dash (${spaced}).`
+      || phone.parseDial(spaced).number !== spaced.replace(/\D/g, '') || phone.dialNote(spaced) !== '' || phone.dialWarning(spaced) !== '')
+    .map(([raw]) => `${JSON.stringify(raw)}: ${phone.parseDial(raw).number} "${phone.dialNote(raw)}"`);
+  check("a range such as '01-23' first in the field: Settings names it as hours and says to write it with a space, and written that way it is one number with no note and no warning",
+    leading.length === 0, leading.join('; '));
 }
 check('a number spelled with the same number in digits beside it shows those digits, not grouped as North American',
   phone.showDial('1800 Respect (1800 737 732)') === '1800737732' && phone.showDial('1800 Respect') === '18007377328' && phone.showDial('1 800 Suicide') === '1 800 784 2433' && phone.showDial('+14165550199') === '+1 416 555 0199',
