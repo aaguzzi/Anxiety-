@@ -479,7 +479,7 @@ const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
       const words = wrap.previousElementSibling.getBoundingClientRect(), bar = wrap.querySelector('.main-action-bar').getBoundingClientRect();
       return {
         pinned: wrap.hasAttribute('data-pin'), btns,
-        cue: getComputedStyle(cue).display !== 'none' && c.height > 20 && Math.abs(c.bottom - v.bottom) < 1,
+        cue: wrap.dataset.more === 'below' && getComputedStyle(cue).display !== 'none' && Math.abs(c.bottom - v.bottom) < 1,
         clear: words.bottom <= bar.top + 0.5,
       };
     });

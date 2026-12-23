@@ -468,12 +468,12 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
   }
 
   // ── The check-in's first step and Welcome at large text: where their main button (Continue, 'Get
-  //    started') would be under the tab bar or below the screen as it opens, either most of it shows
-  //    and takes a tap, or the bottom of the screen says it goes on (a fade with a down arrow, just
-  //    above the tab bar); scrolled until it is whole, it is held there (above the tab bar), taking its
-  //    own tap, never over the words above it. At 100% on usual phones, where it always was (32px
-  //    under the scale's ends, 28px under Welcome's words), with no bar. With the layout capture's text
-  //    size.
+  //    started') would be under the tab bar or below the screen as it opens, either it is whole above
+  //    them, taking a tap, or the bottom of the screen says it goes on (a fade with a down arrow, just
+  //    above the tab bar), and says so only then; scrolled until it is whole, it is held there (above
+  //    the tab bar), taking its own tap, never over the words above it. At 100% on usual phones, where
+  //    it always was (32px under the scale's ends, 28px under Welcome's words), with no bar. With the
+  //    layout capture's text size. (main-action.cjs sweeps 192 sizes.)
   {
     const C = require('../layout/capture.cjs');
     const wrong = [];
@@ -490,7 +490,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       return {
         top: Math.round(r.top), bottom: Math.round(r.bottom), floor: Math.round(floor), part: shown / r.height, taps: !!hit && b.contains(hit),
         whole: r.top >= v.top - 0.5 && r.bottom <= floor + 0.5, pinned: wrap.hasAttribute('data-pin'),
-        cue: getComputedStyle(cue).display !== 'none' && c.height > 20 && Math.abs(c.bottom - floor) < 1,
+        cue: wrap.dataset.more === 'below' && getComputedStyle(cue).display !== 'none' && Math.abs(c.bottom - floor) < 1,
         under: Math.round(r.top - words.bottom), clear: words.bottom <= bar.top + 0.5,
       };
     }, welcome);
@@ -508,7 +508,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
           if (a.pinned || a.cue || !a.whole || !a.taps || a.under !== (welcome ? 28 : 32)) wrong.push(`${where}: not where it was: ${JSON.stringify(a)}`);
         } else if (!a.whole || a.cue) {
           if (a.cue) cued++;
-          if (a.whole ? a.cue : !(a.cue || (a.part >= 0.4 && a.taps))) wrong.push(`${where} as it opens: ${JSON.stringify(a)}`);
+          if (a.whole ? a.cue : !a.cue) wrong.push(`${where} as it opens: ${JSON.stringify(a)}`);
         } else if (!a.taps) wrong.push(`${where}: whole but a tap misses it: ${JSON.stringify(a)}`);
         // Scrolled as a person does, until it is whole; then a tap on it.
         await page.evaluate(welcome => {
@@ -530,7 +530,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       for (const e of c.errors) errors.push(e);
       await c.context.close();
     }
-    check("Check-in's first step and Welcome at 130-200% text on 320-412 wide phones: Continue and 'Get started' show (most of it, taking a tap) or the screen says it goes on below; scrolled until whole, they are held above the tab bar or the screen's bottom, taking their tap, never over the words; at 100% where they always were",
+    check("Check-in's first step and Welcome at 130-200% text on 320-412 wide phones: Continue and 'Get started' whole (taking a tap) or the screen says it goes on below, and only then; scrolled until whole, they are held above the tab bar or the screen's bottom, taking their tap, never over the words; at 100% where they always were",
       wrong.length === 0 && cued >= 6 && held >= 6, `${cued} cued, ${held} held; ${wrong.join(' | ')}`);
   }
 

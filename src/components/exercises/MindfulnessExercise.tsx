@@ -40,6 +40,7 @@ export function ObserverSelf({ onComplete }: ExerciseProps) {
   const [done, setDone] = useState(false);
   const stepRef = useRef<HTMLDivElement>(null);
   const wordsRef = useRef<HTMLDivElement>(null);
+  const roomRef = useRef<HTMLDivElement>(null);
 
   if (done) {
     return (
@@ -61,24 +62,27 @@ export function ObserverSelf({ onComplete }: ExerciseProps) {
       <div className="meditation-scene">
         <div key={idx + '-icon'} className="meditation-icon">{slide.icon}</div>
         {/* Every slide's words take the room of the longest, so Continue and Back stay in one place
-            from the first slide to the last (StepBar). */}
+            from the first slide to the last (StepBar), which keeps the dots in view with them. */}
         <div className="meditation-slide">
-          <div className="steady-words">
-            {OBSERVER_SLIDES.map((s, i) => <div key={`room-${i}`} className="meditation-text steady-words-room" aria-hidden="true">{s.text}</div>)}
-            <div key={idx + '-text'} ref={wordsRef} className="meditation-text steady-words-now">{slide.text}</div>
-          </div>
-          <div className="meditation-progress">
-            {OBSERVER_SLIDES.map((_, i) => (
-              <div
-                key={i}
-                className={`meditation-dot ${i === idx ? 'active' : ''}`}
-              />
-            ))}
+          <div className="meditation-words" ref={roomRef}>
+            <div className="steady-words">
+              {OBSERVER_SLIDES.map((s, i) => <div key={`room-${i}`} className="meditation-text steady-words-room" aria-hidden="true">{s.text}</div>)}
+              <div key={idx + '-text'} ref={wordsRef} className="meditation-text steady-words-now">{slide.text}</div>
+            </div>
+            <div className="meditation-progress">
+              {OBSERVER_SLIDES.map((_, i) => (
+                <div
+                  key={i}
+                  className={`meditation-dot ${i === idx ? 'active' : ''}`}
+                />
+              ))}
+            </div>
           </div>
           <StepBar
             step={idx}
             start={stepRef}
             words={wordsRef}
+            room={roomRef}
             gap={48}
             label={isLast ? 'Complete' : 'Continue'}
             labels={['Continue', 'Complete']}

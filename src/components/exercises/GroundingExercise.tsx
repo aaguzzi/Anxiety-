@@ -113,6 +113,7 @@ export function BodyScan({ onComplete }: ExerciseProps) {
   const [done, setDone] = useState(false);
   const stepRef = useRef<HTMLDivElement>(null);
   const wordsRef = useRef<HTMLDivElement>(null);
+  const roomRef = useRef<HTMLDivElement>(null);
 
   if (done) {
     return (
@@ -174,7 +175,7 @@ export function BodyScan({ onComplete }: ExerciseProps) {
 
       {/* Every region's name and words take the room of the longest, so Continue and Back stay in
           one place from the first region to the last (StepBar). */}
-      <div className="steady-words body-scan-words">
+      <div className="steady-words body-scan-words" ref={roomRef}>
         {BODY_REGIONS.map((r, i) => (
           <div key={`room-${i}`} className="steady-words-room" aria-hidden="true">
             <div className="body-scan-area">{r.area}</div>
@@ -191,6 +192,7 @@ export function BodyScan({ onComplete }: ExerciseProps) {
         step={regionIdx}
         start={stepRef}
         words={wordsRef}
+        room={roomRef}
         gap={0}
         label={isLast ? 'Complete scan' : 'Continue'}
         labels={['Continue', 'Complete scan']}

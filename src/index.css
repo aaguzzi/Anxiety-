@@ -1060,19 +1060,24 @@ html, body, #root {
   align-items: center;
   padding: 16px 0 0;
 }
-/* The slide's words, the dots, and Continue with Back under it (56px under the dots, as it always
-   was; StepBar). */
-.meditation-slide {
+/* The slide's words, the dots, and Continue with Back beside it (56px under the dots, as it always
+   was; StepBar). The words and the dots are the room every slide takes (.meditation-words), which
+   the held bar is never over as a slide opens. */
+.meditation-slide,
+.meditation-words {
   align-self: stretch;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
+/* It floats up to 8px above its place (--float-up: so a screen never opens with it cut by its top,
+   MainAction). */
 .meditation-icon {
   font-size: 52px;
   margin-bottom: 24px;
   animation: gentleFloat 4s ease-in-out infinite;
+  --float-up: 8px;
 }
 
 @keyframes gentleFloat {
@@ -2763,7 +2768,9 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
    screen in a bar of the page colour, but never higher than just under the words before it (the bar
    cannot leave .main-action, which is moved up to start there). Nothing about its size changes, so
    its place in the page is the same either way. */
-.main-action { align-self: stretch; }
+/* Moved up over the words, it takes none of their taps: only its bar does. */
+.main-action { align-self: stretch; pointer-events: none; }
+.main-action > .main-action-bar { pointer-events: auto; }
 .main-action-room { flex-shrink: 0; }
 .main-action[data-pin] > .main-action-bar {
   position: sticky;
@@ -2785,15 +2792,18 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 .main-action[data-pin] .main-action-bar :is(button, a) { scroll-margin-bottom: calc(-1 * var(--action-room, 0px)); }
 
 /* On a screen with steps it holds its place over the steps' words, which open in view above it.
-   Where they go on under it, they fade into it over a whole line, and a line along its top, with a
-   down arrow, says so (data-more="under"). */
+   Where they go on under it, a line along its top, with a down arrow at its right end, says so
+   (data-more="under"), and what it cuts fades into it: from the last line whole above it (--fade,
+   MainAction), at most a line and a half, so no line that can be read is washed out. The arrow is
+   in the margin beside the words (its middle 12px from the screen's edge, in the scroll area's 24px
+   margin, which the bar reaches across), where no words go. */
 .main-action[data-more="under"] > .main-action-bar::before {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
   bottom: 100%;
-  height: max(16px, 1.5em);
+  height: min(var(--fade, 16px), max(16px, 1.5em));
   background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
   pointer-events: none;
 }
@@ -2801,21 +2811,25 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 .main-action[data-more="under"] > .main-action-bar::after {
   content: '';
   position: absolute;
-  left: 50%;
+  right: 7px;
   bottom: calc(100% + 2px);
   width: 10px;
   height: 10px;
-  margin-left: -5px;
   border-right: 2px solid var(--more-line);
   border-bottom: 2px solid var(--more-line);
   transform: rotate(45deg);
   pointer-events: none;
 }
 
-/* While the main action is (all but) out of view, below the screen or under the tab bar: the bottom
-   of the screen fades, with a down arrow in the middle, so a screen whose words happen to end there
-   does not look finished. Placed against the screen (the overlay, or the app above the tab bar), not
-   the page; takes no room and no taps, and is not read out. */
+/* While the main button is not whole on the screen, below it or under the tab bar: the bottom of the
+   screen fades, with a down arrow at its right end, so a screen whose words happen to end there does
+   not look finished. The fade reaches up no further than the last line, picture or box whole on the
+   screen (--fade, MainAction): it covers only what the screen's edge already cuts (all that shows of
+   the main button, where that is what is cut), never a line that can be read; and over a tall cut it
+   is solid after its first 25px. The arrow is in the margin beside the words (its middle 12px from
+   the screen's edge, in the 24px or wider margin every one of these screens has), where no words go.
+   Placed against the screen (the overlay, or the app above the tab bar), not the page; takes no room
+   and no taps, and is not read out. */
 .more-below { display: none; }
 .main-action[data-more="below"] > .more-below {
   display: block;
@@ -2823,29 +2837,48 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   left: 0;
   right: 0;
   bottom: var(--floor, 0px);
-  height: 36px;
+  height: var(--fade, 36px);
   z-index: 2;
-  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg) 70%); /* --bg */
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg) min(70%, 25px)); /* --bg */
   pointer-events: none;
 }
 .main-action[data-more="below"] > .more-below::after {
   content: '';
   position: absolute;
-  left: 50%;
-  bottom: 10px;
-  width: 28px;
-  height: 14px;
-  margin-left: -14px;
-  /* --more-line */
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 14'%3E%3Cpath d='M4 3l10 8 10-8' fill='none' stroke='%237D838E' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  right: 7px;
+  bottom: 9px;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid var(--more-line);
+  border-bottom: 2px solid var(--more-line);
+  transform: rotate(45deg);
 }
 
-/* The Observer Self's and the Brief Body Scan's Continue, with Back under it (from the second step;
-   its room is kept on the first, so Continue does not move): across the screen, so the words that
-   scroll under it from the second step on are hidden whole, not beside it. */
+/* The Observer Self's and the Brief Body Scan's Continue, with Back beside it on its left (from the
+   second step; its room is kept on the first, so Continue does not move): one row, one button tall,
+   across the screen, so the words that scroll under it are hidden whole, not beside it. Where the
+   row is narrower than Back's word and the longest label need at the text size, Back is its arrow
+   alone (named 'Back' all the same). */
 .step-action > .main-action-bar {
   margin: 0 -24px -12px;
   padding: 8px 24px 12px;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  container-type: inline-size;
+}
+.step-action .step-back {
+  flex: none;
+  min-width: 48px;
+  margin: 0;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.step-action .btn-primary { flex: 1; min-width: 0; padding-left: 16px; padding-right: 16px; }
+/* Back's word ('← Back' is 3.85em with its 8px gap), the 8px between them, and the longest label
+   ('Complete scan', 7.25em) with the buttons' 48px of padding. */
+@container (max-width: calc(11.1em + 56px)) {
+  .step-action .step-back-word { display: none; }
 }
 .step-back[aria-hidden] { visibility: hidden; }
 

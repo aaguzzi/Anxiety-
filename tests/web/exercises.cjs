@@ -847,18 +847,20 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     await ov(page).locator('.back-btn').click();
     await page.waitForTimeout(150);
 
-    // Each region opens at its start (its progress and 'N of 7'), or, where that and the region's words
-    // do not both fit above Continue, with the words from their start (see The Observer Self and the
-    // Brief Body Scan below).
+    // Each region opens at its start (its progress and 'N of 7'), or with the region's words from
+    // their start on the screen, from the third region on where the one before opened (every region
+    // where the room of the longest is: see The Observer Self and the Brief Body Scan below).
     await openExercise(page, 'Brief Body Scan', k);
     await tapAfterScrolling(page, btn(page, 'Begin body scan'));
+    let was = null;
     for (let i = 0; i < 6; i++) {
       await zoom(page, k);
       await tapAfterScrolling(page, btn(page, 'Continue'));
       const step = await place(page, '.exercise-modal .exercise-scroll > :last-child');
       const words = await place(page, '.exercise-modal .steady-words-now');
-      const bar = await place(page, '.exercise-modal .step-action .main-action-bar');
-      if (step.top < 0 && !(words.top >= 0 && words.bottom - step.top > bar.top)) hidden.push(`Body Scan region ${i + 2} opened ${-step.top}px below its start (its words at ${words.top}-${words.bottom}, Continue's bar at ${bar.top})`);
+      const now = await page.evaluate(() => document.querySelector('.exercise-modal .exercise-scroll').scrollTop);
+      if (step.top < 0 && !(words.top >= 0 && (was === null || Math.abs(now - was) < 1))) hidden.push(`Body Scan region ${i + 2} opened ${-step.top}px below its start (its words at ${words.top}-${words.bottom}, scrolled ${now} after ${was})`);
+      was = now;
     }
     await zoom(page, k);
     await tapAfterScrolling(page, btn(page, 'Complete scan'));
@@ -952,16 +954,24 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     check('the written exercises\' boxes (Make Room, Coming Back to Now, One Small Step) are three lines tall at 100% and 200% text', short.length === 0, short.slice(0, 4).join('; '));
   }
 
-  // ── The Observer Self and the Brief Body Scan: Continue (and 'Complete' on the last step) and Back
-  //    under it stay in one place from the first step to the last: every step's words take the room
-  //    of the longest, and where that puts them below the screen they are held at its bottom, from the
-  //    first step on. Tapping through as a person does (scrolling only until the whole button is on
-  //    screen), Continue is on the same spot on the screen on every step, whole and taking its own tap
-  //    without scrolling, and Back, from the second step, the same under it, at least half of it on
-  //    the screen (on the first its room is kept, unseen and out of reach). As each step opens, its words are never under them: whole above
-  //    them, or, taller than the room there, starting at the top of the screen, with a line on the
-  //    bar's top saying they go on under it. With the layout capture's text size, 100-200% on seven
-  //    phones (320x570 and 360x568 are 320x640 and 360x640 less their system bars).
+  // ── The Observer Self and the Brief Body Scan: Continue (and 'Complete' on the last step) with Back
+  //    beside it on its left, in one row one button tall, stay in one place from the first step to the
+  //    last: every step's words take the room of the longest, and where that puts them below the
+  //    screen they are held at its bottom, from the first step on. Tapping through as a person does
+  //    (scrolling only until the whole button is on screen), Continue is on the same spot on the
+  //    screen on every step, whole and taking its own tap without scrolling, and Back, from the second
+  //    step, the same beside it (on the first its room is kept, unseen and out of reach). As each step
+  //    opens, its words are never under them: whole above them, or, where they cannot be without
+  //    cutting through what is above them at the top of the screen, going on under them from their
+  //    start on the screen, with a line on the bar's top saying so; and nothing is cut through at the
+  //    top of the screen (the title, the subtitle, the ACT line, the picture, the progress). A step
+  //    opens where the one before it left the screen, or, where its words would not be whole there,
+  //    scrolled once to where the room of the longest is: from the first step to the last at most two
+  //    places, the later never above the earlier. At 100% on 320x640, 360x640 and taller phones every
+  //    step opens at the top of the exercise with the title whole, as it always did (and The Observer
+  //    Self's dots in view on 360x640 and taller); on 360x568 the first step, and every region of the
+  //    Brief Body Scan, too. With the layout capture's text size, 100-200% on seven phones (320x570
+  //    and 360x568 are 320x640 and 360x640 less their system bars).
   {
     const C = require('../layout/capture.cjs');
     const runs = [];
@@ -970,7 +980,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         for (const text of [1, 1.3, 1.5, 2]) runs.push({ title, w, h, text });
       }
     }
-    const moved = [], unseen = [], covered = [], first = [];
+    const moved = [], unseen = [], covered = [], first = [], cut = [], crept = [], asItWas = [], tall = [];
     let held = 0, under = 0;
     const one = async r => {
       const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
@@ -998,26 +1008,61 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
           steps.push(await main.evaluate(b => {
             const sc = b.closest('.exercise-scroll'), wrap = b.closest('.main-action'), bar = wrap.querySelector('.main-action-bar');
             const v = sc.getBoundingClientRect(), br = bar.getBoundingClientRect();
-            // Where it is on the screen; whole (or, for Back, at least half of it) and taking a tap.
-            const at = (e, part = 1) => {
-              const r = e.getBoundingClientRect(), shown = Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top);
-              const hit = document.elementFromPoint((r.left + r.right) / 2, (Math.max(r.top, v.top) + Math.min(r.bottom, v.bottom)) / 2);
-              return { spot: `${Math.round(r.top - v.top)}-${Math.round(r.bottom - v.top)}`, ok: r.top >= v.top - 0.5 && shown >= part * r.height - 0.5 && !!hit && e.contains(hit) };
+            // Where it is on the screen; whole and taking a tap.
+            const at = e => {
+              const r = e.getBoundingClientRect();
+              const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+              return { spot: `${Math.round(r.left)},${Math.round(r.top - v.top)}-${Math.round(r.bottom - v.top)}`, top: r.top, bottom: r.bottom, left: r.left, right: r.right,
+                ok: r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5 && !!hit && e.contains(hit) };
             };
             const back = wrap.querySelector('.step-back');
-            // The step's own words, as laid out (not the copies that keep the room of the longest).
+            // The step's own words, as laid out (not the copies that keep the room of the longest):
+            // their letters, from the first line's top to the last line's bottom (not the room a line
+            // keeps under its letters).
             const rg = document.createRange();
-            rg.selectNodeContents(sc.querySelector('.steady-words-now'));
-            const w = rg.getBoundingClientRect();
+            const now = sc.querySelector('.steady-words-now'), tw = document.createTreeWalker(now, NodeFilter.SHOW_TEXT);
+            const w = { top: Infinity, bottom: -Infinity };
+            for (let n; (n = tw.nextNode());) {
+              if (!n.textContent.trim()) continue;
+              rg.selectNodeContents(n);
+              for (const l of rg.getClientRects()) if (l.width > 0) { w.top = Math.min(w.top, l.top); w.bottom = Math.max(w.bottom, l.bottom); }
+            }
             const isHeld = wrap.hasAttribute('data-pin');
+            // Anything cut through at the top of the screen: a line's letters (the middle 70% of its
+            // box; the picture with the 8px it floats up), or a box drawn with a background.
+            const cuts = [];
+            for (const el of sc.querySelectorAll('*')) {
+              const cs = getComputedStyle(el);
+              if (cs.visibility !== 'visible') continue;
+              const up = parseFloat(cs.getPropertyValue('--float-up')) || 0;
+              for (const n of el.childNodes) {
+                if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+                rg.selectNodeContents(n);
+                for (const l of rg.getClientRects()) {
+                  const g0 = l.top + 0.15 * l.height - up, g1 = l.bottom - 0.15 * l.height;
+                  if (l.width > 0 && g0 < v.top - 0.5 && g1 > v.top + 0.5) cuts.push(n.textContent.trim().slice(0, 24));
+                }
+              }
+              const e = el.getBoundingClientRect();
+              if (!/rgba\([^)]*,\s*0\)|transparent/.test(cs.backgroundColor) && e.height < v.height / 2 && e.top < v.top - 1 && e.bottom > v.top + 1) cuts.push(el.className || el.tagName);
+            }
+            const title = sc.querySelector('.exercise-title').getBoundingClientRect();
+            const dots = sc.querySelector('.meditation-progress');
+            let dotsSeen = null;
+            if (dots) {
+              const d = dots.getBoundingClientRect(), hit = document.elementFromPoint(d.left + 3, (d.top + d.bottom) / 2);
+              dotsSeen = !!hit && dots.contains(hit);
+            }
             return {
               // What it says (not the unseen longer label that holds its room).
               label: [...b.querySelectorAll('span:not([aria-hidden])')].filter(x => !x.children.length).map(x => x.textContent).join('') || b.textContent.trim(),
-              main: at(b), back: back.hasAttribute('aria-hidden') ? null : at(back, 0.5),
+              main: at(b), back: back.hasAttribute('aria-hidden') ? null : at(back), backAt: at(back),
               backHidden: back.hasAttribute('aria-hidden') && getComputedStyle(back).visibility === 'hidden' && back.tabIndex < 0 && back.disabled,
+              barH: br.height,
               held: isHeld, under: wrap.dataset.more === 'under',
-              clear: !isHeld || w.bottom <= br.top + 0.5 || (w.top >= v.top - 0.5 && w.top <= v.top + 24 && wrap.dataset.more === 'under'),
+              clear: !isHeld || w.bottom <= br.top + 0.5 || (w.top >= v.top - 0.5 && wrap.dataset.more === 'under'),
               words: `${Math.round(w.top - v.top)}-${Math.round(w.bottom - v.top)} under a bar at ${Math.round(br.top - v.top)}`,
+              scrolled: Math.round(sc.scrollTop), cuts, titleWhole: title.top >= v.top - 0.5, dotsSeen,
             };
           }));
           await tap(main);
@@ -1025,11 +1070,26 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         const same = xs => new Set(xs).size === 1;
         const later = steps.slice(1);
         if (!same(steps.map(x => x.main.spot)) || !same(later.map(x => x.back && x.back.spot)) || !/^Complete/.test(steps[6].label)) {
-          moved.push(`${where}: Continue ${steps.map(x => x.main.spot).join(',')}; Back ${steps.map(x => x.back && x.back.spot).join(',')}`);
+          moved.push(`${where}: Continue ${steps.map(x => x.main.spot).join(' ')}; Back ${steps.map(x => x.back && x.back.spot).join(' ')}`);
+        }
+        // Back beside Continue, on its left, in the same row; the bar one button tall (its 8px above
+        // and 12px under the button).
+        if (steps.some(x => Math.abs(x.backAt.top - x.main.top) > 0.5 || Math.abs(x.backAt.bottom - x.main.bottom) > 0.5 || x.backAt.right > x.main.left || x.barH > x.main.bottom - x.main.top + 21)) {
+          tall.push(`${where}: Back ${steps[1].backAt.spot}, Continue ${steps[1].main.spot}, bar ${Math.round(steps[1].barH)}px`);
         }
         if (steps.some(x => !x.main.ok) || later.some(x => !x.back || !x.back.ok)) unseen.push(`${where}: Continue ${steps.map(x => x.main.ok ? 1 : 0).join('')}, Back ${later.map(x => x.back && x.back.ok ? 1 : 0).join('')}`);
         if (!steps[0].backHidden || steps[0].back) first.push(where);
         if (steps.some(x => !x.clear)) covered.push(`${where}: ${steps.map((x, i) => x.clear ? null : `step ${i + 1} ${x.words}`).filter(Boolean).join(', ')}`);
+        if (steps.some(x => x.cuts.length)) cut.push(`${where}: ${steps.map((x, i) => x.cuts.length ? `step ${i + 1} (scrolled ${x.scrolled}) ${x.cuts.join(', ')}` : null).filter(Boolean).join('; ')}`);
+        const places = steps.map(x => x.scrolled);
+        if (new Set(places).size > 2 || places.some((p, i) => i && p < places[i - 1])) crept.push(`${where}: ${places.join(', ')}`);
+        if (r.text === 1) {
+          const all = r.h >= 640 || (r.title === 'Brief Body Scan' && r.w >= 360);
+          const look = all ? steps : steps.slice(0, 1);
+          if (look.some(x => x.scrolled !== 0 || !x.titleWhole || (r.w >= 360 && r.h >= 640 && x.dotsSeen === false))) {
+            asItWas.push(`${where}: scrolled ${places.join(', ')}${steps[0].dotsSeen === null ? '' : `, dots seen ${steps.map(x => x.dotsSeen ? 1 : 0).join('')}`}`);
+          }
+        }
         if (steps[0].held) held++;
         if (steps.some(x => x.under)) under++;
       } catch (e) {
@@ -1040,17 +1100,23 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     };
     let next = 0;
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
-    check('The Observer Self and the Brief Body Scan at 100-200% text on seven phones (320x570 to 412x915): Continue (then Complete) is on the same spot on the screen on every step, from the first, and Back under it on every step it is there', moved.length === 0 && held >= 30, `${held} held from the first step; ${moved.slice(0, 3).join('; ')}`);
-    check('… Continue whole on the screen and Back at least half on it, taking their own taps, without scrolling', unseen.length === 0, unseen.slice(0, 4).join('; '));
+    check('The Observer Self and the Brief Body Scan at 100-200% text on seven phones (320x570 to 412x915): Continue (then Complete) is on the same spot on the screen on every step, from the first, and Back beside it on every step it is there', moved.length === 0 && held >= 30, `${held} held from the first step; ${moved.slice(0, 3).join('; ')}`);
+    check('… Back on the left of Continue in the same row, and the bar one button tall', tall.length === 0, tall.slice(0, 3).join('; '));
+    check('… Continue and Back whole on the screen, taking their own taps, without scrolling', unseen.length === 0, unseen.slice(0, 4).join('; '));
     check("… with Back's room kept on the first step, unseen and out of reach", first.length === 0, first.slice(0, 4).join('; '));
-    check('… and as each step opens, its words are whole above them, or start at the top of the screen and say they go on under them', covered.length === 0 && under >= 4, `${under} with words going on under; ${covered.slice(0, 3).join('; ')}`);
+    check('… and as each step opens, its words are whole above them, or go on under them from their start on the screen and say so', covered.length === 0 && under >= 4, `${under} with words going on under; ${covered.slice(0, 3).join('; ')}`);
+    check('… nothing cut through at the top of the screen as a step opens (title, subtitle, ACT line, picture, progress)', cut.length === 0, cut.slice(0, 3).join(' | '));
+    check('… each step opening where the last one left it or, once, where the room of the longest is: at most two places, never back up', crept.length === 0, crept.slice(0, 4).join(' | '));
+    check("… at 100% as they always were: every step at the top with the title whole on 320x640, 360x640 and taller (The Observer Self's dots in view on 360x640 and taller), and on 320x570 and 360x568 the first step (on 360x568 every region of the Body Scan)",
+      asItWas.length === 0, asItWas.slice(0, 4).join(' | '));
   }
 
   // ── Closing screens at large text (Box Breathing's, with Finish and Go again; The Observer Self's):
-  //    as one opens at its top, Finish shows (most of it, taking a tap) or the bottom of the screen
-  //    says it goes on (a fade with a down arrow); scrolled until Go again is whole, both are held
-  //    at the bottom, taking their taps, never over the words. At 100%, where they always were (40px
-  //    under the words), with no bar. With the layout capture's text size.
+  //    as one opens at its top, Finish is whole on the screen, taking a tap, or the bottom of the
+  //    screen says it goes on (a fade with a down arrow), and says so only then; scrolled until Go
+  //    again is whole, both are held at the bottom, taking their taps, never over the words. At 100%,
+  //    where they always were (40px under the words), with no bar. With the layout capture's text
+  //    size.
   {
     const C = require('../layout/capture.cjs');
     const wrong = [];
@@ -1066,7 +1132,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       const words = wrap.previousElementSibling.getBoundingClientRect(), bar = wrap.querySelector('.main-action-bar').getBoundingClientRect();
       return {
         pinned: wrap.hasAttribute('data-pin'), btns, under: Math.round(btns[0].top + v.top - words.bottom),
-        cue: getComputedStyle(cue).display !== 'none' && c.height > 20 && Math.abs(c.bottom - v.bottom) < 1, clear: words.bottom <= bar.top + 0.5,
+        cue: wrap.dataset.more === 'below' && getComputedStyle(cue).display !== 'none' && Math.abs(c.bottom - v.bottom) < 1, clear: words.bottom <= bar.top + 0.5,
       };
     });
     for (const title of ['Box Breathing', 'The Observer Self']) for (const [w, h, text] of [[360, 640, 1], [412, 915, 1], [320, 640, 1.3], [360, 640, 1.5], [360, 640, 2], [320, 640, 2], [412, 915, 2], [360, 568, 1.3]]) {
@@ -1096,8 +1162,8 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
           if (a.pinned || a.cue || !a.btns.every(b => b.whole && b.taps) || a.under !== 40) wrong.push(`${where}: not where it was: ${JSON.stringify(a)}`);
         } else if (!f.whole || a.cue) {
           if (a.cue) cued++;
-          if (f.whole ? a.cue : !(a.cue || (f.part >= 0.4 && f.taps))) wrong.push(`${where} as it opens: ${JSON.stringify(a)}`);
-        }
+          if (f.whole ? a.cue : !a.cue) wrong.push(`${where} as it opens: ${JSON.stringify(a)}`);
+        } else if (!f.taps) wrong.push(`${where} as it opens: whole but a tap misses it: ${JSON.stringify(a)}`);
         // Scrolled as a person does, until the last button is whole.
         await page.evaluate(() => {
           const wrap = document.querySelector('.exercise-modal .completion-actions'), sc = wrap.closest('.exercise-scroll');
@@ -1117,7 +1183,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       for (const e of c.errors) errors.push(e);
       await c.context.close();
     }
-    check("Closing screens (Box Breathing's, The Observer Self's) at 130-200% text: Finish shows or the screen says it goes on below; scrolled until Go again is whole, both are held at the bottom, taking their taps, never over the words; at 100% where they always were",
+    check("Closing screens (Box Breathing's, The Observer Self's) at 130-200% text: Finish whole or the screen says it goes on below (and only then); scrolled until Go again is whole, both are held at the bottom, taking their taps, never over the words; at 100% where they always were",
       wrong.length === 0 && cued >= 3 && held >= 3, `${cued} cued, ${held} held; ${wrong.join(' | ')}`);
   }
 
