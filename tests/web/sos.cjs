@@ -20,13 +20,16 @@ const path = require('path');
 // breathing step's words, 'Call 911' and 'Skip breathing' on the first screen at normal size, 'Chest
 // pain, trouble breathing, or not safe? Call 911' (a 48px tel:911 link) in full view with 'Skip
 // breathing' 8px under it and 988 on the first screen of thirteen phones from 320x568 to 412x915 (the
-// 570-620px-high ones among them) at every text size from 100% to 200%, with the breath's name clear
-// above them, what the sigh is above them everywhere but the two shortest at 200%, nothing under
-// them moving from breath to breath, and a line (3:1 on the page, in a dark colour scheme too) with
-// a down arrow along their top while words run on under them, the breathing circle through the
-// first two sighs (at rest until its room is settled, each inhale only growing it, the same sizes in
-// both, its ring inside its room and clear of the heading and the breath's name; and a window
-// resized puts it in its new room at once), 'Close SOS' in one place on every step, 'Get help'
+// 570-620px-high ones among them) at every text size from 100% to 200%, in the test browser's fonts
+// and in Android's, with the breath's name clear above them, what the sigh is above them everywhere
+// (the 320- and 340-wide phones 568-590px high at 180-200% among them), nothing under them moving
+// from breath to breath, the ring at its largest clear of the heading's letters, and a line (3:1 on
+// the page, in a dark colour scheme too) with a down arrow at its right end along their top where
+// words cannot be read for them, and only there, the arrow on no word on any step, the breathing
+// circle through the first two sighs (at rest until its room is settled, each inhale only growing
+// it, the same sizes in both, its ring inside its room, clear of the heading and the breath's name
+// and on none of the heading's letters; and a window resized puts it in its new room at once),
+// 'Close SOS' in one place on every step, 'Get help'
 // included, the count inside the
 // breathing circle through a whole sigh at any text size, 988 pinned on 'Get
 // help' too, the SOS pill is in the top-right corner of the tabs (clear of Home's Settings, 'SOS'
@@ -274,6 +277,61 @@ async function open(browser, w, h, errors, { settings = { onboarded: true, ...CO
 
 const zoom = async (page, k) => { if (k !== 1) { await page.evaluate(k => window.__zoom(k), k); await page.waitForTimeout(150); } };
 
+// Letters as drawn, and the 'more below' arrow, in the page.
+// __glyphs(root): each letter of the words shown under root (not those kept unseen for room),
+// its ink (from the font's own outline sizes, on its line as laid out), and its baseline.
+// __into(g, x, y, r): how far a circle reaches into a letter's ink (above 0: over it).
+// __vee(bar): the arrow, the bar's ::after (a square's right and bottom borders, turned 45deg),
+// and __onVee(g, vee) whether a letter's ink is on it.
+const GLYPHS = () => {
+  const ctx = document.createElement('canvas').getContext('2d');
+  window.__glyphs = root => {
+    const out = [];
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let t; (t = tw.nextNode());) {
+      if (!t.textContent.trim()) continue;
+      const cs = getComputedStyle(t.parentElement);
+      if (cs.visibility !== 'visible') continue;
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      for (let i = 0; i < t.textContent.length; i++) {
+        const ch = t.textContent[i];
+        if (/\s/.test(ch)) continue;
+        const r = document.createRange();
+        r.setStart(t, i);
+        r.setEnd(t, i + 1);
+        const m = ctx.measureText(ch);
+        for (const l of r.getClientRects()) {
+          const base = l.bottom - m.fontBoundingBoxDescent;
+          out.push({ ch, el: t.parentElement, base, l: l.left - m.actualBoundingBoxLeft, r: l.left + m.actualBoundingBoxRight, t: base - m.actualBoundingBoxAscent, b: base + m.actualBoundingBoxDescent });
+        }
+      }
+    }
+    return out;
+  };
+  window.__into = (g, x, y, r) => r - Math.hypot(Math.max(g.l, Math.min(x, g.r)) - x, Math.max(g.t, Math.min(y, g.b)) - y);
+  window.__vee = bar => {
+    const a = getComputedStyle(bar, '::after');
+    if (a.content === 'none' || a.display === 'none' || !(parseFloat(a.borderBottomWidth) > 0)) return null;
+    const b = bar.getBoundingClientRect();
+    const w = parseFloat(a.width), h = parseFloat(a.height), th = parseFloat(a.borderBottomWidth);
+    const cx = b.left + parseFloat(a.left) + w / 2, cy = b.top + parseFloat(a.top) + h / 2;
+    const m = a.transform.match(/matrix\(([^)]+)\)/);
+    const [A, B, Cc, D] = m ? m[1].split(',').map(Number) : [1, 0, 0, 1];
+    const det = A * D - B * Cc;
+    // A point on it: in the square (turned back), within the borders' width of its right or bottom edge.
+    const on = (x, y) => {
+      const dx = x - cx, dy = y - cy;
+      const u = (D * dx - Cc * dy) / det, v = (-B * dx + A * dy) / det;
+      return Math.abs(u) <= w / 2 && Math.abs(v) <= h / 2 && (u >= w / 2 - th || v >= h / 2 - th);
+    };
+    return { cx, cy, reach: Math.hypot(w, h) / 2, on };
+  };
+  window.__onVee = (g, vee) => {
+    if (g.r < vee.cx - vee.reach || g.l > vee.cx + vee.reach || g.b < vee.cy - vee.reach || g.t > vee.cy + vee.reach) return false;
+    for (let x = g.l; x <= g.r + 0.01; x += 0.5) for (let y = g.t; y <= g.b + 0.01; y += 0.5) if (vee.on(x, y)) return true;
+    return false;
+  };
+};
 // What a person sees of the SOS step on its first screen.
 const sosStep = page => page.evaluate(() => {
   const q = s => document.querySelector(s);
@@ -426,22 +484,42 @@ const sosStep = page => page.evaluate(() => {
   // - the breath's name clear of 911, 'Skip breathing' and their fade: 'First inhale', and
   //   'Top-up inhale' too when it comes, with nothing under it moving;
   // - what the sigh is ('Two breaths in, one long breath out.') in full view above their fade
-  //   everywhere but the two shortest phones (320x568, 360x560) at 200%, where the breath's name is
-  //   what has the room;
-  // - the circle's full room (168px) at 100% text, and never less than 100px;
-  // - a line along the top of the bar, a real colour (3:1 on the page) with a down arrow at its
-  //   middle, whenever words run on under it, neither where nothing is under it, kept up to date as
-  //   it scrolls: gone at the end, back at the top; the same contrast in a dark colour scheme.
+  //   everywhere, the shortest phones (320x568, 360x560) at 200% included;
+  // - the circle's full room (168px) at 100% text, and never less than 100px; at its largest, its
+  //   ring clear of the heading's letters (their ink, the tails of 'g' and 'p' included);
+  // - the heading on one line where it is set smallest (.sos-tightest);
+  // - a line along the top of the bar, a real colour (3:1 on the page) with a down arrow at its right
+  //   end, wherever words cannot be read for the bar (a line of them under it, or more than half way
+  //   down its fade), neither where every line can be read (a box's padding or the tail of a 'g'
+  //   under it is not something to read), kept up to date as it scrolls: gone at the end, back at the
+  //   top; the arrow on no word's ink; the same contrast in a dark colour scheme.
+  // All of it in the test browser's fonts, and in Android's (Roboto and Noto Serif, whose serif is
+  // wider: tests/web/android-fonts.cjs), on the 320- and 340-wide phones 568-590px high at 180-200%
+  // among them.
   // Then a 360x640 phone at 200% made 412x915 and back (a window resized): the circle's room and the
   // line follow, the circle at its size in the new room at once.
   {
     const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
     // With the 570-620px-high phones that 200% text users often have (a 1080p phone at its largest
     // display size, with 3-button navigation).
     const PHONES = [[320, 568], [320, 600], [320, 610], [320, 620], [320, 640], [340, 600], [360, 560], [360, 570], [360, 580], [360, 600], [360, 640], [393, 851], [412, 915]];
     const TEXT = [1, 1.15, 1.3, 1.5, 1.75, 2];
     const RUNS = [];
-    for (const [w, h] of PHONES) for (const k of TEXT) RUNS.push([w, h, k]);
+    for (const [w, h] of PHONES) for (const k of TEXT) RUNS.push([w, h, k, 'test']);
+    // In Android's fonts: the same phones at 100%, 130%, 175% and 200%, and the 320- and 340-wide
+    // phones 568-590px high at 180-200%, where its serif heading takes more room; those phones at
+    // 185-200% in the test browser's fonts too.
+    for (const [w, h] of [...PHONES, [360, 800], [393, 640]]) for (const k of [1, 1.3, 1.75, 2]) RUNS.push([w, h, k, 'android']);
+    for (const w of [320, 340]) for (const h of [568, 570, 580, 590]) {
+      for (const k of [1.8, 1.85, 1.9, 2]) if (!RUNS.some(r => r[0] === w && r[1] === h && r[2] === k && r[3] === 'android')) RUNS.push([w, h, k, 'android']);
+      for (const k of [1.85, 1.9, 2]) if (!RUNS.some(r => r[0] === w && r[1] === h && r[2] === k && r[3] === 'test')) RUNS.push([w, h, k, 'test']);
+    }
+    for (const k of [1.8, 1.85, 1.9]) RUNS.push([360, 560, k, 'android']);
+    // Where a box of the breathing's words reaches a little under the bar but every line of them can
+    // be read (no 'more below' line there: 320x915 and 340x915 at 200%), and where the last line
+    // stands two thirds of the way down the fade (a line: 360x800 at 180%).
+    RUNS.push([320, 915, 2, 'android'], [340, 915, 2, 'android'], [360, 800, 1.8, 'android']);
     const firstScreen = page => page.evaluate(() => {
       const q = s => document.querySelector(s);
       const scroll = q('.sos-overlay .exercise-scroll');
@@ -493,8 +571,25 @@ const sosStep = page => page.evaluate(() => {
         tr.selectNodeContents(t);
         for (const l of tr.getClientRects()) wordsEnd = Math.max(wordsEnd, l.bottom);
       }
+      // The heading's letters (their ink) and the ring at its largest (as big as the circle's room,
+      // in its middle): how far the ring reaches into the nearest letter (above 0: over it).
+      const heading = q('.sos-overlay .sos-breathe-heading');
+      const hrange = document.createRange();
+      hrange.selectNodeContents(heading);
+      const wrap = q('.sos-overlay .breathing-ring-wrap').getBoundingClientRect();
+      const ringOver = Math.max(...window.__glyphs(heading).map(g => window.__into(g, wrap.left + wrap.width / 2, wrap.top + wrap.height / 2, wrap.height / 2)));
+      // Words that cannot be read for the bar: a line before it whose letters stand (by their
+      // baseline) under it or more than half way down its fade.
+      const lines = window.__glyphs(scroll).filter(g => !bar || !bar.contains(g.el));
+      const base = Math.max(-Infinity, ...lines.filter(g => !bar || g.el.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).map(g => g.base - (top - fadeH / 2)));
+      // The arrow (the bar's ::after) and the letters it is drawn on, the bar's own included.
+      const vee = bar && window.__vee(bar);
+      const onWords = vee ? window.__glyphs(scroll).filter(g => window.__onVee(g, vee)).map(g => g.ch).join('') : '';
       const R = n => Math.round(n);
       return {
+        tight: (scroll.className.match(/sos-tight\w*/g) || []).length,
+        heading: { lines: hrange.getClientRects().length, ringOver: Math.round(ringOver * 10) / 10 },
+        base: Math.round(base * 10) / 10, onWords, arrow: !!vee,
         text: call ? call.textContent.replace(/\s+/g, ' ').trim() : null,
         call: r && { top: R(r.top), bottom: R(r.bottom), h: R(r.height), inView: inView(r), hit: hits(call) && hits(call.querySelector('.sos-911-call') || call) },
         skip: { top: R(k.top), bottom: R(k.bottom), h: R(k.height), inView: inView(k), hit: hits(skip) },
@@ -543,7 +638,7 @@ const sosStep = page => page.evaluate(() => {
       const bar = document.querySelector('.sos-skip-bar');
       return /inset/.test(getComputedStyle(bar).boxShadow);
     }, where);
-    const one = async ([w, h, k]) => {
+    const one = async ([w, h, k, fonts]) => {
       const page = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: true });
       page.on('pageerror', e => errors.push(e.message));
       await page.addInitScript(() => {
@@ -553,28 +648,30 @@ const sosStep = page => page.evaluate(() => {
         window.speechSynthesis.cancel = () => {};
       });
       await page.addInitScript(C.textZoomInit, k);
+      if (fonts === 'android') await page.addInitScript(AF.init, AF.css);
       await page.addInitScript(CONTRAST);
+      await page.addInitScript(GLYPHS);
       await page.goto(URL);
       await page.locator('.nav').waitFor();
+      await page.evaluate(() => document.fonts.ready);
       await page.locator('.sos-fab').click();
       await page.getByText('This feeling will pass.').waitFor();
       await page.waitForTimeout(400); // the overlay slides in
       const first = await firstScreen(page);
-      await page.screenshot({ path: `${OUT}/s07-sos-911-${w}x${h}-${Math.round(k * 100)}.png` });
+      const tag = `${w}x${h}-${Math.round(k * 100)}${fonts === 'android' ? '-android' : ''}`;
+      await page.screenshot({ path: `${OUT}/s07-sos-911-${tag}.png` });
       await page.getByText('Top-up inhale', { exact: true }).waitFor({ timeout: 8000 });
       const later = await firstScreen(page);
-      if (k === 2) await page.screenshot({ path: `${OUT}/s07-sos-911-${w}x${h}-${k * 100}-topup.png` });
+      if (k === 2) await page.screenshot({ path: `${OUT}/s07-sos-911-${tag}-topup.png` });
       const scrolled = first.line ? { end: await lineAt(page, 'end'), top: await lineAt(page, 'top') } : null;
       await page.close();
-      return { w, h, k, first, later, scrolled };
+      return { w, h, k, fonts, first, later, scrolled };
     };
     const runs = [];
-    for (let i = 0; i < RUNS.length; i += 12) runs.push(...await Promise.all(RUNS.slice(i, i + 12).map(one)));
-    // The two shortest phones (320x568, 360x560): at 200% the breath's name is what has the room.
-    const short = (w, h) => h <= 568;
-    const unseen = [], lines = [];
-    for (const { w, h, k, first: m, later, scrolled } of runs) {
-      const pc = `${w}x${h}, ${Math.round(k * 100)}%`;
+    for (let i = 0; i < RUNS.length; i += 14) runs.push(...await Promise.all(RUNS.slice(i, i + 14).map(one)));
+    const unseen = [], lines = [], ring = [];
+    for (const { w, h, k, fonts, first: m, later, scrolled } of runs) {
+      const pc = `${w}x${h}, ${Math.round(k * 100)}%${fonts === 'android' ? ", Android's fonts" : ''}`;
       check(`${pc}: 'Chest pain, trouble breathing, or not safe? Call 911' (tel:911, at least 48px tall) is in full view on the first SOS screen, not covered, with 'Skip breathing' at least 8px under it and 'Call 988' pinned below`,
         m.text === 'Chest pain, trouble breathing, or not safe? Call 911' && m.call && m.call.inView && m.call.hit && m.call.h >= 48 &&
         m.skip.inView && m.skip.hit && m.skip.h >= 48 && m.gap >= 8 && m.footer.onScreen && m.footer.call988, JSON.stringify(m));
@@ -583,18 +680,36 @@ const sosStep = page => page.evaluate(() => {
       check(`${pc}: when 'Top-up inhale' comes, it is clear above 911 and 'Skip breathing' (and their fade), and nothing under it moves`,
         later.name.text === 'Top-up inhale' && later.name.clear && later.guideTop === m.guideTop && later.call.top === m.call.top && later.skip.top === m.skip.top && later.room === m.room,
         JSON.stringify({ first: { name: m.name, guide: m.guideTop, call: m.call.top, skip: m.skip.top, room: m.room }, later: { name: later.name, guide: later.guideTop, call: later.call.top, skip: later.skip.top, bar: later.bar, room: later.room } }));
-      if (!(short(w, h) && k === 2) && !(m.howto && m.howto.text === 'Two breaths in, one long breath out.' && m.howto.clear)) unseen.push(`${pc}: ${JSON.stringify(m.howto)} bar ${m.bar} fade ${m.fade} room ${m.room}`);
-      // Words under the bar: the line, and none once scrolled to the end. Nothing under it: no line.
-      if (m.wordsUnder && !(m.line && scrolled && !scrolled.end && scrolled.top)) lines.push(`${pc}: words under the bar, line ${m.line}, scrolled ${JSON.stringify(scrolled)}`);
+      if (!(m.howto && m.howto.text === 'Two breaths in, one long breath out.' && m.howto.clear)) unseen.push(`${pc}: ${JSON.stringify(m.howto)} bar ${m.bar} fade ${m.fade} room ${m.room} tight ${m.tight}`);
+      if (m.tight === 3 && m.heading.lines !== 1) unseen.push(`${pc}: the heading set smallest takes ${m.heading.lines} lines`);
+      // The ring at its largest, clear of the heading's letters.
+      if (!(m.heading.ringOver <= 0)) ring.push(`${pc}: ${m.heading.ringOver}px into the heading (tight ${m.tight}, room ${m.room})`);
+      // Words that cannot be read for the bar (their letters' foot more than half way down its fade,
+      // or under it): the line, and none once scrolled to the end. Every line readable (none past the
+      // fade's middle), and nothing under it at all: no line.
+      if (m.base > 1 && !(m.line && scrolled && !scrolled.end && scrolled.top)) lines.push(`${pc}: words that cannot be read (${m.base}px past the fade's middle), line ${m.line}, scrolled ${JSON.stringify(scrolled)}`);
+      if (m.base <= 0 && m.line) lines.push(`${pc}: every line can be read (${m.base}px), but a line`);
       if (m.nothingUnder && m.line) lines.push(`${pc}: nothing under the bar, but a line`);
-      // The line a real colour (3:1 on the page at least), with the down arrow, both or neither.
+      // The line a real colour (3:1 on the page at least), with the down arrow, both or neither, the
+      // arrow on no letter.
       if (m.line && !(m.lineContrast >= 3 && m.arrowContrast >= 3)) lines.push(`${pc}: the line ${m.lineContrast}:1, the arrow ${m.arrowContrast}:1`);
-      if (!m.line && m.arrowContrast) lines.push(`${pc}: an arrow without the line`);
+      if (!m.line && (m.arrowContrast || m.arrow)) lines.push(`${pc}: an arrow without the line`);
+      if (m.onWords) lines.push(`${pc}: the arrow is on '${m.onWords}'`);
     }
-    check("What the sigh is ('Two breaths in, one long breath out.') is in full view on the first SOS screen above 911 and 'Skip breathing' at every text size on every phone (570-620px high among them), but the two shortest at 200%",
-      unseen.length === 0 && [[360, 640], [320, 640], [360, 600], [340, 600], [320, 600], [360, 570]].every(([w, h]) => runs.some(r => r.w === w && r.h === h && r.k === 2)), unseen.join('; '));
-    check('A line along the top of 911 and Skip breathing (3:1 on the page, with a down arrow) says there is more where words run on under them, none where nothing is under them, and it goes at the end of the scroll and comes back at its top',
-      lines.length === 0 && runs.filter(r => r.first.wordsUnder).length >= 10 && runs.filter(r => r.first.nothingUnder).length >= 10, lines.join('; '));
+    const shortest = [[320, 568], [320, 570], [320, 580], [320, 590], [340, 568], [340, 570], [340, 580], [340, 590]];
+    check("What the sigh is ('Two breaths in, one long breath out.') is in full view on the first SOS screen above 911 and 'Skip breathing' at every text size on every phone (560-620px high among them), in the test browser's fonts and in Android's, and where the heading is set smallest it is one line",
+      unseen.length === 0 && [[360, 640], [320, 640], [360, 600], [340, 600], [320, 600], [360, 570], [320, 568], [360, 560]].every(([w, h]) => runs.some(r => r.w === w && r.h === h && r.k === 2 && r.fonts === 'test'))
+      && shortest.every(([w, h]) => [1.85, 1.9, 2].every(k => ['android', 'test'].every(f => runs.some(r => r.w === w && r.h === h && r.k === k && r.fonts === f)))), unseen.join('; '));
+    check("In Android's fonts, the 320- and 340-wide phones 568-590px high have what the sigh is in full view at 180-200%, and at 200% (where its serif keeps the heading at the size before on two lines on a 320-wide one, or leaves no room for it) they set the heading smallest, on one line",
+      shortest.every(([w, h]) => [1.8, 1.85, 1.9, 2].every(k => runs.some(r => r.w === w && r.h === h && r.k === k && r.fonts === 'android' && r.first.howto.clear
+        && (k < 2 || (r.first.tight === 3 && r.first.heading.lines === 1))))),
+      JSON.stringify(runs.filter(r => r.fonts === 'android' && shortest.some(([w, h]) => r.w === w && r.h === h)).map(r => [r.w, r.h, r.k, r.first.tight, r.first.heading.lines, r.first.howto.bottom, r.first.bar - r.first.fade])));
+    check('The breathing ring at its largest (as big as the circle\'s room) is clear of the heading\'s letters, their tails included, at every size and level, in both sets of fonts',
+      ring.length === 0, ring.join('; '));
+    check('A line along the top of 911 and Skip breathing (3:1 on the page, with a down arrow at its right end on no word) says there is more where words cannot be read for them, none where every line can be read or nothing is under them, and it goes at the end of the scroll and comes back at its top',
+      lines.length === 0 && runs.filter(r => r.first.base > 1).length >= 10 && runs.filter(r => r.first.nothingUnder).length >= 10
+      && runs.filter(r => !r.first.nothingUnder && r.first.base <= 0).length >= 1,
+      `${lines.join('; ')} | cannot be read on ${runs.filter(r => r.first.base > 1).length}, nothing under on ${runs.filter(r => r.first.nothingUnder).length}, a box under but every line readable on ${runs.filter(r => !r.first.nothingUnder && r.first.base <= 0).length}`);
     // The line and the arrow in a dark colour scheme too (the phone's dark theme).
     {
       const page = await browser.newPage({ viewport: { width: 360, height: 600 }, hasTouch: true, colorScheme: 'dark' });
@@ -607,6 +722,7 @@ const sosStep = page => page.evaluate(() => {
       });
       await page.addInitScript(C.textZoomInit, 2);
       await page.addInitScript(CONTRAST);
+      await page.addInitScript(GLYPHS);
       await page.goto(URL);
       await page.locator('.nav').waitFor();
       await page.locator('.sos-fab').click();
@@ -632,6 +748,7 @@ const sosStep = page => page.evaluate(() => {
     });
     await page.addInitScript(C.textZoomInit, 2);
     await page.addInitScript(CONTRAST);
+    await page.addInitScript(GLYPHS);
     await page.goto(URL);
     await page.locator('.nav').waitFor();
     await page.locator('.sos-fab').click();
@@ -675,17 +792,43 @@ const sosStep = page => page.evaluate(() => {
       jumps.every(j => j && Math.abs(j.circle - j.set) <= 0.5 && Math.abs(j.ring - j.ringSet) <= 0.5), JSON.stringify(jumps));
   }
 
-  // ── The breathing circle through the first two sighs (every frame, real time, from the moment SOS
-  // opens), as the phone lays it out at large text on short phones (where the circle's room is less
-  // than its full 168px) and at 100%: it starts at rest, in the room it keeps, and only then does the
-  // first breath start; each inhale only grows it (the first from rest) and the long exhale only
-  // shrinks it; each breath takes it to the same size in both sighs, in a room that never changes; and
-  // the ring around it stays inside that room, which is clear of the heading above it and of the
-  // breath's name under it.
+  // ── The 'more below' line and its arrow on every step with a bar (breathing, grounding, 'Make
+  // room', 'You rode the wave'), over a grid of phones (320-412 wide, 568-915 high) and text sizes
+  // (100-200%), in the test browser's fonts and in Android's, as each step opens and at every point
+  // as it is scrolled to its end: the arrow is on no letter's ink (the step's words, the bar's own
+  // and the breath's name, which reaches a little into the side margins, included), and the line and
+  // the arrow are there where some words cannot be read for the bar (a line of them under it, or more
+  // than half way down its fade, or after it below the screen), and not where every line can be read.
   {
     const C = require('../layout/capture.cjs');
-    const RUNS = [[360, 600, 2], [360, 640, 2], [320, 600, 1.85], [320, 568, 2], [360, 640, 1]];
-    const runs = await Promise.all(RUNS.map(async ([w, h, k]) => {
+    const AF = require('./android-fonts.cjs');
+    const RUNS = [];
+    for (const w of [320, 360, 393, 412]) for (const h of [568, 640, 800, 915]) {
+      for (const k of [1, 1.5, 1.75, 2]) RUNS.push([w, h, k, 'android']);
+      for (const k of [1.3, 1.75, 2]) RUNS.push([w, h, k, 'test']);
+    }
+    // What the bar does on this step at this scroll: the arrow on letters, the line, and how far the
+    // lowest-standing line of words before the bar is past the fade's middle (above 0: cannot be
+    // read), or after it, past the screen's bottom.
+    const look = (page, at) => page.evaluate(async at => {
+      const sc = document.querySelector('.sos-overlay .exercise-scroll');
+      if (at !== null) {
+        sc.scrollTop = at;
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      }
+      const bar = sc.querySelector('.sos-main-bar');
+      const b = bar.getBoundingClientRect(), end = sc.getBoundingClientRect().bottom;
+      const fade = parseFloat(getComputedStyle(bar, '::before').height) || 0;
+      const all = window.__glyphs(sc);
+      const words = all.filter(g => !bar.contains(g.el));
+      const before = g => g.el.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING;
+      const past = Math.max(-Infinity, ...words.map(g => (before(g) ? g.base - (b.top - fade / 2) : g.base - end)));
+      const vee = window.__vee(bar);
+      // On the arrow: any letter, as the step opens; scrolled, those not cut by the bar.
+      const on = vee ? all.filter(g => (at === null || g.b <= b.top + 0.5 || bar.contains(g.el)) && window.__onVee(g, vee)).map(g => g.ch).join('') : '';
+      return { line: /inset/.test(getComputedStyle(bar).boxShadow), arrow: !!vee, past: Math.round(past * 10) / 10, on, max: sc.scrollHeight - sc.clientHeight, top: sc.scrollTop };
+    }, at);
+    const one = async ([w, h, k, fonts]) => {
       const page = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: true });
       page.on('pageerror', e => errors.push(e.message));
       await page.addInitScript(() => {
@@ -695,8 +838,93 @@ const sosStep = page => page.evaluate(() => {
         window.speechSynthesis.cancel = () => {};
       });
       await page.addInitScript(C.textZoomInit, k);
+      if (fonts === 'android') await page.addInitScript(AF.init, AF.css);
+      await page.addInitScript(GLYPHS);
       await page.goto(URL);
       await page.locator('.nav').waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const ov = page.locator('.sos-overlay');
+      await page.locator('.sos-fab').click();
+      await page.getByText('This feeling will pass.').waitFor();
+      await page.waitForTimeout(400);
+      const seen = [];
+      const step = async name => {
+        const first = await look(page, null);
+        seen.push({ step: name, at: 'opening', ...first });
+        // Then down to the end and back, a little at a time.
+        for (let y = 23; y < first.max + 23; y += 23) seen.push({ step: name, at: Math.min(y, first.max), ...await look(page, Math.min(y, first.max)) });
+        await look(page, 0);
+      };
+      await step('breathing');
+      await ov.getByRole('button', { name: 'Skip breathing' }).click();
+      await page.locator('.sos-step-num', { hasText: '5' }).waitFor({ state: 'attached' });
+      await page.waitForTimeout(100);
+      await step('grounding');
+      await ov.getByRole('button', { name: 'Skip grounding' }).click();
+      await page.getByText('Make room for it').waitFor();
+      await page.waitForTimeout(1900); // its lines come in
+      await step('make room');
+      await ov.getByRole('button', { name: 'Continue', exact: true }).click();
+      await ov.locator('.option-btn', { hasText: 'A little calmer' }).click();
+      await page.getByText('You rode the wave.').waitFor();
+      await page.waitForTimeout(700);
+      await step('you rode the wave');
+      await page.close();
+      return { w, h, k, fonts, seen };
+    };
+    const runs = [];
+    for (let i = 0; i < RUNS.length; i += 14) runs.push(...await Promise.all(RUNS.slice(i, i + 14).map(one)));
+    const onWords = [], wrongLine = [];
+    let shown = 0, readable = 0, looks = 0;
+    for (const { w, h, k, fonts, seen } of runs) {
+      const pc = `${w}x${h}, ${Math.round(k * 100)}%${fonts === 'android' ? ", Android's fonts" : ''}`;
+      for (const m of seen) {
+        looks++;
+        const where = `${pc}, ${m.step}${m.at === 'opening' ? ' as it opens' : ` scrolled to ${m.at}`}`;
+        if (m.on) onWords.push(`${where}: on '${m.on}'`);
+        if (m.line !== m.arrow) wrongLine.push(`${where}: the line ${m.line}, the arrow ${m.arrow}`);
+        if (m.past > 1 && !m.line) wrongLine.push(`${where}: words cannot be read (${m.past}px past), no line`);
+        if (m.past <= 0 && m.line) wrongLine.push(`${where}: every line can be read (${m.past}px), a line`);
+        if (m.at === 'opening' && m.line) shown++;
+        if (m.at === 'opening' && !m.line) readable++;
+      }
+    }
+    check(`On every SOS step with a bar, as it opens and scrolled, over ${runs.length} phone and text sizes in both sets of fonts, the 'more below' arrow is on no letter (${looks} looks)`,
+      onWords.length === 0 && shown >= 100, `${onWords.length}: ${onWords.slice(0, 12).join('; ')} | the line shown on ${shown} openings`);
+    check(`… and the line with its arrow is there where some words cannot be read for the bar, and only there`,
+      wrongLine.length === 0 && shown >= 100 && readable >= 50, `${wrongLine.length}: ${wrongLine.slice(0, 12).join('; ')} | shown ${shown}, not ${readable}`);
+  }
+
+  // ── The breathing circle through the first two sighs (every frame, real time, from the moment SOS
+  // opens), as the phone lays it out at large text on short phones (where the circle's room is less
+  // than its full 168px) and at 100%: it starts at rest, in the room it keeps, and only then does the
+  // first breath start; each inhale only grows it (the first from rest) and the long exhale only
+  // shrinks it; each breath takes it to the same size in both sighs, in a room that never changes; and
+  // the ring around it stays inside that room, which is clear of the heading above it and of the
+  // breath's name under it, and the ring is on none of the heading's letters (their ink, the tails of
+  // 'g' and 'p' included), at its largest too. In Android's fonts too, on the phones where the heading
+  // is set smaller, on one line, just above the ring (360x600 and 360x570 at 200%, and 320x590 at 200%
+  // where it is set smallest).
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const RUNS = [[360, 600, 2], [360, 640, 2], [320, 600, 1.85], [320, 568, 2], [360, 640, 1],
+      [360, 600, 2, 'android'], [360, 570, 2, 'android'], [320, 590, 2, 'android'], [360, 640, 1, 'android']];
+    const runs = await Promise.all(RUNS.map(async ([w, h, k, fonts]) => {
+      const page = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: true });
+      page.on('pageerror', e => errors.push(e.message));
+      await page.addInitScript(() => {
+        localStorage.clear();
+        localStorage.setItem('ac-settings', JSON.stringify({ onboarded: true }));
+        window.speechSynthesis.speak = () => {};
+        window.speechSynthesis.cancel = () => {};
+      });
+      await page.addInitScript(C.textZoomInit, k);
+      if (fonts === 'android') await page.addInitScript(AF.init, AF.css);
+      await page.addInitScript(GLYPHS);
+      await page.goto(URL);
+      await page.locator('.nav').waitFor();
+      await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => {
         window.__frames = [];
         const q = s => document.querySelector(`.sos-overlay ${s}`);
@@ -707,9 +935,11 @@ const sosStep = page => page.evaluate(() => {
             const R = n => Math.round(n * 10) / 10;
             const box = s => q(s).getBoundingClientRect();
             const ring = box('.breathing-ring'), wrap = box('.breathing-ring-wrap');
+            const letters = window.__glyphs(q('.sos-breathe-heading'));
+            const into = Math.max(...letters.map(g => window.__into(g, ring.left + ring.width / 2, ring.top + ring.height / 2, ring.width / 2)));
             window.__frames.push({
               t: Math.round(performance.now() - t0), name: q('.breathing-phase-label').textContent, sigh: q('.breathing-cycle-info').textContent,
-              circle: R(c.getBoundingClientRect().width), set: c.style.width, room: R(wrap.height),
+              circle: R(c.getBoundingClientRect().width), set: c.style.width, room: R(wrap.height), ring: R(ring.width), into: R(into),
               ringIn: ring.top >= wrap.top - 0.5 && ring.bottom <= wrap.bottom + 0.5 && ring.left >= wrap.left - 0.5 && ring.right <= wrap.right + 0.5,
               clear: box('.sos-breathe-heading').bottom <= wrap.top + 0.5 && wrap.bottom <= box('.breathing-phase-label-box').top + 0.5,
             });
@@ -722,10 +952,10 @@ const sosStep = page => page.evaluate(() => {
       await page.waitForTimeout(23200);
       const frames = await page.evaluate(() => window.__frames);
       await page.close();
-      return { w, h, k, frames };
+      return { w, h, k, fonts, frames };
     }));
-    for (const { w, h, k, frames: all } of runs) {
-      const pc = `${w}x${h}, ${Math.round(k * 100)}%`;
+    for (const { w, h, k, fonts, frames: all } of runs) {
+      const pc = `${w}x${h}, ${Math.round(k * 100)}%${fonts === 'android' ? ", Android's fonts" : ''}`;
       // At rest until the first breath starts (the circle set to its size in it), then each breath in
       // each sigh: its frames, in order.
       const start = all.findIndex(f => f.set !== '60px');
@@ -759,10 +989,16 @@ const sosStep = page => page.evaluate(() => {
       }
       const rooms = new Set(all.map(f => f.room));
       const out = all.filter(f => !f.ringIn).length, over = all.filter(f => !f.clear).length;
+      // The ring on the heading's letters, on any frame; and at its largest it fills the room.
+      const onLetters = all.filter(f => f.into > 0);
+      const largest = all.reduce((a, f) => (!a || f.ring > a.ring ? f : a), null);
       check(`${pc}: through the first two sighs the circle starts at rest, each inhale only grows it and the exhale only shrinks it, to the same sizes in both, in a room that never changes${k > 1 ? ' (less than 168px here)' : ''}`,
         bad.length === 0 && rooms.size === 1 && frames.length > 600 && (k === 1 || [...rooms][0] < 168), `${bad.slice(0, 6).join('; ')} | rooms ${[...rooms].join(', ')} | ${rest.length} frames at rest, then ${frames.length}`);
       check(`${pc}: on every frame the ring stays inside the circle's room, and the room is clear of the heading and of the breath's name`,
         out === 0 && over === 0 && all.length > 600, `ring outside on ${out} frames, overlapping on ${over}`);
+      check(`${pc}: on every frame the ring is on none of the heading's letters, at its largest (as big as its room) too`,
+        onLetters.length === 0 && largest && Math.abs(largest.ring - largest.room) <= 1 && all.length > 600,
+        `on them on ${onLetters.length} frames (${JSON.stringify(onLetters.slice(0, 2))}); largest ${JSON.stringify(largest)}`);
     }
   }
 

@@ -1807,19 +1807,20 @@ html, body, #root {
 /* The breathing step's bar: 911 for what breathing cannot help, then 'Skip breathing', the way on,
    both held in view like a main button at any text size. */
 .sos-main-bar.sos-skip-bar { --bar-fade: 12px; padding-top: 0; }
-/* Where the step goes on under the bar (or below the screen), a line along the bar's top says so
-   (SOSFlow's useMoreBelow), whether or not a line of words is cut by it, with a small down arrow at
-   its middle, just above it in the fade, so it reads as 'more below' and not as a divider. They take
-   no room, so nothing moves when they come and go, and the arrow is not read out or tapped. */
+/* Where the step goes on under the bar (or below the screen) in words that cannot be read there, a
+   line along the bar's top says so (SOSFlow's useMoreBelow), whether or not a line of words is cut by
+   it, with a small down arrow just past its right end, so it reads as 'more below' and not as a
+   divider. The arrow is in the margin beside the step's words, its tip level with the line: no step's
+   words go past the bar's ends, so it is never drawn over a word. They take no room, so nothing moves
+   when they come and go, and the arrow is not read out or tapped. */
 .sos-more .sos-main-bar { box-shadow: inset 0 1px 0 var(--more-line); }
 .sos-more .sos-main-bar::after {
   content: '';
   position: absolute;
-  left: 50%;
+  right: -17px; /* its middle 12px past the bar's end (the middle of the scroll area's 24px margin) */
   bottom: calc(100% + 2px);
   width: 10px;
   height: 10px;
-  margin-left: -5px;
   border-right: 2px solid var(--more-line);
   border-bottom: 2px solid var(--more-line);
   transform: rotate(45deg);
@@ -2535,9 +2536,12 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   .sos-overlay .breathing-scene { gap: 4px; }
   /* No room around the heading's and the breath's lines, and buttons as tall as a target needs
      (48px) and no taller, so the circle and the breath's name stay above 911 and 'Skip breathing' on
-     a short phone even at 200%. The ring keeps room above the circle. */
+     a short phone even at 200%. The ring keeps room above the circle. Under the heading's close-set
+     lines, only room for the tails of its 'g' and 'p' (a serif's descent reaches past such a line:
+     Android's by about 0.07em), so the ring at its largest, which fills its room, does not touch
+     them. */
   .sos-overlay .sos-heading { margin-bottom: 4px; }
-  .sos-overlay .sos-breathe-heading { padding-block: 0; margin-bottom: 0; }
+  .sos-overlay .sos-breathe-heading { padding-block: 0 0.1em; margin-bottom: 0; }
   .sos-overlay .breathing-phase-label-box { padding-block: 0; }
   .sos-overlay .sos-help-btn,
   .sos-overlay .sos-skip { padding-top: 6px; padding-bottom: 6px; }
@@ -2570,12 +2574,14 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
    'Skip breathing' sits a little closer to 988, so the breath's name and what the sigh is stay on the
    first screen above 911 and 'Skip breathing'. Where even that leaves no room for what the sigh is
    (a 570-620px-high phone at 175-200%), the heading is set smaller again (.sos-tighter: 28px at
-   200%), and the breath's name, what to do now, is the largest. */
+   200%), and the breath's name, what to do now, is the largest; and where Android's serif keeps that
+   on two lines on a 320- or 340-wide phone, smaller once more (.sos-tightest: 24px at 200%, one line). */
 .sos-tight .sos-breathe-heading { font-size: 20px; }
 .sos-tight .breathing-phase-label,
 .sos-tight .breathing-phase-label-room { font-size: 20px; }
 .sos-tight .sos-skip-bar { padding-bottom: 4px; }
 .sos-tighter .sos-breathe-heading { font-size: 14px; }
+.sos-tightest .sos-breathe-heading { font-size: 12px; }
 
 .sos-footer-btn {
   min-height: 48px;

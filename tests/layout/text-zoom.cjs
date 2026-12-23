@@ -25,16 +25,16 @@ const V = (w, h, text) => ({ id: `${w}x${h}@${text}`, w, h, text });
 // Each element's font size and line height, keyed by its tag, classes, own words and place among
 // elements with the same, so the same element can be found at another text size. SOS's breathing
 // step sets its heading and the breath's name smaller where large text on a short phone needs the
-// room (.sos-tight, and .sos-tighter where it needs more, from the layout, with the classes that say
-// whether a step goes on under its bar left out of the key): `tight` lays the screen out that way at
-// 100% too (1: .sos-tight, 2: and .sos-tighter), so each element is compared with its own size at
-// 100% in the same state.
-const STATE = /^sos-(tight|tighter|more)$/;
+// room (.sos-tight, and .sos-tighter and .sos-tightest where it needs more, from the layout, with the
+// classes that say whether a step goes on under its bar left out of the key): `tight` lays the screen
+// out that way at 100% too (1: .sos-tight, 2: and .sos-tighter, 3: and .sos-tightest), so each
+// element is compared with its own size at 100% in the same state.
+const STATE = /^sos-(tight|tighter|tightest|more)$/;
 const sizes = (page, tight = 0) => page.evaluate(({ tight, state }) => {
   const STATE = new RegExp(state);
   const scroll = document.querySelector('.sos-overlay .exercise-scroll');
   const had = scroll && scroll.className;
-  if (tight && scroll) scroll.classList.add(...['sos-tight', 'sos-tighter'].slice(0, tight));
+  if (tight && scroll) scroll.classList.add(...['sos-tight', 'sos-tighter', 'sos-tightest'].slice(0, tight));
   const seen = new Map();
   const out = {};
   for (const el of document.querySelectorAll('html, body, body *')) {
@@ -44,7 +44,7 @@ const sizes = (page, tight = 0) => page.evaluate(({ tight, state }) => {
     const n = (seen.get(base) || 0) + 1;
     seen.set(base, n);
     const cs = getComputedStyle(el);
-    out[`${base}#${n}`] = { fs: parseFloat(cs.fontSize), lh: cs.lineHeight, own: !!(el.getAttribute('style') || '').match(/font-size/), tight: el.closest('.sos-tighter') ? 2 : el.closest('.sos-tight') ? 1 : 0 };
+    out[`${base}#${n}`] = { fs: parseFloat(cs.fontSize), lh: cs.lineHeight, own: !!(el.getAttribute('style') || '').match(/font-size/), tight: el.closest('.sos-tightest') ? 3 : el.closest('.sos-tighter') ? 2 : el.closest('.sos-tight') ? 1 : 0 };
   }
   if (tight && scroll) scroll.className = had;
   return out;
@@ -117,11 +117,11 @@ async function open(browser, v, sc, go) {
     const at = {};
     const errors = [];
     let stats = null;
-    let tight = {}, tighter = {};
+    let tight = {}, tighter = {}, tightest = {};
     for (const k of [1, 1.3, 2]) {
       const { c, page } = await open(browser, V(w, h, k), sc, go);
       at[k] = await sizes(page);
-      if (k === 1) { tight = await sizes(page, 1); tighter = await sizes(page, 2); }
+      if (k === 1) { tight = await sizes(page, 1); tighter = await sizes(page, 2); tightest = await sizes(page, 3); }
       if (k === 2) stats = await page.evaluate(() => window.__textZoom);
       errors.push(...c.errors);
       await c.context.close();
@@ -132,12 +132,12 @@ async function open(browser, v, sc, go) {
       let smaller = 0, smallest = 0;
       const wrong = [];
       for (const [key, x] of Object.entries(at[k])) {
-        const base = [at[1], tight, tighter][x.tight][key];
+        const base = [at[1], tight, tighter, tightest][x.tight][key];
         if (!base) continue;
         compared++;
         if (x.own) own++;
         if (x.tight) smaller++;
-        if (x.tight === 2) smallest++;
+        if (x.tight >= 2) smallest++;
         const fsOk = Math.abs(x.fs - base.fs * k) <= 0.02;
         const lhOk = base.lh === 'normal' ? x.lh === 'normal' : Math.abs(parseFloat(x.lh) - parseFloat(base.lh) * k) <= 0.05;
         if (!fsOk || !lhOk) wrong.push(`${key}: ${base.fs}/${base.lh} -> ${x.fs}/${x.lh}`);

@@ -28,9 +28,11 @@ const BOX_LEAST = 100;
 const BOX_EASY = 140;
 
 // How much smaller the breathing step's words are set (see useBreatheRoom): 0 as they are; 1 the
-// heading and the breath's name (.sos-tight); 2 the heading more (.sos-tight.sos-tighter).
-type Tight = 0 | 1 | 2;
-const TIGHT_CLASSES = ['sos-tight', 'sos-tighter'];
+// heading and the breath's name (.sos-tight); 2 the heading more (.sos-tighter); 3 the heading more
+// again (.sos-tightest), one line on a 320-wide phone at 200%. Each with the ones before it.
+type Tight = 0 | 1 | 2 | 3;
+const TIGHTS: Tight[] = [0, 1, 2, 3];
+const TIGHT_CLASSES = ['sos-tight', 'sos-tighter', 'sos-tightest'];
 const tightClass = (tight: Tight) => TIGHT_CLASSES.slice(0, tight).map(c => ` ${c}`).join('');
 
 /**
@@ -41,7 +43,11 @@ const tightClass = (tight: Tight) => TIGHT_CLASSES.slice(0, tight).map(c => ` ${
  * circle's room gives way first (to no less than BOX_EASY); beyond that, the heading and the breath's
  * name are set smaller (.sos-tight), and the circle gives way again as needed (to no less than
  * BOX_LEAST); beyond that (a 570-620px-high phone at 175-200%), the heading is set smaller again
- * (.sos-tighter), and the circle gives way as needed, to no less than BOX_LEAST. Measured as the
+ * (.sos-tighter), and the circle gives way as needed, to no less than BOX_LEAST; and only where that
+ * is still not enough (a 320- or 340-wide phone 560-590px high at 185-200%, where Android's serif
+ * keeps that heading on two lines), the heading is set smaller once more (.sos-tightest), on one
+ * line. Only where even that leaves no room for what the sigh is does the breath's name have the
+ * room instead, the words as large as that allows. Measured as the
  * phone lays it out, each way, so it holds for any font, text size and screen; worked out before
  * anything is drawn (`settled` then) and kept from breath to breath, so nothing moves: the first
  * breath waits for it (see PhysiologicalSigh's `ready`). At the normal text size it all fits as it is.
@@ -79,18 +85,20 @@ function useBreatheRoom(scrollRef: RefObject<HTMLDivElement>, on: boolean) {
         return { how: howto ? below(words.getBoundingClientRect()) : Infinity, name: below(name.getBoundingClientRect()) };
       };
       const was = TIGHT_CLASSES.filter(c => sc.classList.contains(c)).length as Tight;
-      const at = ([0, 1, 2] as Tight[]).map(over);
+      const at = TIGHTS.map(over);
       set(was);
       // The circle's room that leaves room for this, or 0 where it cannot give that much.
       const boxFor = (need: number) => need <= SIGH_BOX - BOX_LEAST ? Math.floor(SIGH_BOX - Math.max(0, need)) : 0;
-      const first = (tries: [number, Tight][]): [number, Tight] => tries.find(([box]) => box) ?? [BOX_LEAST, 2];
+      const first = (tries: [number, Tight][]): [number, Tight] => tries.find(([box]) => box) ?? [BOX_LEAST, 3];
       const [box, tight] = first([
         [boxFor(at[0].how) >= BOX_EASY ? boxFor(at[0].how) : 0, 0],
         [boxFor(at[1].how), 1],
         [boxFor(at[2].how), 2],
+        [boxFor(at[3].how), 3],
         [boxFor(at[0].name) >= BOX_EASY ? boxFor(at[0].name) : 0, 0],
         [boxFor(at[1].name), 1],
         [boxFor(at[2].name), 2],
+        [boxFor(at[3].name), 3],
       ]);
       keep({ box, tight, settled: true });
     };
@@ -103,11 +111,60 @@ function useBreatheRoom(scrollRef: RefObject<HTMLDivElement>, on: boolean) {
   return room;
 }
 
+// The font's descent under the baseline, for each font in use (from a canvas, which lays text out
+// in the same font), so a line's baseline can be found from its box.
+let probe: CanvasRenderingContext2D | null | undefined;
+const descents = new Map<string, number>();
+document.fonts?.addEventListener?.('loadingdone', () => descents.clear());
+function descent(cs: CSSStyleDeclaration) {
+  const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  let d = descents.get(font);
+  if (d === undefined) {
+    if (probe === undefined) probe = document.createElement('canvas').getContext('2d');
+    if (probe) probe.font = font;
+    const m = probe?.measureText('x');
+    d = m && Number.isFinite(m.fontBoundingBoxDescent) ? m.fontBoundingBoxDescent : 0.25 * parseFloat(cs.fontSize);
+    descents.set(font, d);
+  }
+  return d;
+}
+
 /**
- * Whether a step goes on under its pinned bar (or below the screen, under it), kept up to date as it
- * scrolls, as anything in it changes size and as its lines come in: the bar then has a line along its
- * top, so a screen that goes on does not look complete where the words happen to be cut between two
- * lines (the fade then has nothing to fade). At the end of the scroll, or where it all fits, no line.
+ * Whether some of a step's words cannot be read for its pinned bar: a line before the bar standing
+ * under it, or more than half way down into its fade (its letters' foot, the baseline, past the
+ * fade's middle, where the page colour over it is the stronger), or a line after the bar below the
+ * screen. Lines, not boxes: the padding or line spacing of a box that reaches under the bar, or the
+ * tail of a 'g' at the fade's foot, is not something to read. Words not shown (the room kept for the
+ * longest of several) do not count.
+ */
+function unread(sc: HTMLElement, bar: HTMLElement) {
+  const b = bar.getBoundingClientRect();
+  const fade = parseFloat(getComputedStyle(bar, '::before').height) || 0;
+  const end = sc.getBoundingClientRect().bottom;
+  const texts = document.createTreeWalker(sc, NodeFilter.SHOW_TEXT);
+  for (let t: Node | null; (t = texts.nextNode());) {
+    const el = t.parentElement;
+    if (!el || bar.contains(el) || !t.textContent?.trim()) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility !== 'visible') continue;
+    const before = !!(el.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const edge = before ? b.top - fade / 2 : end;
+    const words = document.createRange();
+    words.selectNodeContents(t);
+    const down = descent(cs);
+    for (const line of words.getClientRects()) {
+      if (line.width > 0 && line.bottom - down > edge + 0.5) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a step goes on under its pinned bar (or below the screen, under it) in words that cannot be
+ * read there (see unread), kept up to date as it scrolls, as anything in it changes size and as its
+ * lines come in: the bar then has a line along its top, so a screen that goes on does not look
+ * complete where the words happen to be cut between two lines (the fade then has nothing to fade). At
+ * the end of the scroll, or where every line can be read, no line.
  */
 function useMoreBelow(scrollRef: RefObject<HTMLDivElement>, key: string) {
   const [more, setMore] = useState(false);
@@ -116,18 +173,7 @@ function useMoreBelow(scrollRef: RefObject<HTMLDivElement>, key: string) {
     if (!sc) return;
     const check = () => {
       const bar = sc.querySelector<HTMLElement>('.sos-main-bar');
-      let under = false;
-      if (bar && bar.parentElement) {
-        const b = bar.getBoundingClientRect();
-        const end = sc.getBoundingClientRect().bottom;
-        for (const el of bar.parentElement.children) {
-          if (el === bar) continue;
-          const r = el.getBoundingClientRect();
-          // What comes before the bar, reaching under it; what comes after it, below the screen.
-          if (r.height > 0 && r.bottom > b.top + 1 && (r.top < b.top || r.bottom > end + 1)) under = true;
-        }
-      }
-      setMore(under);
+      setMore(!!bar && unread(sc, bar));
     };
     check();
     const resized = new ResizeObserver(check);
