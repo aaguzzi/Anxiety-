@@ -54,7 +54,7 @@ const INSIDE = /[\s\p{Pd}\p{Cf}\u2212().\/_*\u00b7]/u;
 // A line break ends a number: what is on the next line is something else.
 const LINE_BREAK = /[\n\r\v\f\u0085\u2028\u2029]/;
 // Helplines and emergency numbers that are whole in under eight digits ('116 123', '13 11 14', '988').
-const SHORT_CODE = /^(?:1\d\d|116\d{3}|13\d{4}|1737|[2-9]11|988|999|741741)$/;
+const SHORT_CODE = /^(?:000|1\d\d|116\d{3}|13\d{4}|1737|[2-9]11|988|999|741741)$/;
 // Words for a flat, before one or two digits that are not the number ('Apt 4 612 34 56 78'), and
 // 'line' on its own before one digit ('line 2 612 34 56 78', but 'crisis line 8 495 123 12-12').
 const FLAT = /(?:^|\P{L})(?:apt|apartment|flat|unit|suite|ste|room|rm)\.?[\s:#]*$/iu;
@@ -94,22 +94,33 @@ const KEEPS_0 = /^(?:39|378|379|225|241|242)$/;
 const ONLY_START = /^\+?(?:1?8(?:00|33|44|55|66|77|88)(?:[2-9]\d\d|\d{1,2})?|0800|0808|0508|1300)$/;
 
 // Opening hours and other notes that start with digits, as written after a number: '24/7', '24-7',
-// '24x7', '7 x 24', '24/7/365', '24/7 365', '24h/24', '7j/7', '24h', '24 h', '24 hrs', '24-hour',
-// '24 horas', '7 days', '365 days', '9-5', '9am-5pm', '8:30am - 4:30pm', '9:00-17:00', '9.30-5',
-// '9h-17h', '9 to 5', '6pm', '9:00', '2nd'. A range is hours only when both ends could be (24 or
-// less): '+49 30 12-34-56' is a number.
-const HOUR = String.raw`(\d{1,2})(?:[:.h]\d\d)?(?:\s*[ap]\.?\s?m\.?|h)?`;
-const HOURS_RANGE = new RegExp(String.raw`^(${HOUR})(\s*(?:[\p{Pd}\u2212]|to|till|until)\s*|\/)(${HOUR})(?![\d\p{L}]|[\p{Pd}\u2212\/.:]\d)`, 'iu');
+// '24x7', '7 x 24', '24/7/365', '24/7 365', '24x7x365', '24/365', '24h/24', '7j/7', '24h', '24 h',
+// '24 hrs', '24-hour', '24 horas', '7 days', '3 days a week', '365 days', '9-5', '9am-5pm',
+// '8:30am - 4:30pm', '9:00-17:00', '9.30-5', '9h-17h', '9 h - 18 h', '0900-1700', '9 to 5',
+// '9 à 17h', '9 bis 17', '9 to midnight', '6pm', '9:00', '2nd', and counts: '2 rings', '5 mins',
+// '4 digits', '1 for English', and an address ('12 Smith St'). A range is hours only when both ends
+// could be (24 or less): '+49 30 12-34-56' is a number. An hour is one or two digits, with minutes
+// after ':', '.' or 'h', am or pm, or 'h' ('9', '09', '9:30', '9.30', '9h30', '9am', '9 pm', '9h',
+// '9 h'), or four digits on the hour or a quarter ('0900', '1730').
+const HOUR = String.raw`(\d{1,2})(?:[:.h]\d\d|(?<=(?<!\d)\d\d)(?:00|15|30|45))?(?:\s*[ap]\.?\s?m\.?|\s?h)?`;
+const HOURS_RANGE = new RegExp(String.raw`^(${HOUR})(\s*(?:[\p{Pd}\u2212]|to|till|until|\u00e0|bis)\s*|\/)(${HOUR}|midnight|noon)(?![\d\p{L}]|[\p{Pd}\u2212\/.:]\d)`, 'iu');
 const NOTES = [
-  /^(?:24\s*[\/x\u00d7\p{Pd}\u2212]\s*7(?:\s*[\/\p{Pd}\u2212]?\s*365)?|7\s*[x\u00d7]\s*24)(?![\d\p{L}])/iu,
+  /^(?:24\s*[\/x\u00d7\p{Pd}\u2212]\s*7|7\s*[x\u00d7]\s*24)(?:\s*[\/x\u00d7\p{Pd}\u2212]?\s*365)?(?![\d\p{L}])|^24\s*\/\s*365(?![\d\p{L}])/iu,
   /^(\d{1,2})\s*[hj]\s*\/\s*\d{1,2}(?![\d\p{L}])/iu,
   // '24 h' and '24 ore' with a space are hours only with no digits after them: in '06 77 20 24 ore
   // 9-18', '0471 22 33 18 ore: 8-12' and '03 88 22 33 12 h24' the 24, 18 and 12 are the number's
   // last pair.
-  /^(\d{1,2})(?:h|\s*[\p{Pd}\u2212]?\s*(?:hrs?|hours?|horas|heures|std\.?|stunden|uur)|\s(?:h|ore)(?![\s:.]*\d))(?!\p{L})/iu,
-  // Days are a week's or a year's: '7 days', '5 days a week', '365 days'. Any other number before
-  // 'days' or 'day or night' is the number's own last group ('Samaritans 116 123 day or night').
-  /^(?:[5-7]|365)\s*[\p{Pd}\u2212]?\s*days?(?!\p{L})/iu,
+  /^(\d{1,2})(?:h|\s*[\p{Pd}\u2212]?\s*(?:hrs?|hours?|horas|heures|std\.?|stunden|uur)|\sore\s+su\s+24(?!\d)|\s(?:h|ore)(?![\s:.]*\d))(?!\p{L})/iu,
+  // Days and nights are a week's, a fortnight's, a month's or a year's: '7 days', '3 days a week',
+  // '3 nights a week', '14 days', '365 days'. Any other number before 'days' or 'day or night' is
+  // the number's own last group ('Samaritans 116 123 day or night'), and so is a two-digit count
+  // that makes a short code whole ('13 11 14 days': see `last` in readOne).
+  /^(?:(?:[1-7]|10|14|30|365)\s*[\p{Pd}\u2212]?\s*days?|(?:[1-7]|10|14|30)\s*[\p{Pd}\u2212]?\s*nights?)(?!\p{L})/iu,
+  // How many rings, minutes, seconds or digits; which key to press for what ('1 for English').
+  /^\d{1,2}\s*(?:rings?|times?|mins?|minutes?|secs?|seconds?|digits?)(?!\p{L})/iu,
+  /^\d\s+for\s+\p{L}+/iu,
+  // A street address: '12 Smith St', '1 Main Street', '4b Park Rd'.
+  /^\d{1,4}[a-z]?\s+(?:\p{L}+\s+){1,2}(?:st|street|rd|road|ave|avenue|lane|ln|dr|drive|way|pl|place|blvd|ct|court|cres|crescent)\.?(?!\p{L})/iu,
   /^(\d{1,2})(?:[:.]\d\d)?\s*[ap]\.?\s?m(?!\p{L})\.?/iu,
   /^(\d{1,2}):\d\d(?![\d:])/u,
   /^\d{1,3}(?:st|nd|rd|th)(?!\p{L})/iu,
@@ -121,12 +132,49 @@ const NOTES = [
  * `loose`: the range is written with spaces, its first end a bare number and its second a note on its
  * own ('12 - 6pm', '14 until 10pm'), which may be either: hours, or a number's last group, then a note.
  */
-function rangeAt(t: string): { length: number; loose: boolean } | null {
+/**
+ * Whether the bare digits `end` of a range, written after a spaced joiner and before `after`, start
+ * the number instead: one or two digits from 0 before more digits ('6pm \u2013 06 12 34 56 78',
+ * 'until 10pm - 00 351 \u2026'); four from 0 before more digits or a bracket ('6pm \u2014 0800 1111',
+ * 'after 6 pm \u2013 0045 (33) 12 34 56'); four that start Australia's 1300 and 1800 numbers
+ * ('from 9am - 1300 22 4636'); the start of a short code
+ * ('until 10pm \u2014 13 11 14', 'until 8 \u2013 9-8-8'); North America's 1 before the rest
+ * ('6pm \u2014 1 800 273 8255'); after a word
+ * for a time, two with fewer than seven digits after them ('from 8 \u2013 22 12 34 56'); a Russian 8
+ * before the rest of the number ('6pm \u2014 8 800 2000 122', 'until 8 \u2014 8 495 123 10-18'); a Russian 8 or North America's 1
+ * before an area code in brackets ('from 6 \u2013 8 (912) 345-67-89').
+ */
+function startsNumber(end: string, after: string, word: boolean): boolean {
+  if (!/^\d+$/.test(end)) return false;
+  const groups = after.match(/^(?:[\s\p{Pd}\u2212]\d+)+(?![\d\p{L}])/u)?.[0] ?? '';
+  const run = end + onlyDigits(groups);
+  const tight = onlyDigits((end + after).match(/^\d+(?:[\s\p{Pd}\u2212]\d+)*(?![\s\p{Pd}\u2212.]*[\d(])/u)?.[0] ?? '');
+  return (end.length <= 2 && end[0] === '0' && /^[\s\p{Pd}\u2212]*\d/u.test(after) && (word || /^\s+\d/.test(after)))
+    || (end.length === 4 && end[0] === '0' && /^\s*[\d(]/.test(after) && /^\s/.test(after))
+    || (end.length === 4 && /^\s\d/.test(after) && /^1[38]00\d{6}$/.test(run))
+    || (tight.length > end.length && SHORT_CODE.test(tight))
+    || (end === '1' && /^[\s\p{Pd}\u2212]+\(?[2-9]\d\d\)?[\s.\p{Pd}\u2212]*[2-9]\d\d[\s.\p{Pd}\u2212]*\d{4}(?!\d)/u.test(after))
+    || (word && end.length === 2 && run.length >= 8 && run.length <= 11 && onlyDigits(groups).length < 7)
+    || (/^[18]$/.test(end) && /^\s*\(\d{3}\)/.test(after))
+    || (end === '8' && (/^8\d{10}$/.test(tight) || (word && /^[\s\p{Pd}\u2212]*\(?\d{3}\)?[\s\p{Pd}\u2212]*\d{3}[\s\p{Pd}\u2212]*\d\d[\s\p{Pd}\u2212]*\d\d(?!\d)/u.test(after))));
+}
+function rangeAt(t: string): { length: number; loose: boolean; end: string } | null {
   const r = t.match(HOURS_RANGE);
   if (!r || +r[2] > 24 || +r[5] > 24) return null;
-  const own = /\s/.test(r[3]) ? noteAt(t.slice(r[1].length + r[3].length)) : 0;
-  if (own > r[4].length) return null;
-  return { length: r[0].length, loose: own > 0 && r[1] === r[2] };
+  // A second end of bare digits, after a dash or word with spaces and before a space and more digits,
+  // is the start of a number when it starts with 0 ('6pm – 06 12 34 56 78', 'until 10pm - 00 351 …')
+  // or is four digits after an am or pm ('until 10pm — 1300 78 99 78').
+  // So is a four-digit end after an am or pm that would end the range after noon, earlier in the
+  // day than it started ('until 10pm \u2014 1300 78 99 78', but '9am - 1700 0044 113 496 0000'), and a
+  // Russian 8 or North America's 1 before an area code in brackets ('from 6 \u2013 8 (912) 345-67-89').
+  const after = t.slice(r[0].length);
+  const from = +r[2] % 12 + (/p\.?\s?m\.?$/i.test(r[1]) ? 12 : 0);
+  if (/\s/.test(r[3]) && (startsNumber(r[4], after, false)
+    || (/^\d{4}$/.test(r[4]) && /^\s+\d/.test(after) && /[ap]\.?\s?m\.?$/i.test(r[1]) && +r[5] >= 12 && from > +r[5]))) return null;
+  const tail = t.slice(r[1].length + r[3].length);
+  const own = /\s/.test(r[3]) ? noteAt(tail) : 0;
+  if (own > r[4].length && !(rangeAt(tail) && /^[\s\p{Pd}\u2212(]+\d/u.test(tail.slice(own)))) return null;
+  return { length: r[0].length, loose: own > 0 && r[1] === r[2], end: r[4] };
 }
 /** How long the note that starts `t` is (the longest), or 0 when `t` does not start with one. */
 function noteAt(t: string): number {
@@ -220,11 +268,18 @@ function areaSlash(s: string, i: number, number: string, apart: number[]): boole
   if (d.length - exit >= 7 || !gap || LINE_BREAK.test(gap[0]) || s[i + 1 + gap[0].length] === '0') return false;
   const abroadToo = number.startsWith('+') || exit > 0;
   // Groups before the '/', not counting a country code or an exit code written as a group of its own.
-  const groups = apart.filter(k => k < d.length).length + 1 - (abroadToo ? 1 : 0) - (exit && apart[0] === exit ? 1 : 0);
+  const trunkGroup = !abroadToo && /^(?:0|06|1|8)$/.test(d.slice(0, apart[0])) && apart[0] < d.length;
+  const groups = apart.filter(k => k < d.length).length + 1 - (abroadToo ? 1 : 0) - (exit && apart[0] === exit ? 1 : 0) - (trunkGroup ? 1 : 0);
   if (groups !== 1) return false;
+  // With a space by it, a '/' before a number that stands on its own or a short code is between two
+  // numbers ('024 / 1 (416) 555 0123', '024 / 116 123').
+  const after = readNumber(s, i + 1 + gap[0].length);
+  if ((/\s/.test(s[i - 1]) || /\s/.test(gap[0])) && (standsAlone(after) || SHORT_CODE.test(onlyDigits(after.number)))) return false;
   if (abroadToo || /^0[1-9]/.test(d)) return true;
-  const rest = onlyDigits(readNumber(s, i + 1 + gap[0].length).number);
-  return /^1?[2-9]\d\d$/.test(d) && /^[2-9]\d{6}$/.test(rest);
+  const rest = onlyDigits(after.number);
+  // North America's area code (with its 1), or Russia's 8 and area code: '8 495/123-45-67'.
+  const pairs = /^\d{3}[\s\p{Pd}\u2212]?\d\d[\s\p{Pd}\u2212]?\d\d(?!\d)/u.test(s.slice(i + 1 + gap[0].length));
+  return (/^1?[2-9]\d\d$/.test(d) && /^[2-9]\d{6}$/.test(rest)) || (trunkGroup && /^8\d{3}$/.test(d) && (/^\d{7}$/.test(rest) || pairs));
 }
 
 /** A North American number in full (ten digits, eleven with the 1), grouped as they are: 416 555 0199. */
@@ -241,6 +296,19 @@ function standsAlone(r: Read | null): boolean {
   const d = r ? onlyDigits(r.number) : '';
   return !!r && (/^00?[1-9]\d{7,}$/.test(d) || (r.number.startsWith('+') && d.length >= 8) || northAmerican(d, r.apart));
 }
+/** Whether a group of digits is an exit code, with or without a country code ('011', '0044', not '0111' or '003'). */
+function exitish(g: string): boolean {
+  return /^(?:00|01[01]|0011)$/.test(g) || (/^00\d{1,3}$/.test(g) && COUNTRY.test(g.slice(2)));
+}
+/**
+ * Whether the number that starts at `i` stands on its own, read through brackets and marks as one
+ * from abroad is ('011 358 (040) 123 4567', '00 353-(0)1-234-5678').
+ */
+function aloneAt(s: string, i: number): boolean {
+  if (standsAlone(readNumber(s, i))) return true;
+  const run = s.slice(i).split(LINE_BREAK)[0].match(/^\+?\d[\d\s\p{Pd}\u2212\p{Cf}().]*\d/u)?.[0] ?? '';
+  return /^(?:00|01[01]|0011)[1-9]\d{7,13}$/.test(onlyDigits(run)) || (run[0] === '+' && onlyDigits(run).length >= 8 && onlyDigits(run).length <= 15);
+}
 
 /**
  * Whether `next`, a group of digits written after a space, cannot belong to `number`, which may be
@@ -256,12 +324,29 @@ function standsAlone(r: Read | null): boolean {
  * (`later`) are the first number's last ('089 123 456 07 0151 12345678'). Other national numbers
  * have no known length: two of them run on, and are split by their length (LONGEST).
  */
-function whole(number: string, next: string, second: () => Read, later: () => Read | null, apart: number[], ownTo: () => number): boolean {
+function whole(number: string, next: string, second: () => Read, later: () => Read | null, apart: number[], ownTo: () => number,
+  alone = () => standsAlone(second()), runTo = () => 0): boolean {
   const d = onlyDigits(number);
   const own = () => onlyDigits(second().number);
   const home = d.length - (d.startsWith('00') ? exitLength(number, apart) : 0);
-  const last = next.length <= 2 && home >= 9 && home + next.length <= 13 && standsAlone(later());
-  if (!last && next[0] === '0' && home >= 9 && ownTo() >= 9) return true;
+  const last = next.length <= 2 && home >= 9 && home + next.length <= 13 && standsAlone(later())
+    && !(next === '1' && northAmerican(own(), second().apart));
+  // A number that stands on its own after a short code ('988 0412 345 678', '116 123 1 800 273 8255'),
+  // and one from abroad after a local number or text code of four digits or more, or North American
+  // in full after one of five or more, written without a trunk 0 or '+' ('555-0199 011 46 8 123 456 78',
+  // '3114 011 44 114 496 0000', '555 0199 1 800 273 8255').
+  const local = !number.startsWith('+') && /^[1-9]\d{3,}$/.test(d);
+  // (And North America's 1 and number after three digits or more: '024 1 (416) 555 0123'.)
+  if (!last && !second().letters && (SHORT_CODE.test(d) || (local && (exitish(next) || ((d.length >= 5 || next === '1' || next.length === 10) && northAmerican(own(), second().apart))))
+    || (d.length >= 3 && !exitish(d) && !SHORT_CODE.test(d) && next === '1' && northAmerican(own(), second().apart)))
+    && (standsAlone(second()) || (exitish(next) && alone()))) return true;
+  if (!last && next[0] === '0' && home >= 9 && (ownTo() >= 9 || (exitish(next) && alone()))) return true;
+  // A number from abroad that stands on its own, or one with its trunk 0 after six digits or more,
+  // that would make one too long ('024 00 44 115 496 0000', '06-20 1234567 021 1234 5678').
+  // (Not straight after a country code, where 010 is a trunk 0 and an area code: '011 32 010 12 03 45'.)
+  const afterCode = d.length - exitLength(number, apart) <= 3 && abroad(number, apart).length > 0;
+  if (!last && !afterCode && (exitish(next) ? alone() : next[0] === '0' && local && d.length >= 6 && !complete(number + next, apart) && standsAlone(second()))
+    && d.length - exitLength(number, apart) + Math.max(own().length, runTo()) >= LONGEST + (exitish(next) ? 0 : 1)) return true;
   if (!last && (number.startsWith('+') || d[0] === '0') && d.length - exitLength(number, apart) >= 10 && ownTo() >= 7) return true;
   if (!last && d.length - exitLength(number, apart) >= 8 && northAmerican(own(), second().apart)) return true;
   const readings = abroad(number, apart, next).map(rest => codeFull(rest, next.length));
@@ -387,20 +472,66 @@ function readOne(s: string, start: number): Read {
         const next = s.slice(i).match(/^\d+/)![0];
         // A note after the number ends it, except two pairs of digits the number still has room for
         // ('+7 495 123 12-12', '8 495 123 12-12'), which are its last digits.
-        const note = spaced && n >= 1 ? noteAt(s.slice(i)) : 0;
+        let note = spaced && n >= 1 ? noteAt(s.slice(i)) : 0;
         const pairs = note && PAIRS.test(s.slice(i, i + note)) && pairsFit(number, apart);
-        // So is a range written '14 - 6pm' after a number that is not yet whole ('13 11 14 - 6pm'):
-        // its last group, then a note.
-        const last = note && !pairs && rangeAt(s.slice(i))?.loose && !complete(number, apart);
+        // So is a range written '14 - 6pm' after a number that is not yet whole ('13 11 14 - 6pm'),
+        // and a count of days of two digits ('13 11 14 days'): its last group, then a note, when it is
+        // written after the number with spaces alone and the number is not a short code already.
+        // A range's first end is the number's when it is written from 0, as hours are not ('07':
+        // '9 - 5pm' and '21 - 10pm' are hours), or when it makes the number whole; a count's only when
+        // it makes the number whole: a short code, or exactly as long as numbers with its country code
+        // are (after '+', or an exit code written as a group of its own: '001 7 (495) 123 12 12 - 6pm').
+        const notHour = (h: string) => h[0] === '0';
+        // (The exit code as a group of its own, or with the country code and nothing else: '00998 71 123 12-12'.)
+        const ownGroup = (t: string, e: string) => apart[0] === e.length || (e === '00' && [1, 2, 3].some(k => apart[0] === 2 + k && onlyDigits(t).slice(2, 2 + k) in PAIR_PLAN));
+        const exact = (t: string) => (t.startsWith('+') ? [onlyDigits(t)] : exitsOf(t, apart).filter(e => ownGroup(t, e)).map(e => onlyDigits(t).slice(e.length)))
+          .some(r => [1, 2, 3].some(k => PAIR_PLAN[r.slice(0, k)] === r.length - k))
+          || (!t.startsWith('+') && /^8\d{10}$/.test(onlyDigits(t)));
+        // Whole already: a short code, a number as long as numbers there are, or one with exactly the
+        // digits its country code's numbers have that would have too many with `next`.
+        const ended = complete(number, apart) || SHORT_CODE.test(onlyDigits(number)) || (exact(number) && !exact(number + next));
+        // A four-digit first hour with an end written another way ('0900 - 5pm', '0000 till 10pm')
+        // after a space is the number's own last group when it makes the number whole
+        // ('0161 496 0000 - 6pm', '416 555 1200 - 6pm').
+        const range = note ? rangeAt(s.slice(i)) : null;
+        // (Whole: from abroad, as long as numbers with its country code are, a trunk 0 after it or not
+        // ('011 44 0114 496 0000 - 9:00'); at home with its trunk 0; North American after a group of
+        // three ('416 555 1200 - 6pm'); or Australia's 1300 and 1800 numbers ('1800 55 1800 - 9:00').)
+        const groupBefore = n - (apart.length >= 2 ? apart[apart.length - 2] : 0);
+        const exitGroup = EXIT_CODES.find(e => apart[0] === e.length && onlyDigits(number).startsWith(e));
+        const fullAbroad = (t: string) => [...abroad(t, apart), ...(exitGroup ? [onlyDigits(t).slice(exitGroup.length)] : [])].some(r => {
+          const code = [1, 2, 3].map(k => r.slice(0, k)).find(k => k in AFTER_CODE);
+          return !!code && r.slice(code.length).replace(/^0/, '').length === AFTER_CODE[code];
+        });
+        const madeWhole = (t: string) => fullAbroad(t) || exact(t) || /^1[38]00\d{6}$/.test(onlyDigits(t))
+          || (complete(t, apart) && (northAmerican(onlyDigits(t), apart) ? groupBefore === 3 && !/\d/.test(s.slice(0, start)) : onlyDigits(t).length <= 11));
+        // (An exit code as a group of its own is not a number at home: '011 44 0114 496' is not whole.)
+        if (range && next.length === 4 && !/\D\d{4}$/.test(s.slice(i, i + range.length)) && note === range.length && /^\s+$/.test(between)
+          && (!ended || (!!exitGroup && !abroad(number, apart).length)) && madeWhole(number + next)) note = 0;
+        const loose = !!note && !pairs && !!range?.loose;
+        const count = !!note && /^\d\d\s*[\p{Pd}\u2212]?\s*(?:days?|nights?)(?!\p{L})/iu.test(s.slice(i));
+        // (Short last groups come after short groups, in numbers of twelve digits at most with the
+        // country code: '089 123 456 07', '+49 89 123 456 07', not '030 12345678 09 - 5pm' or
+        // '+46 70 123 45 67 21 - 10pm'.)
+        // (An exit code written as a group of its own is that group: '001 46 70 123 45 67', not 0014.)
+        const exit = EXIT_CODES.includes(onlyDigits(number).slice(0, apart[0])) ? apart[0] : exitLength(number, apart);
+        const room = n - exit + next.length <= 12 && groupBefore <= 3;
+        const last = (loose || count) && !ended && /^\s+$/.test(between) && n - exitLength(number, apart) + next.length <= LONGEST
+          && ((loose && notHour(next) && room) || SHORT_CODE.test(onlyDigits(number) + next) || exact(number + next));
         if (note && !pairs && !last) { i = end; break; }
         // The number that starts at `next`, and the one after it, each read on its own.
         const second = () => readNumber(s, i);
+        // A dash with spaces before a number that stands on its own, from abroad ('3114 \u2013 00 31 10 412 0456')
+        // or after one of seven digits or more ('011 44 20 7946 0958 \u2013 1 800 273 8255').
+        if (/\s[\p{Pd}\u2212]\s/u.test(' ' + between) && (exitish(next) || next === '1' || next.length >= 7 || n - exitLength(number, apart) >= 7 || (next[0] === '0' && n >= 3)) && !spelling
+          && (standsAlone(second()) || (exitish(next) && aloneAt(s, i)))) { i = end; break; }
         const later = () => {
           const m = s.slice(i + next.length).match(/^[\s\p{Pd}\u2212\p{Cf}().\/]+(?=\d)/u);
           return m && /[\s\/]/.test(m[0]) ? readNumber(s, i + next.length + m[0].length) : null;
         };
         const ownTo = () => digitsTo(s, i);
-        if (/\s/.test(between) && !spelling && whole(number, next, second, later, apart, ownTo)) { i = end; break; }
+        const runTo = () => onlyDigits(s.slice(i).split(LINE_BREAK)[0].match(/^\d(?:[\d\s\p{Pd}\u2212\p{Cf}.]|\(\d{1,4}\))*\d|^\d/u)![0]).length;
+        if (/\s/.test(between) && !spelling && whole(number, next, second, later, apart, ownTo, () => aloneAt(s, i), runTo)) { i = end; break; }
         // After a word, one or two digits, then a whole number: a flat or a line before it ('Flat 2
         // 0412 345 678', 'Apt 4 416-555-0199'; a 1 there is North America's own), and after a word
         // for a flat whatever follows ('Apt 4 612 34 56 78'). At the start, '21 0123 4567' is one
@@ -430,7 +561,15 @@ function readOne(s: string, start: number): Read {
     }
     // '(' after a number that may be whole: something else follows. So does a '/' anywhere but
     // after an area code (areaSlash), and a line break.
-    if (c === '(' && n - exitLength(number, apart) >= 7) break;
+    if (c === '(' && (n - exitLength(number, apart) >= 7 || SHORT_CODE.test(onlyDigits(number)))) break;
+    // So does one with a number in it that stands on its own or has seven digits or more, more than an
+    // area code has ('3114 (0031 10 412 0456)', '1813 (551 234 5678)', '3114 (912-345-678)'),
+    // or digits alone in brackets with nothing after them ('85258 (211)', '090101 (85258)').
+    if (c === '(' && n - exitLength(number, apart) >= 1 && onlyDigits(s.slice(i).match(/^\(\s*(\d[\d\s\p{Pd}]*\d)\s*\)(?![\s\p{Pd}\u2212.]*(?:[\d(]|[A-Z]{3}))/u)?.[1] ?? '').length >= 3) break;
+    if (c === '(' && n - exitLength(number, apart) >= 3 && /^\(\s*[+\d]/.test(s.slice(i))
+      && (aloneAt(s, i + 1 + s.slice(i + 1).search(/\S/)) || onlyDigits(s.slice(i).match(/^\([^()]*\)/)?.[0] ?? '').length >= 7)) break;
+    // A '\u00b7' with a space by it is between two things, not inside a number ('988 \u00b7 85258').
+    if (c === '\u00b7' && (/\s/.test(s[i - 1] || '') || /\s/.test(s[i + 1] || ''))) break;
     if (c === '/' && !areaSlash(s, i, number, apart)) break;
     if (LINE_BREAK.test(c) || !INSIDE.test(c)) break;
     if (/\d/.test(s[i - 1] || '')) {
@@ -492,26 +631,44 @@ function dropTrunk0(t: string): { t: string; at: number; gone: number } {
   if (!m) return none;
   const [all, head, exit, sep, code, between, zero] = m;
   if (ALSO_NATIONAL.test(exit) && (!sep || !COUNTRY.test(code))) return none;
+  // (Australia's 000 is not an exit code: '000 \u2013 011 64 21 123 4567'.)
+  if (/^\D*000(?!\d)/.test(t)) return none;
   let rest: string;
   if (zero === '(0)') rest = head + ' ';
   else if (KEEPS_0.test(code) || (zero === '0' && !between)) return none;
   else rest = head + between + (zero === '(0' ? '(' : '');
   // After 010 or 011, a 0 without brackets is a trunk 0 only in a number from abroad, which has ten
   // digits or more after the exit code with it: '011 44 020 7946 0958', but not Sapporo's '011 234 0567'.
-  if (ALSO_NATIONAL.test(exit) && zero === '0' && ownDigits(t, exit.length) < 10) return none;
+  // (Counted through a note of hours after it, when what follows is one number: '011 44 0114 496 0000 - 6pm'.)
+  const m2 = t.slice(exit.length).match(/^((?:[\s\p{Pd}]+\d+)*\s\d{4})\s+(?:[\p{Pd}\u2212]|till|until|to|\u00e0|bis)\s/iu);
+  const run = m2 ? onlyDigits(m2[1]).length : 0;
+  if (ALSO_NATIONAL.test(exit) && zero === '0' && Math.max(ownDigits(t, exit.length), run <= 15 ? run : 0) < 10) return none;
   return { t: rest + t.slice(all.length), at: rest.length, gone: all.length - rest.length };
 }
 
 /**
- * Hours written as four-digit clock times, on the hour or the quarter ('0900-1700', '0830 - 1630'),
- * before a number that stands on its own ('0900-1700 416 555 0199'), or 0. Before anything else
- * they are a number: '0800-1111' is a helpline.
+ * Whether hours written as two four-digit clock times, on the hour or the quarter, that start the
+ * field ('0900-1700', '0830 - 1630', '0900 to 1700': `lead` long from `start`) are hours: only before
+ * a number. Before a number that stands on its own ('0900-1700 416 555 0199'), with marks or a dash
+ * between; before a short or local number, with only spaces, a colon, brackets or a dash between,
+ * when it is not a note itself ('0900-1700 555-0199', '0900-1700 (416) 555-0199', '0900-1700: 116 123',
+ * '0900-1700 - 988'). Before anything else they are a number: '0800-1111' and '0800-1230' are
+ * helplines ('0800-1230 24/7', '0800-2000, 2041').
  */
-function clockRange(s: string, start: number): number {
-  const m = s.slice(start).match(/^(?:[01]\d|2[0-4])(?:00|15|30|45)\s*[\p{Pd}\u2212]\s*(?:[01]\d|2[0-4])(?:00|15|30|45)(?![\d\p{L}])/u);
-  const at = m ? s.slice(start + m[0].length).search(/[+\d]/) : -1;
-  return m && at >= 0 && /^[\s:,;)]*$/.test(s.slice(start + m[0].length, start + m[0].length + at)) && standsAlone(readNumber(s, start + m[0].length + at)) ? m[0].length : 0;
+function clockHours(s: string, start: number, lead: number): boolean {
+  const end = start + lead;
+  const at = s.slice(end).search(/[+\d]/);
+  if (at < 0) return false;
+  const gap = s.slice(end, end + at);
+  const r = readNumber(s, end + at);
+  const d = onlyDigits(r.number);
+  return (/^[\s:,;)(\p{Pd}\u2212\p{Cf}]*$/u.test(gap) && (standsAlone(r) || aloneAt(s, end + at)))
+    || (/^[\s:()\p{Pd}\u2212\p{Cf}]*$/u.test(gap) && (!noteAt(s.slice(end + at)) || (/\($/.test(gap) && /^06[\p{Pd}\u2212]\d{1,2}\)/u.test(s.slice(end + at))))
+      && ((SHORT_CODE.test(d) || d.length >= 3) && !/^1[38]00\d{6}$/.test(onlyDigits(s.slice(start, end)) + d) || /^06[\p{Pd}\u2212]\d{1,2}\)\s*\d{3}[\s\p{Pd}]?\d{3,4}(?!\d)/u.test(s.slice(end + at))));
 }
+// Words for a time that come before an hour ('until 8', 'after 5', 'from 9:30', 'between 9 and 5').
+const TIME_WORD = /(?:^|\P{L})(?:until|till|til|after|from|before|between|by|open|closes?)\s+$/iu;
+const WORD_HOUR = /^\d{1,2}(?:[:.]\d\d)?(?:\s*[ap]\.?\s?m\.?)?(?:\s+(?:and|to|till|until|-|\u2013)\s+\d{1,2}(?:[:.]\d\d)?(?:\s*[ap]\.?\s?m\.?)?)?(?![\d:.])/iu;
 
 // Opening hours before the number ('24/7 helpline: 116 123', 'Mon-Fri 9-5: 416-555-0199',
 // '09-17 416-555-0199', '09-17: 020 7946 0958', '0900-1700 416 555 0199'). The one number that
@@ -520,7 +677,25 @@ function clockRange(s: string, start: number): number {
 // range there is hours ('06-22 116 123', '06-20 123 456').
 function leadNote(s: string, start: number): number {
   if (s[start] === '+') return 0;
-  const lead = noteAt(s.slice(start)) || clockRange(s, start);
+  let lead = noteAt(s.slice(start));
+  if (lead && /^\d{4}\D(?:.*\D)?\d{4}$/su.test(s.slice(start, start + lead)) && !clockHours(s, start, lead)) lead = 0;
+  // An hour after a word for a time ('until 8 555-0199', 'from 9:30 to 5 116 123'); '24' after an
+  // 'h' ('h24 0471 22 33 18').
+  const word = TIME_WORD.test(s.slice(0, start)) ? s.slice(start).match(WORD_HOUR) : null;
+  // A second hour that starts the number is the number's: one of bare digits from 0 before more
+  // digits ('until 5 - 00 47 412 34 567', 'till 9 - 0 22 123 45 67'), or a Russian 8 or North
+  // America's 1 before an area code in brackets ('from 6 \u2013 8 (912) 345-67-89').
+  // (So, after such a word, is the end of a range read as a note: 'until 5 - 22 12 34 56'.)
+  let hours = word ? word[0] : '';
+  const single = (t: string) => t.match(/^\d{1,2}(?:[:.]\d\d)?(?:\s*[ap]\.?\s?m\.?)?/i)![0];
+  if (/\s\d+$/.test(hours) && (startsNumber(hours.match(/\d+$/)![0], s.slice(start + hours.length), true) || +hours.match(/\d+$/)![0] > 24)) hours = single(hours);
+  const range = TIME_WORD.test(s.slice(0, start)) ? rangeAt(s.slice(start)) : null;
+  if (range && lead === range.length && startsNumber(range.end, s.slice(start + range.length), true)) lead = single(s.slice(start)).length;
+  // A range whose end starts the number leaves its first hour as the note ('9 - 13 11 14').
+  const r = lead ? null : s.slice(start).match(HOURS_RANGE);
+  if (r && /\s/.test(r[3]) && +r[2] <= 24 && !rangeAt(s.slice(start)) && startsNumber(r[4], s.slice(start + r[0].length), false)) lead = r[1].length;
+  if (!lead && hours && +hours.match(/^\d+/)![0] <= 24) lead = hours.length;
+  if (!lead && /(?:^|\P{L})h$/iu.test(s.slice(0, start)) && /^24(?!\d)/.test(s.slice(start))) lead = 2;
   const rest = s.slice(start + lead);
   if (!lead || !/\d/.test(rest)) return 0;
   const hu = /^06\s*[\p{Pd}\u2212\/]\s*\d{1,2}$/u.test(s.slice(start, start + lead));
@@ -601,11 +776,25 @@ function read(text: string, skipped: string): Dial {
     const first = t.match(/^\d(?:[\d.\p{Pd}\u2212\p{Cf}]*\d)?/u)![0];
     let sent: boolean;
     if (/^[,;]/.test(m[1])) {
-      const note = noteAt(t) && !(rangeAt(t)?.loose && !m[2]);
+      // ('416-555-0199,12 - 6pm' and '…,12 till 9' send the 12: a range written with spaces straight
+      // after the comma is the extension, then hours.)
+      const note = noteAt(t) && !(rangeAt(t) && /^\d+\s/.test(t) && !m[2]);
       const word = t.slice(first.length).match(/^\s*(\p{L}+)/u);
       const count = !!word && (/^(?:rings?|times?|mins?|minutes?|secs?|seconds?)$/i.test(word[1]) || (digits(first) <= 2 && !!m[2]));
-      const own = onlyDigits(readNumber(s, i + m[0].length).number);
-      sent = !note && !count && own.length < 7 && own === onlyDigits(first);
+      // A number that stands on its own after the extension and a space is a second number
+      // ('416-555-0199,2041 416 555 0123'), unless the two read as one ('…, 1 416 555 0123').
+      const gap = t.slice(first.length).match(/^\s+(?:[\p{Pd}\u2212]\s+)?(?=\+?\d)/u);
+      // Digits after a bracket or a mark are a note, unless read through they make a whole number ('0044 (07700) 900123').
+      const thru = (u: string) => onlyDigits(u.split(LINE_BREAK)[0].match(/^\+?\d[\d\s\p{Pd}\u2212\p{Cf}().]*\d|^\d/u)![0]);
+      const through = thru(t);
+      // (Not a number in brackets of its own after the extension: '\u2026,12 (912-345-678)'.)
+      const second = /^(?:00?[1-9]\d{7,}|1?[2-9]\d\d[2-9]\d{6}|8\d{10})$/.test(through) && !/^\d{1,6}\s+\(\s*\d[\d\s\p{Pd}\u2212]{6,}\)/u.test(t);
+      const rest = gap && !LINE_BREAK.test(gap[0]) ? t.slice(first.length + gap[0].length) : '';
+      const then = rest ? readNumber(s, i + m[0].length + first.length + gap![0].length) : null;
+      const alone = then && (standsAlone(then) || /^(?:(?:00|01[01]|0011)[1-9]\d{7,}|1?[2-9]\d\d[2-9]\d{6})$/.test(thru(rest)) || (rest[0] === '+' && thru(rest).length >= 8));
+      const own = alone && !standsAlone(readNumber(s, i + m[0].length)) ? digits(first) : ownDigits(s, i + m[0].length);
+      // ('\u2026, no. 2' is a note: 'no.' starts an extension only after its word, 'ext. no. 2041'.)
+      sent = !note && !count && own < 7 && own === digits(first) && !second && !/[a-z]/i.test(m[0].slice(m[0].indexOf(m[1])));
     } else {
       sent = !noteAt(t.match(/^\S*/u)![0]);
     }
@@ -619,7 +808,7 @@ function read(text: string, skipped: string): Dial {
   // first: it is sent, and the note is not dialled. After a digit, 'x 24' is hours ('7 x 24',
   // '365 x 24').
   if (!ext) {
-    const later = after.match(/^([^]*?[\s,;(])(?:ext(?:ension|n)?\.?|poste|(?:(?<!\d\s*)x|x(?!\s*24(?!\d)))\.?(?=\s*\d\d))\s*(?:no\.?\s*|#\s*|:\s*|[\p{Pd}\u2212]\s*)?(\d+)/iu);
+    const later = after.match(/^([^]*?[\s,;(])(?:ext(?:ension|n)?\.?|poste|(?:(?<!\d\s*)x|x(?!\s*(?:24|365)(?!\d)))\.?(?=\s*\d\d))\s*(?:no\.?\s*|#\s*|:\s*|[\p{Pd}\u2212]\s*)?(\d+)/iu);
     if (later && !/\d(?:[\s\p{Pd}\u2212\p{Cf}().]*\d){5}/u.test(later[1])) {
       ext = later[2];
       after = later[1] + after.slice(later[0].length);
