@@ -10,7 +10,7 @@ import { MakeRoom, SoftenAllow } from './exercises/AcceptanceExercise';
 import ValuesCompass from './exercises/ValuesCompass';
 import { ObserverSelf, PresentMoment } from './exercises/MindfulnessExercise';
 import OneSmallStep from './exercises/CommittedAction';
-import { ReachedEndContext, SuspendedContext } from './exercises/CompletionScreen';
+import { PageEndContext, ReachedEndContext, SuspendedContext } from './exercises/CompletionScreen';
 import { Draft, DraftContext } from './exercises/draft';
 
 type ExerciseComponent = React.FC<{ onComplete: () => void }>;
@@ -52,6 +52,8 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
   const draft = useRef(opening.draft);
   draft.current = opening.draft;
   const [ended, setEnded] = useState(false);
+  // The end of a breathing exercise's page, after the ACT card (PageEndContext).
+  const [pageEnd, setPageEnd] = useState<HTMLDivElement | null>(null);
   const reachedEnd = useCallback(() => {
     // From its closing screen on, nothing of this exercise is kept for next time.
     draft.current.end();
@@ -111,16 +113,25 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
           <ReachedEndContext.Provider value={reachedEnd}>
             <SuspendedContext.Provider value={suspended}>
               <DraftContext.Provider value={opening.draft}>
-                {Component ? (
-                  <Component key={opening.n} onComplete={finish} />
-                ) : (
-                  <div style={{ color: 'var(--text-3)', fontSize: 14 }}>Exercise coming soon.</div>
-                )}
+                <PageEndContext.Provider value={pageEnd}>
+                  {Component ? (
+                    <Component key={opening.n} onComplete={finish} />
+                  ) : (
+                    <div style={{ color: 'var(--text-3)', fontSize: 14 }}>Exercise coming soon.</div>
+                  )}
+                </PageEndContext.Provider>
               </DraftContext.Provider>
             </SuspendedContext.Provider>
           </ReachedEndContext.Provider>
 
-          {!rationaleFirst && rationale}
+          {!rationaleFirst && (
+            <>
+              {rationale}
+              {/* The end of the page, after the ACT card: where the exercise's bar goes where the page
+                  scrolls (PageEndContext). */}
+              <div className="exercise-page-end" ref={setPageEnd} />
+            </>
+          )}
         </div>
       </div>
     </div>

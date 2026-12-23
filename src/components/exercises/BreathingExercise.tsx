@@ -1,6 +1,7 @@
-import { useState, useEffect, useId, useLayoutEffect, useRef, RefObject } from 'react';
+import { useState, useEffect, useId, useLayoutEffect, useRef, useContext, RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { ExerciseProps } from '../../types';
-import CompletionScreen, { useBottomBar, useStepStart, useSuspended } from './CompletionScreen';
+import CompletionScreen, { PageEndContext, useBottomBar, useStepStart, useSuspended } from './CompletionScreen';
 
 type Phase = 'ready' | 'inhale' | 'hold-in' | 'exhale' | 'hold-out' | 'done';
 
@@ -17,14 +18,14 @@ interface CycleConfig {
 const CIRCLE_REST = 80;
 const CIRCLE_FULL = 160;
 
-function BreathingVisual({ phase, duration, color, edge, stageRef, children }: { phase: Phase; duration: number; color: string; edge: string; stageRef?: RefObject<HTMLDivElement>; children?: React.ReactNode }) {
+function BreathingVisual({ phase, duration, color, edge, children }: { phase: Phase; duration: number; color: string; edge: string; children?: React.ReactNode }) {
   const isExpanding = phase === 'inhale';
   const isHeld = phase === 'hold-in' || phase === 'hold-out';
   const size = isExpanding ? CIRCLE_FULL : isHeld && phase === 'hold-in' ? CIRCLE_FULL : CIRCLE_REST;
 
   // `children`: the count, when it is over the circle (see useBreathingLayout), outside the ring's zoom.
   return (
-    <div className="breathing-stage" ref={stageRef}>
+    <div className="breathing-stage">
       <div className="breathing-ring-wrap">
         <div
           className="breathing-ring"
@@ -98,11 +99,11 @@ const topAt = (s: number) => 8 - s * SQUEEZE.top;
  * - `squeeze`: the circle and the spacing give way (0 is the full size, 1 as small as it gets);
  * - `inRing`: the count is drawn in the middle of the circle, as in SOS, not under the words;
  * - level 1: 'Ready' and what it is wait for Begin, which brings the words in their place;
- * - level 2 (200% text on a short phone): the circle waits for Begin too. The bar is held at the
- *   bottom of the screen (`room`: the scroll area's height, so it stays there), the title and what
- *   is needed to start are above it, and Begin brings the circle to the top of the screen with the
- *   words under it, the title scrolled wholly out of view (see useStartScroll). Where that is still
- *   not enough (phones 600px high or less, at the largest text), the breath's name is set
+ * - level 2 (200% text on a short phone): the circle waits for Begin too. The bar is at the bottom
+ *   of the screen (`foot`), the title and what is needed to start are above it, and Begin brings
+ *   the circle to the top of the screen with the words under it, the title scrolled wholly out of
+ *   view (see useStartScroll). Where that is still not enough (phones 600px high or less, at the
+ *   largest text), the breath's name is set
  *   smaller (`small`, as SOS does), so what to do now, the count and how far through stay in view,
  *   and the subtitle is not shown (`bare`; still read by a screen reader; the title says which
  *   exercise it is, and what is needed to start says what it is). Where even then what is needed
@@ -112,22 +113,40 @@ const topAt = (s: number) => 8 - s * SQUEEZE.top;
  * Nothing that is needed, before Begin or once started, is under the bar or its fade, down to
  * phones 320px wide and 568px high at 200% text (on smaller ones, at the largest text, the Sigh's
  * 'Sigh 1 of 5' can be: there is not the room for it with the circle and the words).
+ * Where the page goes on below the first screen at all (the ACT card under the exercise is longer
+ * than the room left; always at level 2), the bar is at the very end of the page, after the ACT
+ * card, held at the bottom of the screen (`foot`, see BreathingBar): there at every scroll position,
+ * so Begin, and then Pause and Stop, never move however far the page is scrolled, and the scene is
+ * at least as tall as the room above the bar once started (`room`), so the ACT card only comes up
+ * from under the bar when scrolled to. Where nothing scrolls, the bar is under the words as it always
+ * was, and the page ends with the ACT card.
  * `ring`: the circle's room at full size. `countGap`: the space above the count under the words.
  */
-interface BreathingFit { squeeze: number; level: 0 | 1 | 2; inRing: boolean; small: boolean; bare: boolean; room: number; lift: number }
-const FIT_START: BreathingFit = { squeeze: 0, level: 0, inRing: false, small: false, bare: false, room: 0, lift: 0 };
+interface BreathingFit { squeeze: number; level: 0 | 1 | 2; inRing: boolean; small: boolean; bare: boolean; foot: boolean; room: number; lift: number }
+const FIT_START: BreathingFit = { squeeze: 0, level: 0, inRing: false, small: false, bare: false, foot: false, room: 0, lift: 0 };
 const sameFit = (a: BreathingFit, b: BreathingFit) =>
   (Object.keys(a) as (keyof BreathingFit)[]).every(k => a[k] === b[k]);
-function useBreathingLayout(sceneRef: RefObject<HTMLDivElement>, measuring: boolean, ring: number, countGap: number) {
+function useBreathingLayout(sceneRef: RefObject<HTMLDivElement>, shown: boolean, measuring: boolean, ring: number, countGap: number) {
   const [fit, setFit] = useState<BreathingFit>(FIT_START);
   const fitRef = useRef(fit);
+  // While the exercise is on its page (not its closing screen), the page ends with it and the ACT
+  // card, or with its bar where that is held at the end (.breathing-page, index.css): nothing more
+  // to scroll to under them. First, so where it is once started (useStartScroll) is worked out on
+  // the page as it is; and given back before the closing screen opens.
+  useLayoutEffect(() => {
+    const scroll = sceneRef.current?.closest<HTMLElement>('.exercise-scroll');
+    if (!scroll || !shown) return;
+    scroll.classList.add('breathing-page');
+    return () => scroll.classList.remove('breathing-page');
+  }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const scene = sceneRef.current;
     const scroll = scene?.closest<HTMLElement>('.exercise-scroll');
     if (!measuring || !scene || !scroll) return;
     const measure = () => {
       const q = (sel: string) => scene.querySelector<HTMLElement>(sel);
-      const bar = q('.breathing-controls'), ready = q('.breathing-ready'), running = q('.breathing-running');
+      // The bar: under the words, or at the end of the page (`foot`).
+      const bar = scroll.querySelector<HTMLElement>('.breathing-controls'), ready = q('.breathing-ready'), running = q('.breathing-running');
       const countProbe = q('.breathing-count-probe'), nameProbe = q('.breathing-name-probe'), smallProbe = q('.breathing-name-probe.is-small');
       if (!bar || !ready || !running || !countProbe || !nameProbe || !smallProbe) return;
       // Heights as laid out, of what is seen and of what waits unseen (measured where it would be).
@@ -146,6 +165,14 @@ function useBreathingLayout(sceneRef: RefObject<HTMLDivElement>, measuring: bool
       const barBelow = -parseFloat(b.marginBottom);
       // Its fade, which follows the gap above it.
       const fadeOver = parseFloat(getComputedStyle(bar, '::before').height) - gapAt(now.squeeze);
+      // What follows the exercise on its page (the ACT card), wherever the bar is.
+      const sceneBox = scene.getBoundingClientRect();
+      let end = sceneBox.bottom;
+      for (let e = scene.nextElementSibling; e && !e.classList.contains('exercise-page-end'); e = e.nextElementSibling) {
+        end = e.getBoundingClientRect().bottom + parseFloat(getComputedStyle(e).marginBottom);
+      }
+      const after = end - sceneBox.bottom;
+      const padBottom = parseFloat(getComputedStyle(scene).paddingBottom);
       // Before Begin: what is needed to start, and the rest ('Ready' and what it is).
       const need = h(ready.querySelector('.breathing-need'));
       const rest = [...ready.children].filter(c => !c.classList.contains('breathing-need'));
@@ -159,9 +186,14 @@ function useBreathingLayout(sceneRef: RefObject<HTMLDivElement>, measuring: bool
       const A = (level: number, s: number) => (level >= 1 ? need : restH + need + rest.length * gapAt(s));
       const B = (s: number, r: boolean, small = false) => phase + name(small) - (r ? count : 0) + gapAt(s) + cycle;
       const stage = (s: number) => ring * (1 - s * SQUEEZE.ring);
-      // Levels 0 and 1: the bar's bottom where the layout has it, on the first screen.
-      const inFlow = (level: number, s: number, r: boolean) =>
-        T(false) + topAt(s) + stage(s) + gapAt(s) + Math.max(A(level, s), B(s, r)) + gapAt(s) + barFlow + barBelow <= H + 0.5;
+      // Levels 0 and 1: the bar's bottom where the layout has it, on the first screen (and so, held
+      // at the bottom, clear of the words with its fade).
+      const wordsEnd = (level: number, s: number, r: boolean) =>
+        T(false) + topAt(s) + stage(s) + gapAt(s) + Math.max(A(level, s), B(s, r)) + gapAt(s);
+      const inFlow = (level: number, s: number, r: boolean) => wordsEnd(level, s, r) + barFlow + barBelow <= H + 0.5;
+      // The page with the bar under the words and the ACT card after them (the page ends there):
+      // where it is taller than the screen, the page scrolls, and the bar is held at its end.
+      const scrolls = (level: number, s: number, r: boolean) => wordsEnd(level, s, r) + barFlow + padBottom + after > H - 0.5;
       // Level 2: above the bar and its fade, held at the bottom of the screen: before Begin, what is
       // needed under the title; once started, the circle from its top and the words under it.
       const clear = (s: number) => H - barH - (gapAt(s) + fadeOver) + 0.5;
@@ -181,16 +213,24 @@ function useBreathingLayout(sceneRef: RefObject<HTMLDivElement>, measuring: bool
       const started = (s: number, r: boolean, small: boolean) => stage(s) + gapAt(s) + B(s, r, small) <= clear(s);
       const steps = Array.from({ length: 21 }, (_, i) => i / 20);
       // Where even the last does not fit, it comes closest.
-      let next: BreathingFit = { squeeze: 1, level: 2, inRing: true, small: true, bare: !before(1, false), room: H, lift };
+      // At level 2, once started and scrolled to the circle's top, the scene reaches the bottom of the
+      // screen (`room`).
+      const room2 = (s: number) => Math.ceil(H + topAt(s));
+      let next: BreathingFit = { squeeze: 1, level: 2, inRing: true, small: true, bare: !before(1, false), foot: true, room: room2(1), lift };
       search: {
         for (const [level, r] of [[0, false], [0, true], [1, false], [1, true]] as const) {
           const s = steps.find(x => inFlow(level, x, r));
-          if (lift === 0 && s !== undefined) { next = { ...FIT_START, squeeze: s, level, inRing: r }; break search; }
+          if (lift === 0 && s !== undefined) {
+            // Held at the end of the page: the scene reaches the bottom of the screen.
+            const foot = scrolls(level, s, r);
+            next = { ...FIT_START, squeeze: s, level, inRing: r, foot, room: foot ? Math.ceil(H - T(false)) : 0 };
+            break search;
+          }
         }
         for (const [r, small] of [[false, false], [true, false], [false, true], [true, true]] as const) {
           for (const bare of [false, true]) {
             const s = steps.find(x => started(x, r, small) && before(x, bare));
-            if (s !== undefined) { next = { squeeze: s, level: 2, inRing: r, small, bare, room: H, lift }; break search; }
+            if (s !== undefined) { next = { squeeze: s, level: 2, inRing: r, small, bare, foot: true, room: room2(s), lift }; break search; }
           }
         }
       }
@@ -199,9 +239,12 @@ function useBreathingLayout(sceneRef: RefObject<HTMLDivElement>, measuring: bool
       setFit(next);
     };
     measure();
+    // Again where the screen, or what is on the page, changes size (the text size changed, say): the
+    // words, and the title, the subtitle and the ACT card around the exercise (the scene itself can
+    // keep its height, `room`, while what is in it grows).
     const resized = new ResizeObserver(measure);
-    resized.observe(scene);
     resized.observe(scroll);
+    for (const el of [...scroll.children, scene.querySelector('.breathing-words')]) if (el) resized.observe(el);
     return () => resized.disconnect();
   }, [measuring]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opened scrolled down where it must be (`lift`), and back where that changes (the screen or the
@@ -224,26 +267,47 @@ function useBreathingLayout(sceneRef: RefObject<HTMLDivElement>, measuring: bool
 }
 
 /**
- * Where the circle waits for Begin (level 2, see useBreathingLayout): starting scrolls the exercise
- * so the circle's top is at the top of the screen, with the words under it above the bar, and the
- * title and subtitle wholly out of view, never cut through. Stop puts it back as it was before
- * Begin. The bar, held at the bottom of the screen, does not move.
+ * Where a Toolbox breathing exercise is on its page once started, and after Stop (see
+ * useBreathingLayout). Begin shows it as it is laid out to run, wherever the page had been scrolled
+ * to (down to the ACT card, say), or the closing screen ('Go again'): where the circle waits for
+ * Begin (level 2), scrolled so the circle's top is at the top of the screen, with the words under
+ * it above the bar, and the title and subtitle wholly out of view, never cut through; otherwise as
+ * it opens (`lift`), where the circle, the words and the bar are all on the screen. Stop puts it
+ * back as it opens, however it was started. The bar does not move: where the page scrolls at all it
+ * is held at the bottom of the screen, and elsewhere nothing scrolls. At the end, the closing screen
+ * opens at its own top (CompletionScreen).
  */
-function useStartScroll(sceneRef: RefObject<HTMLDivElement>, started: boolean, on: boolean) {
-  const before = useRef<number | null>(null);
+function useStartScroll(sceneRef: RefObject<HTMLDivElement>, started: boolean, fit: BreathingFit) {
+  const was = useRef(false);
   useLayoutEffect(() => {
+    const stopped = was.current && !started;
+    was.current = started;
     const scene = sceneRef.current;
     const sc = scene?.closest<HTMLElement>('.exercise-scroll');
     const ring = scene?.querySelector<HTMLElement>('.breathing-ring-wrap');
-    if (!sc || !ring) return;
-    if (started && on) {
-      before.current = sc.scrollTop;
-      sc.scrollTop += ring.getBoundingClientRect().top - sc.getBoundingClientRect().top;
-    } else if (!started && before.current !== null) {
-      sc.scrollTop = before.current;
-      before.current = null;
-    }
+    if (!sc || !ring) return; // ended: the closing screen in its place
+    if (started && fit.level >= 2) sc.scrollTop += ring.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+    else if (started || stopped) sc.scrollTop = fit.lift;
   }, [started]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/**
+ * The bar of a Toolbox breathing exercise: Begin, and then Pause and Stop, in the same row (see
+ * useBreathingLayout). Under the words where nothing on the page scrolls; where it does (`foot`),
+ * at the very end of the page, after the ACT card, held at the bottom of the screen
+ * (.breathing-end, index.css), so it is in the same place at every scroll position.
+ */
+function BreathingBar({ fit, barRef, children }: { fit: BreathingFit; barRef: RefObject<HTMLDivElement>; children: React.ReactNode }) {
+  const pageEnd = useContext(PageEndContext);
+  // The gap above it (and so its fade) as in the scene, wherever it is.
+  const bar = <div className="breathing-controls" ref={barRef} style={squeezed(fit.squeeze)}>{children}</div>;
+  if (!pageEnd) return bar;
+  return (
+    <>
+      {!fit.foot && bar}
+      {fit.foot && createPortal(<div className="breathing-end">{bar}</div>, pageEnd)}
+    </>
+  );
 }
 
 /**
@@ -274,7 +338,7 @@ function BreathingWords({ started, ready, running, names }: { started: boolean; 
 const fitClass = (f: BreathingFit, started: boolean) =>
   `breathing-scene${started ? ' is-running' : ''}${f.level >= 1 ? ' breathing-quiet' : ''}${f.level >= 2 ? ' breathing-compact' : ''}${f.small ? ' breathing-small' : ''}`;
 const fitStyle = (f: BreathingFit) =>
-  f.level >= 2 ? { ...squeezed(f.squeeze), '--scene-room': `${f.room}px` } as React.CSSProperties : squeezed(f.squeeze);
+  f.room > 0 ? { ...squeezed(f.squeeze), '--scene-room': `${f.room}px` } as React.CSSProperties : squeezed(f.squeeze);
 
 /**
  * A count drawn in the middle of a circle whose sizes are fixed (SOS, and the Toolbox exercises at
@@ -395,13 +459,12 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
     setPaused(false);
   }
 
-  // Begin may have been scrolled to at large text: starting brings the circle back into view.
-  const stageRef = useStepStart<HTMLDivElement>(started);
   const sceneRef = useRef<HTMLDivElement>(null);
-  const fit = useBreathingLayout(sceneRef, !started && !finished, CIRCLE_FULL + 40, 0);
-  useStartScroll(sceneRef, started, fit.level >= 2);
+  const fit = useBreathingLayout(sceneRef, !finished, !started && !finished, CIRCLE_FULL + 40, 0);
+  // Begin and Stop show it as it is laid out, wherever it was scrolled to.
+  useStartScroll(sceneRef, started, fit);
   const barRef = useRef<HTMLDivElement>(null);
-  useBottomBar(barRef, !finished);
+  useBottomBar(barRef, !finished, fit.foot);
   const holdNote = useId();
   // Where there is no room for the count under the words, it is in the middle of the circle (see
   // useBreathingLayout), inside the ring around it at rest.
@@ -474,7 +537,6 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
         duration={currentPhase.duration}
         color={config.color}
         edge={config.edge}
-        stageRef={stageRef}
       >
         {started && fit.inRing && countdown(true)}
       </BreathingVisual>
@@ -482,8 +544,8 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
       <BreathingWords started={started} ready={ready} running={running} names={['Paused', ...config.phases.map(p => p.label)]} />
 
       {/* Begin, and then Pause and Stop in the same row: one bar, as tall in both, in its place
-          under the words or held at the bottom of the screen where large text would put it below. */}
-      <div className="breathing-controls" ref={barRef}>
+          under the words, or held at the bottom of the screen wherever the page scrolls. */}
+      <BreathingBar fit={fit} barRef={barRef}>
         {started ? (
           <>
             <PauseButton paused={paused} onClick={() => setPaused(p => !p)} />
@@ -492,7 +554,7 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
         ) : (
           <button className="btn btn-primary breathing-start-btn" onClick={begin}>Begin</button>
         )}
-      </div>
+      </BreathingBar>
     </div>
   );
 }
@@ -635,13 +697,15 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
     setPaused(p => !p);
   }
 
-  const stageRef = useStepStart<HTMLDivElement>(running);
+  // SOS: where the step was scrolled to, the circle is brought back into view.
+  const sosStageRef = useStepStart<HTMLDivElement>(running);
   const sceneRef = useRef<HTMLDivElement>(null);
-  // The Toolbox: how it fits the screen (see useBreathingLayout). SOS has its own layout.
-  const layout = useBreathingLayout(sceneRef, !autoStart && !running && !finished, SIGH_BOX, 8);
-  useStartScroll(sceneRef, running && !autoStart, layout.level >= 2);
+  // The Toolbox: how it fits the screen (see useBreathingLayout), and where it is once started and
+  // after Stop (useStartScroll). SOS has its own layout.
+  const layout = useBreathingLayout(sceneRef, !autoStart && !finished, !autoStart && !running && !finished, SIGH_BOX, 8);
+  useStartScroll(sceneRef, running && !autoStart, layout);
   const barRef = useRef<HTMLDivElement>(null);
-  useBottomBar(barRef, !autoStart && !finished);
+  useBottomBar(barRef, !autoStart && !finished, layout.foot);
   // SOS, and the Toolbox where there is no room for it under the words: the count is in the middle
   // of the circle. In SOS inside its 2px edge when it is smallest; in the Toolbox inside the ring
   // around it at rest.
@@ -664,7 +728,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
   const countdown = <div className={`breathing-countdown${moving && count > 0 ? '' : ' is-hidden'}`}>{Math.max(count, 0)}</div>;
 
   const stage = (
-    <div className="breathing-stage" ref={stageRef}>
+    <div className="breathing-stage" ref={autoStart ? sosStageRef : undefined}>
       <div className="breathing-ring-wrap sigh-ring-wrap" style={box < SIGH_BOX ? { width: box, height: box } : undefined}>
         <div
           className="breathing-ring"
@@ -749,8 +813,8 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
       {stage}
       <BreathingWords started={running} ready={readyWords} running={runningWords} names={['Paused', ...SIGH_STEPS.map(s => s.label)]} />
       {/* Begin, and then Pause and Stop in the same row: one bar, as tall in both, in its place
-          under the words or held at the bottom of the screen where large text would put it below. */}
-      <div className="breathing-controls" ref={barRef}>
+          under the words, or held at the bottom of the screen wherever the page scrolls. */}
+      <BreathingBar fit={layout} barRef={barRef}>
         {running ? (
           <>
             <PauseButton paused={paused} onClick={togglePause} />
@@ -759,7 +823,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
         ) : (
           <button className="btn btn-primary breathing-start-btn" onClick={begin}>Begin</button>
         )}
-      </div>
+      </BreathingBar>
     </div>
   );
 }

@@ -8,7 +8,10 @@ const { chromium } = require('playwright');
 // every phase (at 150-200% text, the count in the circle where there is no room for it under the
 // words, never drawn smaller than at 100% text); their bar is one bar from before Begin to after
 // Stop (the same top and height, Begin in the row Pause and Stop take and back there after Stop),
-// with nothing needed under it or its fade, and the title never shown cut through; Make Room's questions are words above their boxes,
+// with nothing needed under it or its fade, and the title never shown cut through; wherever their
+// page scrolls before Begin, that bar is held at the bottom of the screen at every scroll position,
+// so Begin turns into Pause and Stop under the finger however far the page is scrolled, and Stop
+// (also after 'Go again') puts the page back where it opens; Make Room's questions are words above their boxes,
 // in full at 200% text, and the written exercises' boxes are three lines tall at any text size;
 // Leaves on a Stream shows the whole thought on its leaf; no exercise slides sideways at large text
 // or on a narrow phone; a closing screen opens at its top and counts the practice as soon as it
@@ -138,7 +141,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
 
   // ── Begin on the first screen at every text size up to 200%, on four phones, as the exercise
   //    opens (nothing scrolled), whole and taking its own tap; where there is no room for it under
-  //    the rest (200% text on a 640px phone) it is pinned to the bottom of the screen, in the bar
+  //    the rest (200% text on a 640px phone) it is held at the bottom of the screen, in the bar
   //    Pause and Stop then use. With the layout capture's text size (multiplied as the page loads,
   //    as Android does).
   {
@@ -164,14 +167,13 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
           const begin = document.querySelector('.exercise-modal .breathing-start-btn');
           const r = begin.getBoundingClientRect();
           const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-          // Pinned: drawn higher than the layout has it (the scene's content ends with its bar).
-          const scene = document.querySelector('.exercise-modal .breathing-scene');
-          const end = scene.getBoundingClientRect().bottom - parseFloat(getComputedStyle(scene).paddingBottom);
+          // Held: its bar at the very bottom of the screen, with the page going on under it.
+          const bar = begin.closest('.breathing-controls').getBoundingClientRect();
           return {
             top: Math.round(r.top - v.top), bottom: Math.round(r.bottom - v.top), screen: Math.round(v.height), scrollTop: sc.scrollTop,
             whole: r.top >= v.top && r.bottom <= v.bottom + 0.5, ownTap: !!hit && (hit === begin || begin.contains(hit)),
             label: document.querySelector('.exercise-modal .breathing-phase-label').textContent,
-            pinned: end - r.bottom > 1,
+            pinned: Math.abs(bar.bottom - v.bottom) <= 1 && sc.scrollHeight > sc.clientHeight,
           };
         });
         if (!b.whole || !b.ownTap || b.scrollTop !== 0 || b.label !== 'Ready') late.push(`${where}: ${JSON.stringify(b)}`);
@@ -230,11 +232,10 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
             return r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5 && own;
           };
           const label = box && box.labels[0];
-          const scene = bar.parentElement;
-          const end = scene.getBoundingClientRect().bottom - parseFloat(getComputedStyle(scene).paddingBottom);
-          const drawn = bar.getBoundingClientRect().bottom + parseFloat(getComputedStyle(bar).marginBottom);
+          // Pinned: its bar held at the very bottom of the screen, with the page going on under it.
+          const pinned = Math.abs(bar.getBoundingClientRect().bottom - v.bottom) <= 1 && sc.scrollHeight > sc.clientHeight;
           return {
-            scrollTop: sc.scrollTop, pinned: end - drawn > 1, width: begin.getBoundingClientRect().width,
+            scrollTop: sc.scrollTop, pinned, width: begin.getBoundingClientRect().width,
             begin: seen(begin), box: box ? seen(box) : null, label: label ? seen(label) : null,
             note: note ? seen(note) : null, words: words ? seen(words) : null,
             pad: parseFloat(getComputedStyle(sc).scrollPaddingBottom) || 0, barHeight: bar.offsetHeight,
@@ -580,6 +581,136 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     check('… and is back in the same place after Stop', back.length === 0, back.slice(0, 4).join('; '));
     check("… nothing is under the bar or its fade: before Begin what is needed to start; once started and paused the breath's name, what to do now, the count and how far through", covered.length === 0, covered.slice(0, 4).join('; '));
     check('… and the title and subtitle are never shown cut through their lines, before Begin, once started, paused or after Stop', cut.length === 0, cut.slice(0, 4).join('; '));
+  }
+
+  // ── Begin, Pause and Stop under the same finger at every scroll position, and Stop back where the
+  //    exercise opens. At 100-200% text on four phones (and at 200% on three short ones, one of
+  //    which opens scrolled by whole lines of the title), with the layout capture's text size:
+  //    wherever the page scrolls at all before Begin (the ACT card under the exercise), the bar is
+  //    held at the very bottom of the screen as it opens, scrolled half way and scrolled to the end;
+  //    where nothing scrolls, it is under the words as it always was. Begin tapped where it is
+  //    drawn, scrolled to the top and scrolled to the end (having read the ACT card), is in the same
+  //    place each time, and turns into Pause and Stop in its place (the same top and height, centred
+  //    where they are centred), with the exercise shown as when it is started from where it opens
+  //    (the circle from its top in view); Stop puts Begin back in that place and the page where it
+  //    opens. After the closing screen's 'Go again' (scrolled to, as a person does), Pause and Stop
+  //    are in that place too, shown the same way, and Stop puts the page back where it opens, the
+  //    title where it was.
+  {
+    const C = require('../layout/capture.cjs');
+    const look = () => {
+      const sc = document.querySelector('.exercise-modal .exercise-scroll');
+      const v = sc.getBoundingClientRect();
+      const bar = sc.querySelector('.breathing-controls');
+      const R = x => Math.round(x - v.top);
+      const rect = el => { if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.left), R(r.top), Math.round(r.right), R(r.bottom)]; };
+      const button = name => [...bar.querySelectorAll('button')].find(x => x.textContent.trim() === name);
+      const title = sc.querySelector('.exercise-title').getBoundingClientRect();
+      return {
+        scroll: Math.round(sc.scrollTop), max: sc.scrollHeight - sc.clientHeight, screen: Math.round(v.height),
+        bar: rect(bar), inScene: !!bar.closest('.breathing-scene'),
+        begin: rect(button('Begin')), pause: rect(bar.querySelector('.btn-secondary')), stop: rect(button('Stop')),
+        ringTop: R(sc.querySelector('.breathing-ring-wrap').getBoundingClientRect().top), title: [R(title.top), R(title.bottom)],
+      };
+    };
+    const to = (page, where) => page.evaluate(where => {
+      const sc = document.querySelector('.exercise-modal .exercise-scroll');
+      sc.scrollTop = where === 'end' ? sc.scrollHeight : where === 'half' ? (sc.scrollHeight - sc.clientHeight) / 2 : 0;
+    }, where);
+    const same = (a, b) => !!a && !!b && a.every((x, i) => Math.abs(x - b[i]) <= 1);
+    // Begin's row: Pause and Stop at its top and height, centred where it is centred.
+    const inRow = (begin, m) => {
+      if (!m.pause || !m.stop) return false;
+      const [bl, bt, br, bb] = begin, [pl, pt, , pb] = m.pause, [, st, sr, sb] = m.stop;
+      return Math.abs(bt - pt) <= 1 && Math.abs(bb - pb) <= 1 && Math.abs(bt - st) <= 1 && Math.abs(bb - sb) <= 1 && Math.abs((bl + br) - (pl + sr)) <= 2;
+    };
+    const runs = [];
+    for (const title of ['Box Breathing', '4-7-8 Breathing', 'Physiological Sigh']) {
+      for (const [w, h] of [[320, 640], [360, 640], [360, 780], [412, 915]]) {
+        for (const text of [1, 1.3, 1.5, 2]) runs.push({ title, w, h, text });
+      }
+      runs.push({ title, w: 320, h: 570, text: 2 }, { title, w: 360, h: 568, text: 2 }, { title, w: 300, h: 600, text: 2 });
+    }
+    const unheld = [], moved = [], notBack = [], shown = [], again = [];
+    let held = 0, still = 0, lifted = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      const s = C.sceneApi(c);
+      const where = `${r.title} ${r.w}x${r.h} ${Math.round(r.text * 100)}%`;
+      try {
+        await s.load();
+        await s.openExercise(r.title);
+        await s.wait(400);
+        const o = await s.page.evaluate(look);
+        if (o.scroll > 0) lifted++;
+        // Where the page scrolls, the bar is at the bottom of the screen at every scroll position.
+        if (o.max > 0) {
+          held++;
+          for (const pos of ['half', 'end']) {
+            await to(s.page, pos);
+            await s.wait(80);
+            const m = await s.page.evaluate(look);
+            if (!same(m.bar, o.bar) || Math.abs(m.bar[3] - m.screen) > 1) unheld.push(`${where}: bar at ${o.bar} as it opens, ${m.bar} scrolled to ${pos} (${m.scroll}), the screen ${m.screen} high`);
+          }
+          if (Math.abs(o.bar[3] - o.screen) > 1) unheld.push(`${where}: the page scrolls ${o.max}px, the bar at ${o.bar} as it opens, the screen ${o.screen} high`);
+        } else {
+          still++;
+          if (!o.inScene) unheld.push(`${where}: nothing scrolls, but the bar is not under the words`);
+        }
+        let started = null;
+        for (const pos of ['top', 'end']) {
+          await to(s.page, pos === 'top' ? 'start' : 'end');
+          await s.wait(100);
+          const a = await s.page.evaluate(look);
+          if (!same(a.begin, o.begin)) moved.push(`${where}, scrolled to the ${pos}: Begin at ${a.begin}, ${o.begin} as it opens`);
+          await s.btn('Begin', s.ov()).tap();
+          await s.wait(250);
+          const b = await s.page.evaluate(look);
+          if (!inRow(a.begin, b)) moved.push(`${where}, Begin tapped scrolled to the ${pos}: Begin ${a.begin}, then Pause ${b.pause}, Stop ${b.stop}`);
+          if (b.ringTop < -1) shown.push(`${where}, started scrolled to the ${pos}: the circle's top at ${b.ringTop}`);
+          if (started === null) started = b.scroll;
+          else if (Math.abs(b.scroll - started) > 1) shown.push(`${where}, started scrolled to the end: shown at ${b.scroll}, at ${started} started from where it opens`);
+          await s.btn('Stop', s.ov()).tap();
+          await s.wait(250);
+          const e = await s.page.evaluate(look);
+          if (!same(e.begin, o.begin) || Math.abs(e.scroll - o.scroll) > 1) notBack.push(`${where}, started scrolled to the ${pos}: after Stop Begin at ${e.begin} and the page at ${e.scroll}; ${o.begin} and ${o.scroll} as it opens`);
+        }
+        // To the end, and 'Go again' from the closing screen.
+        await s.btn('Begin', s.ov()).tap();
+        await s.ticks({ frozen: false, scale: 40 });
+        await s.text('Nicely done.', 30000);
+        await s.ticks({ frozen: true, scale: 1 });
+        await s.wait(300);
+        const go = s.btn('Go again', s.ov());
+        await go.evaluate(el => {
+          const sc = el.closest('.exercise-scroll'), v = sc.getBoundingClientRect(), b = el.getBoundingClientRect();
+          if (b.bottom > v.bottom) sc.scrollTop += b.bottom - v.bottom + 4;
+        });
+        await s.wait(100);
+        await go.tap();
+        await s.wait(300);
+        const g = await s.page.evaluate(look);
+        if (!inRow(o.begin, g)) again.push(`${where}, after Go again: Pause ${g.pause}, Stop ${g.stop}; Begin was at ${o.begin}`);
+        if (g.ringTop < -1 || Math.abs(g.scroll - started) > 1) again.push(`${where}, after Go again: shown at ${g.scroll} (the circle's top at ${g.ringTop}), at ${started} started from where it opens`);
+        await s.btn('Stop', s.ov()).tap();
+        await s.wait(300);
+        const e = await s.page.evaluate(look);
+        if (!same(e.begin, o.begin) || Math.abs(e.scroll - o.scroll) > 1 || !same(e.title, o.title)) again.push(`${where}, Go again then Stop: Begin at ${e.begin}, the page at ${e.scroll}, the title at ${e.title}; ${o.begin}, ${o.scroll} and ${o.title} as it opens`);
+        if (r.title === 'Box Breathing' && r.w === 360 && r.h === 640 && r.text === 2) await s.page.screenshot({ path: `${OUT}/e05d-box-again-stopped-360-200.png` });
+      } catch (e) {
+        moved.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check(`100-200% text at 320x640, 360x640, 360x780 and 412x915, and 200% at 320x570, 360x568 and 300x600: wherever a breathing exercise's page scrolls before Begin, its bar is held at the bottom of the screen at every scroll position; where nothing scrolls, it is under the words`,
+      unheld.length === 0 && held >= 40 && still >= 6, [`${held} held, ${still} still`, ...unheld.slice(0, 4)].join('; '));
+    check('… Begin is in the same place scrolled to the top and to the end, and turns into Pause and Stop in its place either way', moved.length === 0, moved.slice(0, 4).join('; '));
+    check('… started from the end of the page, it is shown as when started from where it opens (the circle from its top in view)', shown.length === 0, shown.slice(0, 4).join('; '));
+    check('… Stop puts Begin back in its place and the page where it opens, however it was scrolled', notBack.length === 0, notBack.slice(0, 4).join('; '));
+    check("… after the closing screen's 'Go again', Pause and Stop are in Begin's place, and Stop puts the page back where it opens (also where it opens scrolled by whole lines of the title)", again.length === 0 && lifted > 0, [`${lifted} opened lifted`, ...again.slice(0, 4)].join('; '));
   }
 
   // ── Leaves on a Stream: the whole thought is on its leaf, wrapping, inside the stream

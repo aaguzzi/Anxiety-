@@ -16,6 +16,14 @@ export const useReachedEnd = () => useContext(ReachedEndContext);
 export const SuspendedContext = createContext(false);
 export const useSuspended = () => useContext(SuspendedContext);
 
+/**
+ * The end of an exercise's page (ExerciseModal): an element after everything on it, the ACT card
+ * included, for what has to come last. A Toolbox breathing exercise puts its bar there wherever
+ * its page scrolls, so the bar is held at the bottom of the screen at every scroll position
+ * (useBreathingLayout). Null outside an ExerciseModal.
+ */
+export const PageEndContext = createContext<HTMLElement | null>(null);
+
 // The exercise's scroll area, and how far the element's top is below the top of its visible part.
 function offsetInScroll(el: HTMLElement | null) {
   const sc = el?.closest<HTMLElement>('.exercise-scroll');
@@ -68,18 +76,22 @@ export function useStepStart<T extends HTMLElement>(step: unknown) {
  * above the bar, never under it; the bar's own controls, already in view in it, give that room back
  * (index.css), so focusing them scrolls nothing. While something before it reaches under it, it says
  * so (data-pinned, which React leaves alone), and what it covers fades into it over a whole line.
+ * `place`: where the bar is put (the bar is a new element in each); the hook follows it.
  */
-export function useBottomBar(barRef: RefObject<HTMLElement>, on = true) {
+export function useBottomBar(barRef: RefObject<HTMLElement>, on = true, place: unknown = null) {
   useLayoutEffect(() => {
     const bar = barRef.current;
     const scroll = bar?.closest<HTMLElement>('.exercise-modal .exercise-scroll');
     if (!on || !bar || !scroll) return;
+    // What comes before it: in its own box, or, where it is held at the end of the page (a Toolbox
+    // breathing exercise), on the page.
+    const from = bar.previousElementSibling ? bar : bar.closest('.exercise-page-end') ?? bar;
     const update = () => {
       scroll.style.setProperty('--bar-room', `${bar.offsetHeight}px`);
       scroll.style.scrollPaddingBottom = `${bar.offsetHeight}px`;
       const top = bar.getBoundingClientRect().top;
       let over = false;
-      for (let e = bar.previousElementSibling; e && !over; e = e.previousElementSibling) {
+      for (let e = from.previousElementSibling; e && !over; e = e.previousElementSibling) {
         const r = e.getBoundingClientRect();
         over = r.height > 0 && r.bottom > top + 1 && getComputedStyle(e).position !== 'absolute';
       }
@@ -98,7 +110,7 @@ export function useBottomBar(barRef: RefObject<HTMLElement>, on = true) {
       scroll.style.scrollPaddingBottom = '';
       bar.removeAttribute('data-pinned');
     };
-  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [on, place]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /**

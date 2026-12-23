@@ -484,8 +484,8 @@ html, body, #root {
 }
 /* Where large text needs the room (useBreathingLayout): 'Ready' and what the exercise is wait for
    Begin (measured where they would be, unseen); and on a short phone at the largest text, the circle
-   waits too, and the bar is held at the bottom of the screen (the scene is at least as tall as the
-   screen under the circle's top), with what is needed to start just under the title. */
+   waits too, with what is needed to start just under the title (and the bar held at the bottom of
+   the screen, .breathing-end). */
 .breathing-quiet .breathing-ready > :not(.breathing-need) {
   position: absolute;
   left: 0;
@@ -499,8 +499,10 @@ html, body, #root {
   right: 0;
   visibility: hidden;
 }
-.breathing-compact { min-height: calc(var(--scene-room, 0px) + var(--scene-top, 8px) + 12px); }
-.exercise-modal .breathing-compact > .breathing-controls { margin-top: auto; }
+/* Where the bar is held at the bottom of the screen (useBreathingLayout's `foot`), the scene reaches
+   the bottom of the screen as it opens, and, once started, from the circle's top: the ACT card after
+   it only comes up from under the bar when scrolled to. */
+.breathing-scene { min-height: var(--scene-room, 0px); }
 .breathing-compact .breathing-ready > .breathing-need { margin-top: 0; }
 /* And where that is not enough (phones 600px high or less, at the largest text), the breath's name
    is set smaller (as in SOS), and the subtitle is not shown (still read by a screen reader; its
@@ -2728,6 +2730,22 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
   pointer-events: none;
 }
+
+/* Wherever the page scrolls (useBreathingLayout's `foot`), the bar is at the very end of the page,
+   after the ACT card (BreathingBar), and held at the bottom of the screen at every scroll position,
+   so Begin, Pause and Stop never move. Its padding is what its bar reaches over (as under the
+   words). While the exercise is on its page, the scroll area keeps no room at its end
+   (.breathing-page): the page ends with the bar, at the bottom of the screen, or, where nothing
+   scrolls, with the ACT card (and its margin), with nothing more to scroll to. */
+.exercise-scroll.breathing-page { --scroll-end: 0px; }
+.exercise-page-end { display: contents; }
+.breathing-end {
+  position: sticky;
+  bottom: calc(-1 * var(--scroll-end));
+  z-index: 1;
+  padding: 4px 0 12px;
+}
+.exercise-modal .breathing-end > .breathing-controls { position: relative; bottom: auto; }
 
 /* Pause is as wide as Resume (PauseButton), so Stop keeps its place beside it. Begin is as wide as
    it always was. */
