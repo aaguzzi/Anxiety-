@@ -2,7 +2,7 @@ import { RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PhysiologicalSigh, SIGH_BOX } from './exercises/BreathingExercise';
 import { Settings } from '../types';
 import CrisisLines, { PhoneIcon, SupportLink } from './CrisisLines';
-import { canDial, showDial, telHref } from '../lib/phone';
+import { readDial, showDial, telHref } from '../lib/phone';
 import { tapTime } from '../lib/taps';
 
 type Step = 'breathe' | 'ground' | 'accept' | 'after' | 'support' | 'calmer';
@@ -303,7 +303,8 @@ interface Props {
 export default function SOSFlow({ settings, onClose, onComplete }: Props) {
   const [step, setStep] = useState<Step>('breathe');
   const [groundIdx, setGroundIdx] = useState(0);
-  const hasContact = canDial(settings.contactPhone);
+  // The trusted contact's number: null when there is none, not ok when it is not one number.
+  const contact = readDial(settings.contactPhone);
   const counted = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const openedAt = useRef(performance.now());
@@ -451,7 +452,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
             <div>
               <div className="sos-heading">You don't have to do this alone</div>
               <p className="sos-sub sos-support-sub">Reaching out is a strong, values-based step.</p>
-              {hasContact && (
+              {contact?.ok && (
                 <div className="support-list">
                   <SupportLink
                     href={telHref(settings.contactPhone)}
@@ -461,8 +462,11 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
                 </div>
               )}
               <div className="mt-4"><CrisisLines /></div>
-              {!hasContact && (
+              {!contact && (
                 <p className="caption-text mt-4">Tip: add a trusted contact in Settings so they're one tap away here.</p>
+              )}
+              {contact && !contact.ok && (
+                <p className="caption-text mt-4">Your trusted contact's number can't be called from here yet. Fix it in Settings.</p>
               )}
               <button className="btn btn-secondary w-full mt-6" onClick={restart}>Breathe again</button>
             </div>

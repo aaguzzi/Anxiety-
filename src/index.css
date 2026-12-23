@@ -2100,8 +2100,10 @@ html, body, #root {
 
 .settings-row-sub a { color: var(--text-1); font-weight: 700; }
 
-/* Settings > Trusted contact: the field holds more than one plain number. It sits under 'Will dial'
-   and wraps inside the card at any width and text size. */
+/* Settings > Trusted contact: under the field, 'Will dial' and the number as written, or, when the
+   field is not one phone number, what to change. Both wrap inside the card at any width and text
+   size, a long run of digits too. */
+.contact-dial { overflow-wrap: anywhere; }
 .contact-warn {
   margin-top: 8px;
   padding: 8px 12px;

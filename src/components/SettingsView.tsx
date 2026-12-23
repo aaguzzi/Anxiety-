@@ -3,7 +3,7 @@ import { Settings } from '../types';
 import { applyReminder, remindersSupported, ReminderResult } from '../lib/reminders';
 import { formatTime12 } from '../lib/dates';
 import CrisisLines from './CrisisLines';
-import { canDial, dialNote, dialWarning, noDialNote, showDial } from '../lib/phone';
+import { dialProblem, readDial, showDial } from '../lib/phone';
 import MeditationSettings from './MeditationSettings';
 import { AppUpdate } from '../lib/update';
 import { APP_VERSION_NAME } from '../version';
@@ -46,7 +46,8 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
     status === 'denied' ? 'Notifications are blocked. Turn them on in Android Settings → Apps → Anxiety Companion → Notifications.'
     : settings.reminderEnabled ? `Reminder set for ${formatTime12(settings.reminderTime)} every day.`
     : 'Off';
-  const warning = settings.contactPhone.trim() ? dialWarning(settings.contactPhone) : '';
+  // The contact's number: dialled as written when it is one number, or what to change when it is not.
+  const dial = readDial(settings.contactPhone);
 
   return (
     <div className="exercise-overlay">
@@ -120,21 +121,19 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
                 className="form-input w-full"
                 placeholder="Phone number"
                 aria-label="Phone number"
-                aria-describedby={settings.contactPhone.trim() ? `contact-dial${warning ? ' contact-warn' : ''}` : undefined}
+                aria-describedby={dial ? (dial.ok ? 'contact-dial' : 'contact-warn') : undefined}
                 maxLength={48}
                 value={settings.contactPhone}
                 onChange={e => { const v = e.target.value; onChange(prev => ({ ...prev, contactPhone: v })); }}
               />
-              {/* What SOS will dial, so a number written with an extension or two numbers is checked now, not in a crisis. */}
-              {settings.contactPhone.trim() && (
-                <div id="contact-dial" className="settings-row-sub mt-2">
-                  {canDial(settings.contactPhone)
-                    ? <>Will dial: <strong>{showDial(settings.contactPhone)}</strong>{dialNote(settings.contactPhone) && <> · {dialNote(settings.contactPhone)}</>}</>
-                    : noDialNote(settings.contactPhone)}
+              {/* What SOS will dial, as it is written, so it is checked now and not in a crisis. */}
+              {dial?.ok && (
+                <div id="contact-dial" className="settings-row-sub mt-2 contact-dial">
+                  Will dial: <strong>{showDial(settings.contactPhone)}</strong>
                 </div>
               )}
-              {/* Anything but one plain number (hours, a name, a second number) may not dial as meant: say so, plainly. */}
-              {warning && <p id="contact-warn" className="contact-warn">{warning}</p>}
+              {/* Anything but one phone number is not dialled: say what to change, plainly. */}
+              {dial && !dial.ok && <p id="contact-warn" className="contact-warn">{dialProblem(settings.contactPhone)}</p>}
             </div>
           </div>
 

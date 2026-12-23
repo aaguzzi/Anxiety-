@@ -58,6 +58,8 @@ const PHONE = {
 };
 const KEY = 'sk-ant-api03-layout-test';
 const CONTACT = { contactName: 'Alexandra Montgomery-Fitzgerald', contactPhone: '+1 (416) 555-0199 ext. 2041' };
+// A contact saved with a note after the number: not dialled, and Settings says what to change.
+const CONTACT_NOTE = { contactName: 'Alexandra Montgomery-Fitzgerald', contactPhone: '1-800-273-TALK ask for Dr Montgomery' };
 const LONG_TITLE = 'A Gentle Practice for the Night Before a Very Difficult Conversation with My Manager About My Workload';
 const WORD_TITLE = 'Unwinding-after-an-extraordinarily-overwhelming-Wednesday';
 const LONG_PROMPT = 'I keep replaying the conversation I need to have with my manager tomorrow morning about how much work I have been given since my colleague left. ' +
@@ -1366,6 +1368,15 @@ scene('sos-support-contact', { seed: { storage: { 'ac-settings': { ...PHONE, ...
   await s.shot('sos-support-contact', { sweep: false });
 });
 
+scene('sos-support-contact-fix', { seed: { storage: { 'ac-settings': { ...PHONE, ...CONTACT_NOTE } } } }, async s => {
+  await s.load();
+  await s.tap(s.page.locator('.sos-fab'), 'SOS button');
+  await s.wait(650); // 'Get help' takes no tap for 600ms after SOS opens (a quick second tap on the pill)
+  await s.tap(s.btn('Get help', s.ov()));
+  await s.text("You don't have to do this alone");
+  await s.shot('sos-support-contact-fix', { sweep: false, focus: '.sos-overlay .caption-text' });
+});
+
 // Settings
 const openSettings = async s => {
   await s.tap(s.page.getByRole('button', { name: 'Settings', exact: true }), 'Settings (gear)');
@@ -1382,6 +1393,12 @@ scene('settings', { fields: true, seed: { update: true, storage: withKey({ ...CO
   await s.tap(s.btn('Delete all my data'));
   await s.page.locator('.delete-confirm').waitFor();
   await s.shot('settings-delete-confirm', { focus: '.delete-confirm' });
+});
+scene('settings-contact-fix', { seed: { storage: withKey({ ...CONTACT_NOTE }) } }, async s => {
+  await s.load();
+  await openSettings(s);
+  await s.page.locator('#contact-warn').scrollIntoViewIfNeeded();
+  await s.shot('settings-contact-fix', { focus: '#contact-warn' });
 });
 scene('settings-from-key', {}, async s => {
   await s.load();
