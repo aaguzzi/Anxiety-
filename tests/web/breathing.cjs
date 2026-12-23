@@ -13,10 +13,11 @@ const { chromium } = require('playwright');
   console.log('PASS breathing ends on a completion screen');
   await p.getByRole('button', { name: 'Finish', exact: true }).click();
   console.log((await p.evaluate(() => localStorage.getItem('ac-history'))).includes('box-breathing') ? 'PASS practice recorded' : 'FAIL practice not recorded');
-  await p.getByRole('button', { name: 'Check-In', exact: true }).click();
-  await p.getByRole('button', { name: 'Continue' }).click();
-  await p.getByText('Caught in anxious thoughts').click(); await p.waitForTimeout(400);
-  await p.getByText('Racing or looping thoughts').click(); await p.waitForTimeout(400);
+  // Each check-in step is read before it is answered: it takes no tap for a moment (CheckIn.tsx).
+  await p.getByRole('button', { name: 'Check-In', exact: true }).click(); await p.waitForTimeout(750);
+  await p.getByRole('button', { name: 'Continue' }).click(); await p.waitForTimeout(750);
+  await p.getByText('Caught in anxious thoughts').click(); await p.waitForTimeout(750);
+  await p.getByText('Racing or looping thoughts').click(); await p.waitForTimeout(750);
   await p.getByText('To get distance from my thoughts').click();
   await p.getByText("Here's what might help").waitFor({ timeout: 3000 });
   console.log('PASS check-in still completes');

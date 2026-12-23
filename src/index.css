@@ -1298,13 +1298,34 @@ html, body, #root {
 /* The top row of each step (with its progress) and of the results: the band the SOS pill floats over
    (.sos-fab: 10px from the top, 48px tall, 16px from the right), whose right end an invisible copy of
    the pill keeps free, so the pill is never on a step's words or buttons where the step opens, at any
-   text size. The question starts 64px down. */
+   text size. The question starts 64px down. Each step's row starts with Back (.checkin-back). */
 .checkin-top {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 16px;
   margin-bottom: 6px;
+}
+/* Stepping back a question: '← Back', a quiet word at the start of the row, its word where the
+   question's words start (its target 8px into the side), in view as every question opens at any text
+   size. One line, no taller than the row's 48px at any text size. Unseen on the level step, where it
+   keeps its room (CheckIn.tsx). */
+.checkin-back {
+  flex: none;
+  min-height: 48px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: transform var(--transition); /* not its opacity: shown, it is shown at once */
+}
+.checkin-back[aria-hidden] { visibility: hidden; }
+/* Where the row is too narrow for the progress to keep 64px beside '← Back' and the pill's room (the
+   narrowest phones at large text), Back is its word alone. ('← Back' takes 3.25em and 8px, the pill's
+   room 1.7em and 24px, the gaps 32px; em here is the row's, the size Back's word is set in.) */
+.checkin-top { container-type: inline-size; }
+@container (max-width: calc(4.95em + 128px)) {
+  .checkin-back-arrow { display: none; }
 }
 .checkin-sos-space {
   min-height: 48px;

@@ -3,6 +3,7 @@ import { PhysiologicalSigh, SIGH_BOX } from './exercises/BreathingExercise';
 import { Settings } from '../types';
 import CrisisLines, { PhoneIcon, SupportLink } from './CrisisLines';
 import { canDial, showDial, telHref } from '../lib/phone';
+import { tapTime } from '../lib/taps';
 
 type Step = 'breathe' | 'ground' | 'accept' | 'after' | 'support' | 'calmer';
 
@@ -291,9 +292,6 @@ function useMoreBelow(scrollRef: RefObject<HTMLDivElement>, key: string) {
  * first tap at once, always.
  */
 export const SECOND_TAP_MS = 600;
-/** When a tap was made (its event's time, on performance.now()'s clock), not when it is handled: the
-    phone can be busy a while just after SOS opens or closes. */
-export const tapTime = (e: { timeStamp: number }) => (e.timeStamp > 0 && e.timeStamp <= performance.now() ? e.timeStamp : performance.now());
 
 interface Props {
   settings: Settings;

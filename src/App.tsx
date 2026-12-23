@@ -16,7 +16,8 @@ import Home from './components/Home';
 import CheckIn from './components/CheckIn';
 import Toolbox from './components/Toolbox';
 import ExerciseModal from './components/ExerciseModal';
-import SOSFlow, { SECOND_TAP_MS, tapTime } from './components/SOSFlow';
+import SOSFlow, { SECOND_TAP_MS } from './components/SOSFlow';
+import { tapTime } from './lib/taps';
 import SettingsView from './components/SettingsView';
 import HistoryView from './components/HistoryView';
 import WelcomeSheet from './components/WelcomeSheet';
@@ -67,7 +68,7 @@ export default function App() {
   const screenRef = useRef<HTMLDivElement>(null);
   const [update, setUpdate] = useState<AppUpdate | null>(null);
   // When SOS was last closed: the round close button of the exercise it closes back onto is where
-  // 'Close SOS' was, and takes no tap for a moment after (SECOND_TAP_MS).
+  // 'Close SOS' was, and takes no tap for a moment after (SECOND_TAP_MS); so is the check-in's Back.
   const sosClosedAt = useRef(-Infinity);
   const closeSOS = useCallback(() => {
     sosClosedAt.current = performance.now();
@@ -94,6 +95,10 @@ export default function App() {
   const closeVoiceRef = useRef(closeVoice);
   closeVoiceRef.current = closeVoice;
 
+  // What the tab showing does first with the phone's Back, if anything: the check-in steps back a
+  // question (CheckIn), and says so by returning true. Otherwise Back leaves the tab for Home.
+  const tabBack = useRef<(() => boolean) | null>(null);
+
   const navRef = useRef({ tab, activeExercise, overlay, activeMeditation });
   navRef.current = { tab, activeExercise, overlay, activeMeditation };
 
@@ -105,6 +110,7 @@ export default function App() {
       else if (o !== 'none') setOverlay('none');
       else if (med) setActiveMeditation(null);
       else if (ex) setActiveExercise(null);
+      else if (tabBack.current?.()) return;
       else if (t !== 'home') setTab('home');
       else CapApp.exitApp();
     });
@@ -272,6 +278,8 @@ export default function App() {
             onOpenExercise={setActiveExercise}
             onSaveCheckin={saveCheckin}
             onUpdateNote={updateNote}
+            backRef={tabBack}
+            clearOfSOS={e => tapTime(e) - sosClosedAt.current >= SECOND_TAP_MS}
           />
         )}
         {tab === 'meditate' && (

@@ -15,7 +15,12 @@ const fs = require('fs');
 //   results' first screen above the tab bar at 300-412 wide and 100-200% text; SOS is the pill in
 //   the top-right corner there, on none of a step's words or controls as it opens, at any size; the
 //   answers' words (and SOS's) stay inside their cards, unsplit, at 300-340 wide and 180-200% text,
-//   going under the picture where the longest word does not fit beside it;
+//   going under the picture where the longest word does not fit beside it; a quick second tap (real
+//   touchscreen taps 150-600ms apart) on Continue or an answer never answers the next question, nor
+//   opens a practice from the results, nor one on Home's 'Do a check-in' sets a level; '← Back' is in
+//   the top row, in view as each question opens (a quick second tap on 'Close SOS' there does not
+//   take it); the phone's Back steps back a question, and from the first to the level step, before
+//   it leaves;
 // - SOS on the four tabs: the same pill in the same top-right corner, on none of a tab's words or
 //   controls as it opens at 100-200% text and 320-412 wide, and the tabs' first lines where they were
 //   at normal size;
@@ -101,6 +106,9 @@ async function open(browser, { w = 360, h = 640, storage = {}, phone = false, up
 }
 
 const tab = (page, name) => page.getByRole('button', { name, exact: true }).click();
+// A check-in step takes no tap on what it offers until it has been on screen for 450ms, and 670ms
+// after the tap that moved on to it (CheckIn.tsx, SETTLE_MS): a person reads a step before answering.
+const READ_MS = 700;
 const zoom = async (page, k) => { await page.evaluate(k => window.__zoom(k), k); await page.waitForTimeout(100); };
 const shown = (page, sel) => page.evaluate(sel => { const e = document.querySelector(sel); return !!e && getComputedStyle(e).display !== 'none'; }, sel);
 
@@ -166,12 +174,14 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
   {
     const page = await open(browser, {}, errors);
     await tab(page, 'Check-In');
+    await page.waitForTimeout(READ_MS);
     await page.getByRole('button', { name: 'Continue' }).click();
     for (const t of ['Caught in anxious thoughts', 'Racing or looping thoughts', 'To get distance from my thoughts']) {
+      await page.waitForTimeout(READ_MS);
       await page.getByText(t).click();
-      await page.waitForTimeout(350);
     }
     await page.getByText("Here's what might help").waitFor();
+    await page.waitForTimeout(READ_MS);
     const note = page.locator('.results-wrap textarea');
     // Tapped while in the middle of the screen, the natural place to tap.
     await note.evaluate(el => { const sc = el.closest('.screen'); sc.scrollTop += el.getBoundingClientRect().top - 250; });
@@ -315,9 +325,10 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     });
     const late = [];
     await toEnd();
+    await page.waitForTimeout(READ_MS);
     await page.getByRole('button', { name: 'Continue' }).tap();
     for (const step of ['question 1', 'question 2', 'question 3', 'results']) {
-      await page.waitForTimeout(350);
+      await page.waitForTimeout(READ_MS);
       await zoom(page, k);
       const o = await opened();
       if (o.scrollTop !== 0 || o.top < 0) late.push(`${step}: ${JSON.stringify(o)}`);
@@ -333,6 +344,282 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     check(`${w}x640, ${k * 100}% text: after a hard check-in, Open SOS is on the results' first screen`, sos.top >= 0 && sos.bottom <= sos.navTop, sos);
     if (w === 360 && k === 2) await page.screenshot({ path: `${OUT}/t08-checkin-results-360-200.png` });
     await page.close();
+  }
+
+  // ── Check-in: a quick second tap answers nothing the person did not tap, and Back is in view as
+  //    each question opens. Real touchscreen taps, twice at the same point 150-600ms apart (a double
+  //    tap, or a tap again because the screen seemed not to change), on Continue and on an answer of
+  //    each question: the second lands on the next step's answers (or the results' practices) where
+  //    the first was, and must leave the next question unanswered, open no practice, and save the
+  //    answers that were tapped. Each of the gaps on each step, over phones 320-412 wide and 640-915
+  //    high at 100-200% text, in Android's fonts, with the layout capture's text size. Each tap a
+  //    person makes once a step has been read for 0.7s is taken (else the check-in would not go on).
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const GAPS = [150, 300, 450, 600];
+    const combos = [[360, 640, 1], [360, 640, 1.15], [360, 640, 2], [320, 640, 1], [320, 640, 1.3], [384, 640, 1], [360, 692, 1], [393, 851, 1], [393, 851, 1.3], [412, 915, 1], [412, 915, 2]];
+    const wrong = [], hiddenBack = [], seconds = [];
+    let tapsChecked = 0;
+    for (const [j, [w, h, text]] of combos.entries()) {
+      const c = await C.openScene(browser, { id: 'c', w, h, text }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x${h}, ${Math.round(text * 100)}%`;
+      const now = () => page.evaluate(() => {
+        const q = document.querySelector('.q-text');
+        const nav = document.querySelector('.nav').getBoundingClientRect().top;
+        const back = [...document.querySelectorAll('.checkin-wrap button')].find(b => b.textContent.replace('←', '').trim() === 'Back' && !b.closest('[aria-hidden]'));
+        let b = null;
+        if (back) {
+          const r = back.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+          b = { top: Math.round(r.top), bottom: Math.round(r.bottom), nav: Math.round(nav), h: Math.round(r.height), hit: back.contains(hit), name: back.textContent.trim() };
+        }
+        return {
+          step: document.querySelector('.results-wrap') ? 'results' : q ? q.textContent : '?',
+          chosen: [...document.querySelectorAll('.option-btn.selected')].map(o => o.querySelector('.option-text').textContent),
+          scrolled: document.querySelector('.screen').scrollTop, back: b,
+          exercise: !!document.querySelector('.exercise-modal'),
+        };
+      });
+      // Where a finger would go: the middle of what of it is on screen above the tab bar.
+      const point = loc => loc.evaluate(el => {
+        const r = el.getBoundingClientRect(), nav = document.querySelector('.nav').getBoundingClientRect().top;
+        const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, nav);
+        return bottom - top >= 24 ? [Math.round((r.left + r.right) / 2), Math.round((top + bottom) / 2)] : null;
+      });
+      // Two taps at one point, `gap` ms apart from the start of the first; the gap the page saw between their clicks.
+      const twice = async ([x, y], gap) => {
+        await page.evaluate(() => { window.__clicks = []; });
+        const t0 = Date.now();
+        await page.touchscreen.tap(x, y);
+        const rest = gap - (Date.now() - t0);
+        if (rest > 0) await page.waitForTimeout(rest);
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(READ_MS);
+        tapsChecked++;
+        return page.evaluate(() => (window.__clicks.length === 2 ? Math.round(window.__clicks[1] - window.__clicks[0]) : `${window.__clicks.length} clicks`));
+      };
+      const answerAt = async which => {
+        const all = page.locator('.option-btn');
+        const n = await all.count();
+        const order = which === 'last' ? [...Array(n).keys()].reverse() : [...Array(n).keys()];
+        for (const i of order) { const p = await point(all.nth(i)); if (p) return [p, await all.nth(i).locator('.option-text').textContent()]; }
+        throw new Error('no answer on screen');
+      };
+      const backSeen = (step, m) => {
+        if (!m.back || m.back.top < 0 || m.back.bottom > m.back.nav || !m.back.hit || m.back.h < 48 || m.back.name.replace('←', '').trim() !== 'Back' || m.scrolled) hiddenBack.push(`${where}, ${step}: ${JSON.stringify(m.back)}, scrolled ${m.scrolled}`);
+      };
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(() => document.addEventListener('click', e => window.__clicks && window.__clicks.push(e.timeStamp), true));
+        await s.tab('Check-In');
+        await page.waitForTimeout(READ_MS);
+        const steps = ["Right now, I feel…", "What's showing up most?", 'What I need most right now…'];
+        // Continue, the way a person reaches it (scrolled until it is whole where large text puts it lower).
+        const cont = s.btn('Continue');
+        await cont.evaluate(el => {
+          const sc = el.closest('.screen'), floor = document.querySelector('.nav').getBoundingClientRect().top, r = el.getBoundingClientRect();
+          if (r.bottom > floor) sc.scrollTop += r.bottom - floor + 4;
+        });
+        await page.waitForTimeout(150);
+        let gap = GAPS[j % 4];
+        let seen = await twice(await point(cont), gap);
+        seconds.push(seen);
+        let m = await now();
+        if (m.step !== steps[0] || m.chosen.length) wrong.push(`${where}: Continue, then again ${gap}ms later (${seen}ms): now at '${m.step}', chosen ${JSON.stringify(m.chosen)}`);
+        backSeen('question 1', m);
+        const tapped = [];
+        for (let q = 0; q < 3; q++) {
+          gap = GAPS[(j + q + 1) % 4];
+          const [p, words] = await answerAt(q === 1 ? 'first' : 'last');
+          tapped.push(words);
+          seen = await twice(p, gap);
+          seconds.push(seen);
+          m = await now();
+          if (q < 2) {
+            if (m.step !== steps[q + 1] || m.chosen.length) wrong.push(`${where}: '${words}' on question ${q + 1}, then again ${gap}ms later (${seen}ms): now at '${m.step}', chosen ${JSON.stringify(m.chosen)}`);
+            else backSeen(`question ${q + 2}`, m);
+          } else if (m.step !== 'results' || m.exercise) wrong.push(`${where}: '${words}' on question 3, then again ${gap}ms later (${seen}ms): ${m.exercise ? 'a practice opened' : `now at '${m.step}'`}`);
+        }
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ac-checkins') || '[]'));
+        if (saved.length !== 1 || saved[0].feeling !== tapped[0] || saved[0].level !== 5) wrong.push(`${where}: saved ${JSON.stringify(saved)}, tapped ${JSON.stringify(tapped)}`);
+        if (c.blocked.length) wrong.push(`${where}: a tap did not reach ${JSON.stringify(c.blocked)}`);
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check(`Check-in, real touchscreen taps twice 150-600ms apart on Continue and on an answer of each question (${tapsChecked} double taps, 320-412 wide, 640-915 high, 100-200% text, Android's fonts): the next question is left unanswered, no practice opens from the results, and the answers saved are the ones tapped`,
+      wrong.length === 0 && tapsChecked === combos.length * 4, wrong.join('; '));
+    check('… the second taps reached the page as meant (each within 60ms of its gap)', seconds.every((g, i) => typeof g === 'number' && Math.abs(g - GAPS[(Math.floor(i / 4) + i % 4) % 4]) <= 60), seconds);
+    check("… and '← Back' (or 'Back' where the row is narrow) is whole on screen above the tab bar as each question opens, 48px tall, taking its tap",
+      hiddenBack.length === 0, hiddenBack.join('; '));
+  }
+
+  // ── Check-in from Home's 'Do a check-in': a quick second tap there (real touchscreen taps 150-600ms
+  //    apart) lands on the level step's scale on a 393x851 phone, and must not set a level; once the
+  //    step has been read, the scale takes a tap. In Android's fonts.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    const old = checkin(12 * day, 4);
+    for (const gap of [150, 300, 450, 600]) {
+      const c = await C.openScene(browser, { id: 'c', w: 393, h: 851, text: 1 }, { seed: { storage: { 'ac-settings': { onboarded: true }, 'ac-checkins': [old] } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        const b = page.getByRole('button', { name: 'Do a check-in' });
+        await b.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(200);
+        const r = await b.boundingBox();
+        // Off the middle of the scale (which is 5, where the level starts).
+        const [x, y] = [r.x + 16, r.y + r.height / 2];
+        const t0 = Date.now();
+        await page.touchscreen.tap(x, y);
+        const onScale = await page.evaluate(([x, y]) => { const e = document.querySelector('.intensity-slider'); if (!e) return false; const q = e.getBoundingClientRect(); return x > q.left && x < q.right && y > q.top && y < q.bottom && Math.abs(x - (q.left + q.right) / 2) > q.width / 10; }, [x, y]);
+        if (!onScale) wrong.push(`${gap}ms: 'Do a check-in' is not over the scale any more: this check no longer checks anything`);
+        const rest = gap - (Date.now() - t0);
+        if (rest > 0) await page.waitForTimeout(rest);
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(READ_MS);
+        const level = await page.locator('.intensity-num').textContent();
+        if (level !== '5') wrong.push(`'Do a check-in', then again ${gap}ms later: the level is ${level}`);
+        if (gap === 600) {
+          await page.touchscreen.tap(x, y);
+          await page.waitForTimeout(200);
+          const now = await page.locator('.intensity-num').textContent();
+          if (now === '5') wrong.push(`a tap on the scale once the step has been read does not set the level`);
+        }
+      } catch (e) {
+        wrong.push(`${gap}ms: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("Check-in from Home's 'Do a check-in' (393x851, Android's fonts): a second tap 150-600ms later, on the level step's scale, sets no level; a tap on the scale once the step has been read does",
+      wrong.length === 0, wrong.join('; '));
+  }
+
+  // ── Check-in: stepping back. The phone's Back (as the phone sends it, through the stand-in phone)
+  //    goes back a question, and from the first question to the level step, with the answers and
+  //    the level kept; from there it leaves for Home. Over SOS it closes SOS first; on the results it
+  //    leaves for Home. '← Back' in the top row does the same, also when tapped just after an answer,
+  //    before the next question has come; it is where 'Close SOS' is, and a quick second tap there
+  //    after SOS closes does not take it. On the level step it is not seen, not reachable and not
+  //    read out, and its room keeps the progress where it is on every step.
+  {
+    const C = require('../layout/capture.cjs');
+    const c = await C.openScene(browser, { id: 'c', w: 360, h: 640, text: 1 }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+    const s = C.sceneApi(c), page = c.page;
+    const wrong = [];
+    const at = () => page.evaluate(() => ({
+      tab: document.querySelector('.nav-tab.active')?.textContent.trim(),
+      step: document.querySelector('.results-wrap') ? 'results' : document.querySelector('.q-text')?.textContent,
+      level: document.querySelector('.intensity-num')?.textContent,
+      chosen: [...document.querySelectorAll('.option-btn.selected')].map(o => o.querySelector('.option-text').textContent),
+      sos: !!document.querySelector('.sos-overlay'),
+      progress: (() => { const p = document.querySelector('.progress-bar'); if (!p) return null; const r = p.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })(),
+    }));
+    const phoneBack = async () => { await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false })); await page.waitForTimeout(200); };
+    const expect = async (what, want) => {
+      const m = await at();
+      const bad = Object.entries(want).filter(([k, v]) => JSON.stringify(m[k]) !== JSON.stringify(v));
+      if (bad.length) wrong.push(`${what}: ${JSON.stringify(m)}`);
+      return m;
+    };
+    const Q = ["Right now, I feel…", "What's showing up most?", 'What I need most right now…'];
+    const answer = async words => { await page.waitForTimeout(READ_MS); await s.tap(page.locator('.option-btn', { hasText: words }), words); await page.waitForTimeout(300); };
+    try {
+      await s.load();
+      await s.tab('Check-In');
+      const level = await at();
+      const lvlBack = await page.evaluate(() => { const b = document.querySelector('.checkin-back'); return b && { hidden: getComputedStyle(b).visibility === 'hidden', disabled: b.disabled, named: b.getAttribute('aria-hidden') !== 'true', tab: b.tabIndex }; });
+      if (!lvlBack) wrong.push("the level step keeps no room for Back");
+      else if (!lvlBack.hidden || !lvlBack.disabled || lvlBack.named || lvlBack.tab !== -1) wrong.push(`the level step's Back is seen or reachable: ${JSON.stringify(lvlBack)}`);
+      if (await page.getByRole('button', { name: 'Back' }).count() !== 0) wrong.push('the level step has a Back button');
+      await page.locator('.intensity-slider').fill('7');
+      await page.waitForTimeout(READ_MS);
+      await s.tap(s.btn('Continue'));
+      const q1 = await expect('Continue', { step: Q[0] });
+      if (JSON.stringify(q1.progress) !== JSON.stringify(level.progress)) wrong.push(`the progress moves from the level step to the first question: ${JSON.stringify([level.progress, q1.progress])}`);
+      if (await page.getByRole('button', { name: 'Back' }).count() !== 1) wrong.push(`a question has ${await page.getByRole('button', { name: 'Back' }).count()} Back buttons`);
+      const low = (await lowContrast(page)).filter(x => /checkin-back/.test(x));
+      if (low.length) wrong.push(`Back is hard to read: ${low}`);
+      await answer('Caught in anxious thoughts');
+      await answer('Racing or looping thoughts');
+      await expect('two answers', { step: Q[2], chosen: [] });
+      await phoneBack();
+      await expect("the phone's Back on question 3", { tab: 'Check-In', step: Q[1], chosen: ['Racing or looping thoughts'] });
+      await phoneBack();
+      await expect("the phone's Back on question 2", { tab: 'Check-In', step: Q[0], chosen: ['Caught in anxious thoughts'] });
+      await phoneBack();
+      await expect("the phone's Back on question 1", { tab: 'Check-In', step: 'How strong is your anxiety right now?', level: '7' });
+      await phoneBack();
+      await expect("the phone's Back on the level step", { tab: 'Home' });
+      // Over SOS, opened from a question: SOS closes first, and the question is still there.
+      await s.tab('Check-In');
+      await page.waitForTimeout(READ_MS);
+      await s.tap(s.btn('Continue'));
+      await answer('Caught in anxious thoughts');
+      await s.tap(page.locator('.sos-fab'), 'SOS');
+      await page.locator('.sos-overlay').waitFor();
+      await phoneBack();
+      await page.waitForTimeout(300);
+      await expect("the phone's Back over SOS", { tab: 'Check-In', step: Q[1], sos: false });
+      // 'Close SOS' is where '← Back' is: a quick second tap on it (real touchscreen taps) leaves the question where it was.
+      for (const gap of [150, 300, 500]) {
+        await s.tap(page.locator('.sos-fab'), 'SOS');
+        await page.locator('.sos-overlay').waitFor();
+        await page.waitForTimeout(400);
+        const r = await page.getByRole('button', { name: 'Close SOS' }).boundingBox();
+        const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+        const onBack = await page.evaluate(([x, y]) => { const b = document.querySelector('.checkin-back').getBoundingClientRect(); return x > b.left && x < b.right && y > b.top && y < b.bottom; }, [x, y]);
+        if (!onBack) wrong.push(`'Close SOS' (${x}, ${y}) is not where '← Back' is: this check no longer checks anything`);
+        const t0 = Date.now();
+        await page.touchscreen.tap(x, y);
+        const rest = gap - (Date.now() - t0);
+        if (rest > 0) await page.waitForTimeout(rest);
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(400);
+        await expect(`'Close SOS' tapped twice ${gap}ms apart over question 2`, { step: Q[1], sos: false });
+      }
+      await phoneBack();
+      await expect("… then on question 2", { step: Q[0], chosen: ['Caught in anxious thoughts'] });
+      // '← Back', tapped.
+      await answer('Caught in anxious thoughts');
+      await page.waitForTimeout(READ_MS);
+      await s.tap(s.btn('Back'));
+      await page.waitForTimeout(200);
+      await expect("'← Back' on question 2", { step: Q[0], chosen: ['Caught in anxious thoughts'] });
+      // An answer, then Back before the next question has come (220ms): back from the question showing.
+      await page.waitForTimeout(READ_MS);
+      await page.locator('.option-btn', { hasText: 'Caught in anxious thoughts' }).click();
+      await s.btn('Back').click();
+      await page.waitForTimeout(500);
+      await expect("'← Back' just after an answer on question 1", { step: 'How strong is your anxiety right now?' });
+      // The results: Back leaves for Home; the check-in is saved.
+      await page.waitForTimeout(READ_MS);
+      await s.tap(s.btn('Continue'));
+      for (const a of ['Caught in anxious thoughts', 'Racing or looping thoughts', 'To get distance from my thoughts']) await answer(a);
+      await page.getByText("Here's what might help").waitFor();
+      await phoneBack();
+      await expect("the phone's Back on the results", { tab: 'Home' });
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ac-checkins') || '[]'));
+      if (saved.length !== 1 || saved[0].feeling !== 'Caught in anxious thoughts') wrong.push(`saved: ${JSON.stringify(saved)}`);
+      if (c.blocked.length) wrong.push(`a tap did not reach ${JSON.stringify(c.blocked)}`);
+    } catch (e) {
+      wrong.push(String(e.message).split('\n')[0]);
+    }
+    for (const e of c.errors) errors.push(e);
+    await c.context.close();
+    check("Check-in: the phone's Back steps back a question, and from the first to the level step, keeping the answers and the level, then leaves for Home; over SOS it closes SOS first; on the results it leaves for Home; '← Back' does the same, also tapped before the next question has come, but not with a quick second tap on 'Close SOS' (150-500ms); on the level step Back is unseen and unreachable, and the progress holds still",
+      wrong.length === 0, wrong.join('; '));
   }
 
   // ── Check-in: the SOS button is the pill in the top-right corner (a round one above the tab bar sat
@@ -387,22 +674,24 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         const note = x => { if (x) found.push(x); };
         note(await look('level'));
         await page.locator('.intensity-slider').fill('9');
+        await page.waitForTimeout(READ_MS);
         await s.tap(s.btn('Continue'));
         for (const [step, answer] of [['question 1', 'Overwhelmed or panicky'], ['question 2', 'Racing or looping thoughts'], ['question 3', 'To calm my body down']]) {
-          await page.waitForTimeout(350);
+          await page.waitForTimeout(READ_MS);
           note(await look(step));
           await s.tap(page.locator('.option-btn', { hasText: answer }), answer);
         }
         await page.locator('.distress-card').waitFor();
-        await page.waitForTimeout(150);
+        await page.waitForTimeout(READ_MS);
         note(await look('results after a hard check-in', ['Open SOS', 'Call 988']));
         if (w === 360 && text === 2) await page.screenshot({ path: `${OUT}/t11-checkin-results-pill-360-200.png` });
         await s.tap(s.btn('Take the check-in again'));
         await page.waitForTimeout(150);
         await page.locator('.intensity-slider').fill('3');
+        await page.waitForTimeout(READ_MS);
         await s.tap(s.btn('Continue'));
         for (const answer of ['Caught in anxious thoughts', 'Racing or looping thoughts', 'To get distance from my thoughts']) {
-          await page.waitForTimeout(350);
+          await page.waitForTimeout(READ_MS);
           await s.tap(page.locator('.option-btn', { hasText: answer }), answer);
         }
         await page.getByText("Here's what might help").waitFor();
@@ -439,9 +728,10 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         await s.load();
         await s.tab('Check-In');
         await page.locator('.intensity-slider').fill('9');
+        await page.waitForTimeout(READ_MS);
         await s.tap(s.btn('Continue'));
         for (const answer of ['Overwhelmed or panicky', 'Racing or looping thoughts', 'To calm my body down']) {
-          await page.waitForTimeout(350);
+          await page.waitForTimeout(READ_MS);
           await s.tap(page.locator('.option-btn', { hasText: answer }), answer);
         }
         await page.locator('.distress-card').waitFor();
@@ -673,9 +963,10 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       try {
         await s.load();
         await s.tab('Check-In');
+        await page.waitForTimeout(READ_MS);
         await s.tap(s.btn('Continue'));
         for (const step of ['question 1', 'question 2', 'question 3']) {
-          await page.waitForTimeout(350);
+          await page.waitForTimeout(READ_MS);
           judge(step, await answers(page));
           if (await pans(page)) wrong.push(`${where}, ${step}: pans sideways`);
           if (w === 320 && text === 2 && step === 'question 1') await page.screenshot({ path: `${OUT}/t12-checkin-answers-320-200.png` });
@@ -1003,10 +1294,11 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     const style = sel => page.evaluate(sel => { const s = getComputedStyle(document.querySelector(sel)); return [s.fontSize, s.fontWeight, s.fontFamily, s.textTransform, s.color].join(' | '); }, sel);
     const homeSection = await style('.home-section-title');
     await tab(page, 'Check-In');
+    await page.waitForTimeout(READ_MS);
     await page.getByRole('button', { name: 'Continue' }).click();
     for (const t of ['Caught in anxious thoughts', 'Racing or looping thoughts', 'To get distance from my thoughts']) {
+      await page.waitForTimeout(READ_MS);
       await page.getByText(t).click();
-      await page.waitForTimeout(350);
     }
     await page.getByText('Recommended for you').waitFor();
     check("Check-in results' section headings look like Home's", await style('.results-wrap .home-section-title') === homeSection, await style('.results-wrap .home-section-title'));

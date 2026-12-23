@@ -971,17 +971,22 @@ scene('checkin', { fields: true }, async s => {
   await s.tab('Check-In');
   await s.page.locator('.intensity-slider').fill('10');
   await s.shot('checkin-intensity');
+  // Each step takes no tap until it has been read for a moment (CheckIn.tsx, SETTLE_MS).
+  await s.wait(750);
   await s.tap(s.btn('Continue'));
   await s.text('Right now, I feel');
   await s.shot('checkin-q1');
+  await s.wait(750);
   await s.tap(s.page.locator('.option-btn', { hasText: 'Overwhelmed or panicky' }));
   await s.text("What's showing up most?");
   await s.wait(150);
   await s.shot('checkin-q2');
+  await s.wait(750);
   await s.tap(s.page.locator('.option-btn', { hasText: 'Harsh self-judgment or criticism' }));
   await s.text('What I need most right now');
   await s.wait(150);
   await s.shot('checkin-q3');
+  await s.wait(750);
   await s.tap(s.page.locator('.option-btn', { hasText: 'To reconnect with what matters' }));
   await s.text("Here's what might help");
   await s.shot('checkin-results');

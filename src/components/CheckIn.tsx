@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect } from 'react';
+import { useState, useRef, useLayoutEffect, useEffect, MutableRefObject, MouseEvent } from 'react';
 import { Exercise, Category, CheckinEntry } from '../types';
 import { questions } from '../data/questions';
 import { exercises } from '../data/exercises';
@@ -6,12 +6,19 @@ import ExerciseCard from './ExerciseCard';
 import { Reach988 } from './CrisisLines';
 import SosSpace from './SosSpace';
 import MainAction from './MainAction';
+import { tapTime } from '../lib/taps';
 
 interface Props {
   onOpenSOS: () => void;
   onOpenExercise: (exercise: Exercise) => void;
   onSaveCheckin: (entry: CheckinEntry) => void;
   onUpdateNote: (id: string, note: string) => void;
+  /** Where the check-in puts what the phone's Back does first (App.tsx): while a question shows, it
+      steps back (to the question before, or from the first to the level) and says so (true). */
+  backRef?: MutableRefObject<(() => boolean) | null>;
+  /** Whether a tap is clear of SOS's closing (App.tsx): '← Back' is where 'Close SOS' was, and takes
+      no tap for a moment after SOS closes, as the round button of an exercise there takes none. */
+  clearOfSOS?: (e: { timeStamp: number }) => boolean;
 }
 
 type Phase = 'intensity' | 'questions' | 'results';
@@ -21,9 +28,22 @@ type Phase = 'intensity' | 'questions' | 'results';
 // buttons where the step opens, at any text size. The questions start where they did.
 const SOS_SPACE = <SosSpace className="checkin-sos-space" />;
 
+// An answer shows as chosen for a moment before the next step comes (ADVANCE_MS). Each step then takes
+// no tap on what it offers (the level's scale and Continue, the answers, the results' practices and
+// buttons) until it has been on screen for SETTLE_MS, counted from no sooner than ADVANCE_MS after the
+// tap that moved on to it, so that Continue, 'Take the check-in again' and 'Do a check-in', whose
+// steps show at once, get the same. The second tap of a double tap, or a tap again because the screen
+// seemed not to change, lands where the first was, on what the next step has there, up to about 650ms
+// later: it would answer a question the person has not read, set a level, or open a practice they did
+// not choose. Nobody reads a step and picks from it that fast. Back is not held (it is where Back was,
+// or nothing; only just after SOS closes, where 'Close SOS' was), nor are Open SOS, Call 988 and Text
+// 988 after a hard check-in: a way to help is never delayed.
+const ADVANCE_MS = 220;
+const SETTLE_MS = 450;
+
 const LEVEL_WORDS = ['Calm', 'Calm', 'Mild', 'Mild', 'Noticeable', 'Moderate', 'Moderate', 'Strong', 'Strong', 'Intense', 'Overwhelming'];
 
-export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUpdateNote }: Props) {
+export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUpdateNote, backRef, clearOfSOS }: Props) {
   const [phase, setPhase] = useState<Phase>('intensity');
   const [level, setLevel] = useState(5);
   const [currentQ, setCurrentQ] = useState(0);
@@ -34,7 +54,14 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   const [noteSaved, setNoteSaved] = useState(false);
   const submitted = useRef(false);
   const advancing = useRef(false);
+  const advanceTimer = useRef(0);
   const [highDistress, setHighDistress] = useState(false);
+  // When the step showing now came on screen, and when the tap was made that moved on to it (for the
+  // first, the tap that opened the check-in, here or on Home: when it opened).
+  const shownAt = useRef(0);
+  const movedAt = useRef(performance.now());
+  const settled = (e: { timeStamp: number }) => tapTime(e) - Math.max(shownAt.current, movedAt.current + ADVANCE_MS) >= SETTLE_MS;
+  useEffect(() => () => window.clearTimeout(advanceTimer.current), []);
 
   // Every step (the level, each question, the results) opens at its own top, with its question
   // showing. The steps are swapped inside the tab's one scroller, which would otherwise keep the
@@ -43,24 +70,43 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   const wrapRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     wrapRef.current?.closest('.screen')?.scrollTo(0, 0);
+    shownAt.current = performance.now();
   }, [phase, currentQ]);
 
-  function handleSelect(optionId: string) {
-    if (submitted.current || advancing.current) return;
+  // The level's scale takes no touch until its step has settled, as the other steps' answers (a
+  // second tap on 'Do a check-in' or 'Take the check-in again' can land on it, and set a level).
+  const [scaleLive, setScaleLive] = useState(true);
+  useLayoutEffect(() => {
+    if (phase !== 'intensity') return;
+    const wait = Math.max(shownAt.current, movedAt.current + ADVANCE_MS) + SETTLE_MS - performance.now();
+    if (wait <= 0) return;
+    setScaleLive(false);
+    const t = window.setTimeout(() => setScaleLive(true), wait);
+    return () => { window.clearTimeout(t); setScaleLive(true); };
+  }, [phase]);
+
+  function handleSelect(optionId: string, e: MouseEvent) {
+    if (submitted.current || advancing.current || !settled(e)) return;
+    movedAt.current = tapTime(e);
     const newAnswers = [...answers];
     newAnswers[currentQ] = optionId;
     setAnswers(newAnswers);
+    advancing.current = true;
 
     if (currentQ < questions.length - 1) {
-      advancing.current = true;
       const next = currentQ + 1;
-      setTimeout(() => {
+      advanceTimer.current = window.setTimeout(() => {
         setCurrentQ(next);
         advancing.current = false;
-      }, 220);
+      }, ADVANCE_MS);
     } else {
+      // The last answer: the check-in is saved now, and the results come as a question would.
       submitted.current = true;
       computeResults(newAnswers);
+      advanceTimer.current = window.setTimeout(() => {
+        setPhase('results');
+        advancing.current = false;
+      }, ADVANCE_MS);
     }
   }
 
@@ -93,8 +139,31 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
     });
     setEntryId(id);
     setHighDistress(level >= 8 || finalAnswers[0] === 'q1-overwhelmed');
-    setPhase('results');
   }
+
+  // Back a step from a question: to the one before, or from the first to the level. Its answers are
+  // kept (shown chosen). Taken back before the next question has come, it starts from the one showing.
+  // Once the last answer is in, the check-in is saved and its results are on their way: no Back.
+  function stepBack() {
+    if (submitted.current) return;
+    window.clearTimeout(advanceTimer.current);
+    advancing.current = false;
+    if (currentQ === 0) setPhase('intensity');
+    else setCurrentQ(currentQ - 1);
+  }
+
+  // The phone's Back steps back the same way while a question shows; otherwise it leaves the tab
+  // (App.tsx), as from the level, and from the results, which are saved.
+  useLayoutEffect(() => {
+    if (!backRef) return;
+    const back = () => {
+      if (phase !== 'questions' || submitted.current) return false;
+      stepBack();
+      return true;
+    };
+    backRef.current = back;
+    return () => { if (backRef.current === back) backRef.current = null; };
+  });
 
   function saveNote() {
     if (!entryId) return;
@@ -102,7 +171,8 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
     setNoteSaved(true);
   }
 
-  function reset() {
+  function reset(e: MouseEvent) {
+    movedAt.current = tapTime(e);
     submitted.current = false;
     setHighDistress(false);
     setPhase('intensity');
@@ -119,6 +189,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
     return (
       <div className="checkin-wrap" ref={wrapRef}>
         <div className="checkin-top">
+          <BackButton />
           <div className="progress-bar">
             {[0, ...questions].map((_, i) => (
               <div key={i} className={`progress-seg ${i === 0 ? 'done' : ''}`} />
@@ -141,6 +212,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
           value={level}
           onChange={e => setLevel(Number(e.target.value))}
           className="intensity-slider"
+          style={scaleLive ? undefined : { pointerEvents: 'none' }}
           aria-label="Anxiety level from 0 to 10"
         />
         <div className="intensity-ends">
@@ -152,7 +224,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
             just above the bar once the scale is clear of it, with a sign that the step goes on until
             then (MainAction). */}
         <MainAction gap={32} from={wrapRef}>
-          <button className="btn btn-primary w-full" onClick={() => setPhase('questions')}>
+          <button className="btn btn-primary w-full" onClick={e => { if (!settled(e)) return; movedAt.current = tapTime(e); setPhase('questions'); }}>
             Continue
           </button>
         </MainAction>
@@ -161,8 +233,13 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   }
 
   if (phase === 'results') {
+    // As the results open, a tap on their practices and buttons is held back (SETTLE_MS); never one
+    // on Open SOS, Call 988 or Text 988.
+    const holdEarlyTaps = (e: MouseEvent) => {
+      if (!settled(e) && !(e.target as Element).closest('.distress-card')) e.stopPropagation();
+    };
     return (
-      <div className={`results-wrap${highDistress ? ' results-distress' : ''}`} ref={wrapRef}>
+      <div className={`results-wrap${highDistress ? ' results-distress' : ''}`} ref={wrapRef} onClickCapture={holdEarlyTaps}>
         {/* After a hard check-in, the way to help comes first: the results open at their top, and at
             large text the heading below would otherwise fill the first screen. Its card starts high
             enough for Open SOS and Call 988 to be on the first screen, with the SOS pill on its top
@@ -227,6 +304,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   return (
     <div className="checkin-wrap" ref={wrapRef}>
       <div className="checkin-top">
+        <BackButton onClick={e => { if (!clearOfSOS || clearOfSOS(e)) stepBack(); }} />
         <div className="progress-bar">
           {[0, ...questions].map((_, i) => (
             <div key={i} className={`progress-seg ${i <= currentQ + 1 ? 'done' : ''}`} />
@@ -243,20 +321,35 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
           <button
             key={opt.id}
             className={`option-btn ${selectedId === opt.id ? 'selected' : ''}`}
-            onClick={() => handleSelect(opt.id)}
+            onClick={e => handleSelect(opt.id, e)}
           >
             <span className="option-emoji">{opt.emoji}</span>
             <span className="option-text">{opt.text}</span>
           </button>
         ))}
       </div>
-
-      <button
-        className="btn btn-ghost mt-4"
-        onClick={() => (currentQ === 0 ? setPhase('intensity') : setCurrentQ(currentQ - 1))}
-      >
-        ← Back
-      </button>
     </div>
+  );
+}
+
+/**
+ * Stepping back a question: '← Back', a quiet word at the start of each step's top row, so it is in
+ * view as every question opens, at any text size (under the answers, large text put it below the
+ * screen). A word, not a round button: the round button at the top left of other screens leaves them.
+ * On the level step (`onClick` not given) its room is kept, unseen, not read out and not reachable,
+ * so the progress beside it holds still from step to step.
+ */
+function BackButton({ onClick }: { onClick?: (e: MouseEvent) => void }) {
+  return (
+    <button
+      type="button"
+      className="btn btn-ghost checkin-back"
+      onClick={onClick}
+      aria-hidden={onClick ? undefined : true}
+      tabIndex={onClick ? undefined : -1}
+      disabled={!onClick}
+    >
+      <span className="checkin-back-arrow" aria-hidden="true">←</span>Back
+    </button>
   );
 }
