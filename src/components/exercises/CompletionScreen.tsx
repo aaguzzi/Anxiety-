@@ -34,11 +34,13 @@ function offsetInScroll(el: HTMLElement | null) {
 /**
  * An exercise's closing screen. It opens at its own top (the icon and the heading first), not
  * wherever the exercise above it had been scrolled to (where the page ends before its top can
- * reach the top of the screen, as near that as it can be with nothing above it, the exercise's
- * title, subtitle or ACT card, cut through at the top), and it counts the practice. Its buttons
- * (`actions`: Finish, and 'Go again' where there is one) are in their place under its words, or,
- * where large text puts them below the screen, held at its bottom once the words are clear of them,
- * with a sign that the screen goes on until then (MainAction).
+ * reach the top of the screen, as far as the page goes, where that cuts through no line of words
+ * and no picture above it, at most the edge of a card under its last line, the exercise's ACT card;
+ * or else as near that as it can be with nothing above it, the exercise's title, subtitle or ACT
+ * card, cut through at the top), and it counts the practice. Its buttons (`actions`: Finish, and
+ * 'Go again' where there is one) are in their place under its words, side by side where both labels
+ * fit, or, where large text puts them below the screen, held at its bottom once the words are clear
+ * of them, with a sign that the screen goes on until then (MainAction).
  */
 export default function CompletionScreen({ children, actions, gap = 24 }: { children: ReactNode; actions: ReactNode; gap?: number }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -46,8 +48,8 @@ export default function CompletionScreen({ children, actions, gap = 24 }: { chil
   useLayoutEffect(() => {
     const o = offsetInScroll(ref.current);
     if (o) {
-      const to = Math.round(o.sc.scrollTop + o.below), max = o.sc.scrollHeight - o.sc.clientHeight;
-      o.sc.scrollTop = to <= max ? to : cleanStops(o.sc, ref.current!).before(Math.floor(max));
+      const to = Math.round(o.sc.scrollTop + o.below), max = Math.floor(o.sc.scrollHeight - o.sc.clientHeight);
+      o.sc.scrollTop = to <= max ? to : cleanStops(o.sc, ref.current!, null, true).clean(max) ? max : cleanStops(o.sc, ref.current!).before(max);
     }
     reachedEnd();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,7 +128,7 @@ export function useBottomBar(barRef: RefObject<HTMLElement>, on = true, place: u
  * opens with its words in view above it, and nothing cut through at the top of the screen). On the
  * first step Back's room is kept, unseen. Where the row is narrow for the text size, Back is its
  * arrow alone (still named 'Back'). The label is as tall as the longest it has ('Continue', then
- * 'Complete scan' on the last step), so a label that wraps at a large text size does not make the
+ * 'Complete' on the last step), so a label that wraps at a large text size does not make the
  * button taller on one step than on the others.
  */
 export function StepBar({ label, labels, onClick, onBack, step, start, words, room, gap }: {

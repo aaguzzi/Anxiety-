@@ -93,8 +93,9 @@ function drawn(el: Element, cs: CSSStyleDeclaration) {
 // What is on the scroll area that a person sees, outside `skip` (the main action), each with its top
 // and bottom on the screen: a box of words, a picture, a control or a box with a background
 // (`lines`: each line of words on its own, from its letters' top to their bottom, instead of the
-// box). A picture that floats up (--float-up) counts with the room it floats into.
-function things(sc: HTMLElement, skip: Element | null, lines: boolean) {
+// box; `boxes` false: no box for its background, border or shadow alone, only its lines). A picture
+// that floats up (--float-up) counts with the room it floats into.
+function things(sc: HTMLElement, skip: Element | null, lines: boolean, boxes = true) {
   const out: { top: number; bottom: number; el: Element }[] = [];
   const range = document.createRange();
   for (const el of Array.from(sc.querySelectorAll('*'))) {
@@ -102,7 +103,7 @@ function things(sc: HTMLElement, skip: Element | null, lines: boolean) {
     const cs = getComputedStyle(el);
     if (cs.visibility !== 'visible' || cs.display === 'contents') continue;
     const text = Array.from(el.childNodes).filter(n => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
-    const pic = drawn(el, cs);
+    const pic = boxes ? drawn(el, cs) : PICTURE.test(el.tagName) || cs.backgroundImage !== 'none';
     if (!text.length && !pic) continue;
     const up = parseFloat(cs.getPropertyValue('--float-up')) || 0;
     if (pic || !lines) {
@@ -121,12 +122,13 @@ function things(sc: HTMLElement, skip: Element | null, lines: boolean) {
  * Where a scroll area can be scrolled to without cutting through anything above `limit` at the top
  * of the screen (a title, a line, a picture, a card, outside `skip`), in px from its top: whether a
  * place is clean; the first clean place at or past `from` and up to `to` (the top of a block, or
- * between two), if there is one; and the last clean place at or before `to`.
+ * between two), if there is one; and the last clean place at or before `to`. (`edges`: a card may be
+ * cut through its edge, where no line in it is: only lines of words and pictures count.)
  */
-export function cleanStops(sc: HTMLElement, limit: Element, skip: Element | null = null) {
+export function cleanStops(sc: HTMLElement, limit: Element, skip: Element | null = null, edges = false) {
   const top = sc.getBoundingClientRect().top + sc.clientTop, now = sc.scrollTop;
   const lim = laid(limit).top;
-  const cuts = things(sc, skip, false).filter(t => t.top < lim - 0.5 && !t.el.contains(limit)).map(t => [t.top - top + now, t.bottom - top + now]);
+  const cuts = things(sc, skip, edges, !edges).filter(t => t.top < lim - 0.5 && !t.el.contains(limit)).map(t => [t.top - top + now, t.bottom - top + now]);
   const clean = (at: number) => cuts.every(([a, b]) => !(a < at - 0.5 && b > at + 0.5));
   const after = (from: number, to: number) =>
     [from, ...cuts.map(c => c[1])].map(Math.ceil).filter(v => v >= from && v <= to).sort((a, b) => a - b).find(clean);
@@ -136,7 +138,9 @@ export function cleanStops(sc: HTMLElement, limit: Element, skip: Element | null
 }
 
 export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { words, room, from, step, start }: Options) {
-  const st = useRef({ first: true, pinned: false, openTop: 0, lift: 0 });
+  // (`reach`: where the screen opened, where the page ends before `from` can reach its top; null
+  // where it can; undefined until `from` is there to tell.)
+  const st = useRef({ first: true, pinned: false, openTop: 0, lift: 0, reach: undefined as number | null | undefined });
   const steps = step !== undefined;
 
   const parts = () => {
@@ -170,7 +174,11 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     const barTop = bar.getBoundingClientRect().top;
     // Where the main button ends in its place in the page.
     const place = space.getBoundingClientRect().bottom - barTop + y(main.getBoundingClientRect().bottom);
-    const openTop = from?.current ? Math.max(0, y(from.current.getBoundingClientRect().top)) : s.openTop;
+    // (Where the page ends before `from` can reach the top of the screen, the screen opens where it
+    // was scrolled to instead: an end screen, CompletionScreen, as near its top as nothing is cut.)
+    const fromTop = from?.current ? Math.max(0, y(from.current.getBoundingClientRect().top)) : null;
+    if (fromTop !== null && s.reach === undefined) s.reach = fromTop > sc.scrollHeight - sc.clientHeight + 1 ? sc.scrollTop : null;
+    const openTop = fromTop === null ? s.openTop : s.reach ?? fromTop;
     const firstEnd = openTop + (view.bottom - view.top);
     const was = s.pinned;
     s.pinned = place > firstEnd + 1;
@@ -204,15 +212,19 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
   };
 
   // A step opens with its words in view above the bar, and the bar on the same spot as on every other
-  // step. It is scrolled to where the steps' room (the longest's) is whole above the bar held at the
-  // bottom of the screen: with what goes with the words (The Observer Self's dots), or else the words
-  // alone; or, where neither can be, to where the bar's own place under the room has come up on the
-  // screen; or, where even that cannot be, from just above the words' start with the bar held at the
-  // bottom (they go on under it). Each time to the nearest place at or past that where nothing is cut
-  // through at the top of the screen (a title, a line, a picture, a card: the top of a block, or
-  // between two). Where the step's own words are already whole above the bar where the screen is,
-  // with nothing cut through at the top and the bar on that same spot, it stays as it is (the first
-  // step opens where the exercise opens, its title whole, where its words fit there).
+  // step. Where the screen is (the top of the exercise as it opens, its title whole), it stays, where
+  // the steps' room (the longest's words) starts on the screen there and is whole above the bar held
+  // at the bottom, or all but its end (48px at most, which goes on under the bar, and the bar says
+  // so): as it always was at the normal text size, also on a short phone. Otherwise it is scrolled to
+  // where the room is whole above the bar held at the bottom: with what goes with the words (The
+  // Observer Self's dots), or else the words alone; or, where neither can be, to where the bar's own
+  // place under the room has come up on the screen; or, where even that cannot be, from just above
+  // the words' start with the bar held at the bottom (they go on under it). Each time to the nearest
+  // place at or past that where nothing is cut through at the top of the screen (a title, a line, a
+  // picture, a card: the top of a block, or between two). Where the step's own words are already
+  // whole above the bar where the screen is, with nothing cut through at the top and the bar on that
+  // same spot, it stays as it is (the first step opens where the exercise opens, its title whole,
+  // where its words fit there).
   const bring = () => {
     const p = parts();
     if (!p || !st.current.pinned || !p.w || !p.room) return;
@@ -220,7 +232,7 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     const now = sc.scrollTop;
     const y = (v: number) => v - view.top + now;
     const height = view.bottom - view.top, barH = bar.offsetHeight;
-    const r = laid(room), own = ink(w);
+    const r = laid(room), own = ink(w), words = ink(room, true);
     // What a scroll position must not cut through: everything above the room.
     const stops = cleanStops(sc, room, wrap);
     const need = (b: number) => Math.max(0, y(b) - (height - barH));
@@ -229,17 +241,23 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     const held = Math.max(0, Math.floor(place - (height - barH)));
     const last = Math.floor(Math.min(y(r.top) - 8, sc.scrollHeight - sc.clientHeight));
     const low = Math.min(last, held);
-    const to = stops.after(need(ink(room).bottom), low) ?? stops.after(need(ink(room, true).bottom), low) ??
+    // Whether the room reads where the screen is (where nothing is cut through at the top, with the bar
+    // held at the bottom): it starts on the screen, and goes on under the bar by 48px at most (the end
+    // of its last line or two at the normal text size; less than a line at large text).
+    const reads = stops.clean(now) && now <= low && y(words.top) >= now - 0.5 && y(words.bottom) - now - (height - barH) <= 48;
+    const to = reads ? now : stops.after(need(ink(room).bottom), low) ?? stops.after(need(words.bottom), low) ??
       stops.after(held, last) ?? stops.before(low);
     const barAt = (at: number) => Math.min(height - barH, place - at);
     if (stops.clean(now) && y(own.top) >= now && y(own.bottom) - now <= barAt(now) && ((now <= held && to <= held) || Math.abs(now - to) < 1)) return;
     if (Math.abs(to - now) >= 1) sc.scrollTop = to;
   };
 
-  // The line that says the screen goes on: along the bottom of the screen while the main button is
-  // not whole on it, below it or under the tab bar; along the bar's top while the step's words go on
-  // under it. Its fade reaches up no further than the last line, picture or box whole on the screen
-  // above it (--fade), so it never washes out what can be read.
+  // The line that says the screen goes on: along the bottom of the screen while a button of the bar
+  // (the main one, or the one after it: an end screen's 'Go again') is not whole on it, below it or
+  // under the tab bar; along the bar's top while the step's words go on under it. Its fade reaches up
+  // no further than the last line, picture, box or button whole on the screen above it (--fade), so
+  // it never washes out what can be read; and it is solid only over the main button's cut label
+  // (data-solid): over anything else it cuts, a ghost of that still shows that it goes on.
   const cue = () => {
     const p = parts();
     if (!p) return;
@@ -248,23 +266,30 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     const m = main.getBoundingClientRect();
     const more = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1;
     const barTop = bar.getBoundingClientRect().top;
+    const shown = Array.from(bar.querySelectorAll('button, a')).filter(b => getComputedStyle(b).visibility === 'visible');
+    const btns = shown.map(b => b.getBoundingClientRect());
     let say = '';
-    if (more && m.top > view.top && m.bottom > view.bottom + 1) say = 'below';
+    if (more && btns.some(b => b.top > view.top && b.bottom > view.bottom + 1)) say = 'below';
     else if (s.pinned && steps && w && ink(w).bottom > barTop + 1) say = 'under';
+    // (The main button's label: its letters, cut by the bottom of the screen or not.)
+    const label = ink(main, true);
+    const solid = say === 'below' && m.top < view.bottom && label.top < view.bottom - 0.5 && label.bottom > view.bottom + 0.5;
     if (say) {
       const edge = say === 'below' ? view.bottom : barTop;
       let whole = view.top;
-      for (const t of things(sc, wrap, true)) if (t.bottom <= edge + 0.5 && t.bottom > whole) whole = t.bottom;
+      // (A button whole on the screen, or its label where only the room under it is cut, counts.)
+      for (const t of [...things(sc, wrap, true), ...btns, ...shown.map(b => ink(b, true))]) if (t.bottom <= edge + 0.5 && t.bottom > whole) whole = t.bottom;
       // At most a line and a half (36px at least), so what the edge cuts still shows that it goes
-      // on; but over all that shows of the main button where that is what is cut, so its label is
-      // not seen cut through.
-      const most = say === 'below' && m.top < edge ? Infinity : Math.max(36, 1.5 * parseFloat(getComputedStyle(wrap).fontSize));
+      // on; but over all that shows of the main button where its label is what is cut, so the label
+      // is not seen cut through.
+      const most = solid ? Infinity : Math.max(36, 1.5 * parseFloat(getComputedStyle(wrap).fontSize));
       wrap.style.setProperty('--fade', `${Math.max(0, Math.floor(Math.min(edge - whole, most)))}px`);
       wrap.setAttribute('data-more', say);
     } else {
       wrap.removeAttribute('data-more');
       wrap.style.removeProperty('--fade');
     }
+    wrap.toggleAttribute('data-solid', solid);
   };
 
   // The screen opens, or a step: where the bar is in its place, the step's start back into view if

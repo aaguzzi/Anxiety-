@@ -863,7 +863,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       was = now;
     }
     await zoom(page, k);
-    await tapAfterScrolling(page, btn(page, 'Complete scan'));
+    await tapAfterScrolling(page, btn(page, 'Complete'));
     await landed('Body Scan');
     await ov(page).locator('.back-btn').click();
     await page.waitForTimeout(150);
@@ -960,34 +960,45 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
   //    screen they are held at its bottom, from the first step on. Tapping through as a person does
   //    (scrolling only until the whole button is on screen), Continue is on the same spot on the
   //    screen on every step, whole and taking its own tap without scrolling, and Back, from the second
-  //    step, the same beside it (on the first its room is kept, unseen and out of reach). As each step
-  //    opens, its words are never under them: whole above them, or, where they cannot be without
-  //    cutting through what is above them at the top of the screen, going on under them from their
-  //    start on the screen, with a line on the bar's top saying so; and nothing is cut through at the
-  //    top of the screen (the title, the subtitle, the ACT line, the picture, the progress). A step
-  //    opens where the one before it left the screen, or, where its words would not be whole there,
-  //    scrolled once to where the room of the longest is: from the first step to the last at most two
-  //    places, the later never above the earlier. At 100% on 320x640, 360x640 and taller phones every
-  //    step opens at the top of the exercise with the title whole, as it always did (and The Observer
-  //    Self's dots in view on 360x640 and taller); on 360x568 the first step, and every region of the
-  //    Brief Body Scan, too. With the layout capture's text size, 100-200% on seven phones (320x570
-  //    and 360x568 are 320x640 and 360x640 less their system bars).
+  //    step, the same beside it (on the first its room is kept, unseen and out of reach); Continue and
+  //    'Complete' one line tall. As each step opens, its words are never under them: whole above them,
+  //    or going on under them from their start on the screen, with a line on the bar's top saying so
+  //    (where they cannot be whole without cutting through what is above them at the top of the
+  //    screen, or where the screen stays at the top of the exercise with all but their end, 48px at
+  //    most, above the bar); and nothing is cut through at the top of the screen (the title, the
+  //    subtitle, the ACT line, the picture, the progress). A step opens where the one before it left
+  //    the screen, or, where its words would not be whole there, scrolled once to where the room of
+  //    the longest is: from the first step to the last at most two places, the later never above the
+  //    earlier. At 100% on every phone here, from 320x568 up, every step opens at the top of the
+  //    exercise with the title whole, as it always did (and The Observer Self's dots in view on 360
+  //    wide phones 640px high and taller), in the test browser's fonts and in Android's (Roboto and
+  //    Noto Serif, android-fonts.cjs). With the layout capture's text size, 100-200% on eleven phones
+  //    in the test fonts (320x568-600 and 360x568-600 are 320x640 and 360x640 less their system bars
+  //    or display cut-outs); in Android's fonts at 100% on nine of them and at large text on some.
   {
     const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
     const runs = [];
     for (const title of ['The Observer Self', 'Brief Body Scan']) {
       for (const [w, h] of [[320, 570], [360, 568], [320, 640], [360, 640], [360, 752], [412, 867], [412, 915]]) {
         for (const text of [1, 1.3, 1.5, 2]) runs.push({ title, w, h, text });
       }
+      for (const [w, h] of [[320, 568], [320, 592], [360, 592], [360, 600]]) for (const text of [1, 1.3]) runs.push({ title, w, h, text });
+      for (const [w, h] of [[320, 568], [320, 592], [320, 640], [360, 568], [360, 592], [360, 600], [360, 640], [360, 752], [412, 915]]) runs.push({ title, w, h, text: 1, android: true });
+      for (const [w, h, text] of [[320, 568, 1.3], [360, 640, 1.3], [320, 640, 2], [360, 640, 2], [393, 851, 1.7], [412, 915, 1.5]]) runs.push({ title, w, h, text, android: true });
     }
-    const moved = [], unseen = [], covered = [], first = [], cut = [], crept = [], asItWas = [], tall = [];
+    // Where the Body Scan's Continue once took two lines: 300-340 wide at 160-200%.
+    for (const [w, h, text] of [[300, 600, 1.6], [300, 600, 1.9], [340, 620, 1.9], [320, 568, 2]]) runs.push({ title: 'Brief Body Scan', w, h, text, android: true });
+    const moved = [], unseen = [], covered = [], first = [], cut = [], crept = [], asItWas = [], tall = [], twoLines = [];
     let held = 0, under = 0;
     const one = async r => {
       const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      if (r.android) await c.page.addInitScript(AF.init, AF.css);
       const s = C.sceneApi(c);
-      const where = `${r.title} ${r.w}x${r.h} ${Math.round(r.text * 100)}%`;
+      const where = `${r.title} ${r.w}x${r.h} ${Math.round(r.text * 100)}%${r.android ? ' (Android fonts)' : ''}`;
       try {
         await s.load();
+        await s.page.evaluate(() => document.fonts.ready);
         await s.openExercise(r.title);
         await s.wait(400);
         const main = s.ov().locator('.step-action .btn-primary');
@@ -1053,7 +1064,12 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
               const d = dots.getBoundingClientRect(), hit = document.elementFromPoint(d.left + 3, (d.top + d.bottom) / 2);
               dotsSeen = !!hit && dots.contains(hit);
             }
+            // How many lines its label takes.
+            const said = [...b.querySelectorAll('span:not([aria-hidden])')].filter(x => !x.children.length)[0] || b;
+            rg.selectNodeContents(said);
+            const labelLines = new Set([...rg.getClientRects()].filter(l => l.width > 0).map(l => Math.round(l.top))).size;
             return {
+              labelLines,
               // What it says (not the unseen longer label that holds its room).
               label: [...b.querySelectorAll('span:not([aria-hidden])')].filter(x => !x.children.length).map(x => x.textContent).join('') || b.textContent.trim(),
               main: at(b), back: back.hasAttribute('aria-hidden') ? null : at(back), backAt: at(back),
@@ -1077,6 +1093,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         if (steps.some(x => Math.abs(x.backAt.top - x.main.top) > 0.5 || Math.abs(x.backAt.bottom - x.main.bottom) > 0.5 || x.backAt.right > x.main.left || x.barH > x.main.bottom - x.main.top + 21)) {
           tall.push(`${where}: Back ${steps[1].backAt.spot}, Continue ${steps[1].main.spot}, bar ${Math.round(steps[1].barH)}px`);
         }
+        if (steps.some(x => x.labelLines !== 1)) twoLines.push(`${where}: ${steps.map(x => x.labelLines).join('')} lines, the button ${Math.round(steps[6].main.bottom - steps[6].main.top)}px`);
         if (steps.some(x => !x.main.ok) || later.some(x => !x.back || !x.back.ok)) unseen.push(`${where}: Continue ${steps.map(x => x.main.ok ? 1 : 0).join('')}, Back ${later.map(x => x.back && x.back.ok ? 1 : 0).join('')}`);
         if (!steps[0].backHidden || steps[0].back) first.push(where);
         if (steps.some(x => !x.clear)) covered.push(`${where}: ${steps.map((x, i) => x.clear ? null : `step ${i + 1} ${x.words}`).filter(Boolean).join(', ')}`);
@@ -1084,9 +1101,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         const places = steps.map(x => x.scrolled);
         if (new Set(places).size > 2 || places.some((p, i) => i && p < places[i - 1])) crept.push(`${where}: ${places.join(', ')}`);
         if (r.text === 1) {
-          const all = r.h >= 640 || (r.title === 'Brief Body Scan' && r.w >= 360);
-          const look = all ? steps : steps.slice(0, 1);
-          if (look.some(x => x.scrolled !== 0 || !x.titleWhole || (r.w >= 360 && r.h >= 640 && x.dotsSeen === false))) {
+          if (steps.some(x => x.scrolled !== 0 || !x.titleWhole || (r.w >= 360 && r.h >= 640 && x.dotsSeen === false))) {
             asItWas.push(`${where}: scrolled ${places.join(', ')}${steps[0].dotsSeen === null ? '' : `, dots seen ${steps.map(x => x.dotsSeen ? 1 : 0).join('')}`}`);
           }
         }
@@ -1102,25 +1117,29 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
     check('The Observer Self and the Brief Body Scan at 100-200% text on seven phones (320x570 to 412x915): Continue (then Complete) is on the same spot on the screen on every step, from the first, and Back beside it on every step it is there', moved.length === 0 && held >= 30, `${held} held from the first step; ${moved.slice(0, 3).join('; ')}`);
     check('… Back on the left of Continue in the same row, and the bar one button tall', tall.length === 0, tall.slice(0, 3).join('; '));
+    check("… Continue and 'Complete' one line tall on every step, also 300-340 wide at 160-200% text", twoLines.length === 0, twoLines.slice(0, 4).join('; '));
     check('… Continue and Back whole on the screen, taking their own taps, without scrolling', unseen.length === 0, unseen.slice(0, 4).join('; '));
     check("… with Back's room kept on the first step, unseen and out of reach", first.length === 0, first.slice(0, 4).join('; '));
     check('… and as each step opens, its words are whole above them, or go on under them from their start on the screen and say so', covered.length === 0 && under >= 4, `${under} with words going on under; ${covered.slice(0, 3).join('; ')}`);
     check('… nothing cut through at the top of the screen as a step opens (title, subtitle, ACT line, picture, progress)', cut.length === 0, cut.slice(0, 3).join(' | '));
     check('… each step opening where the last one left it or, once, where the room of the longest is: at most two places, never back up', crept.length === 0, crept.slice(0, 4).join(' | '));
-    check("… at 100% as they always were: every step at the top with the title whole on 320x640, 360x640 and taller (The Observer Self's dots in view on 360x640 and taller), and on 320x570 and 360x568 the first step (on 360x568 every region of the Body Scan)",
+    check("… at 100% as they always were, in the test fonts and in Android's: every step at the top with the title whole on every phone from 320x568 up (The Observer Self's dots in view on 360-wide phones 640px high and taller)",
       asItWas.length === 0, asItWas.slice(0, 4).join(' | '));
   }
 
-  // ── Closing screens at large text (Box Breathing's, with Finish and Go again; The Observer Self's):
-  //    as one opens at its top, Finish is whole on the screen, taking a tap, or the bottom of the
-  //    screen says it goes on (a fade with a down arrow), and says so only then; scrolled until Go
-  //    again is whole, both are held at the bottom, taking their taps, never over the words. At 100%,
-  //    where they always were (40px under the words), with no bar. With the layout capture's text
-  //    size.
+  // ── Closing screens at large text (Box Breathing's and the Physiological Sigh's, with Finish and Go
+  //    again; The Observer Self's): as one opens at its top, Finish and Go again are whole on the
+  //    screen, taking their taps, or the bottom of the screen says it goes on (a fade with a down
+  //    arrow), and says so only then; Finish and Go again side by side, one button tall, where both
+  //    labels fit (at 100%, and at 130-150% on 320-360 wide phones); scrolled until Go again is whole,
+  //    both are held at the bottom, taking their taps, never over the words. At 100%, where they always
+  //    were (40px under the words), with no bar. With the layout capture's text size, in the test
+  //    browser's fonts and, where Go again was once cut through with nothing saying so, in Android's.
   {
     const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
     const wrong = [];
-    let cued = 0, held = 0;
+    let cued = 0, held = 0, paired = 0;
     const look = page => page.evaluate(() => {
       const wrap = document.querySelector('.exercise-modal .completion-actions'), sc = wrap.closest('.exercise-scroll'), v = sc.getBoundingClientRect();
       const btns = [...wrap.querySelectorAll('button')].map(b => {
@@ -1135,15 +1154,20 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         cue: wrap.dataset.more === 'below' && getComputedStyle(cue).display !== 'none' && Math.abs(c.bottom - v.bottom) < 1, clear: words.bottom <= bar.top + 0.5,
       };
     });
-    for (const title of ['Box Breathing', 'The Observer Self']) for (const [w, h, text] of [[360, 640, 1], [412, 915, 1], [320, 640, 1.3], [360, 640, 1.5], [360, 640, 2], [320, 640, 2], [412, 915, 2], [360, 568, 1.3]]) {
+    const RUNS = [];
+    for (const title of ['Box Breathing', 'The Observer Self']) for (const [w, h, text] of [[360, 640, 1], [412, 915, 1], [320, 640, 1.3], [360, 640, 1.5], [360, 640, 2], [320, 640, 2], [412, 915, 2], [360, 568, 1.3]]) RUNS.push([title, w, h, text, false]);
+    for (const title of ['Box Breathing', 'Physiological Sigh']) for (const [w, h, text] of [[320, 640, 1.3], [360, 640, 1.5], [320, 690, 1.5], [320, 732, 1.5], [360, 640, 2]]) RUNS.push([title, w, h, text, true]);
+    for (const [title, w, h, text, android] of RUNS) {
       const c = await C.openScene(browser, { id: 'x', w, h, text }, {});
+      if (android) await c.page.addInitScript(AF.init, AF.css);
       const s = C.sceneApi(c), page = c.page;
-      const where = `${title} ${w}x${h} ${Math.round(text * 100)}%`;
+      const where = `${title} ${w}x${h} ${Math.round(text * 100)}%${android ? ' (Android fonts)' : ''}`;
       try {
         await s.load();
+        await page.evaluate(() => document.fonts.ready);
         await s.openExercise(title);
         await s.wait(300);
-        if (title === 'Box Breathing') {
+        if (title !== 'The Observer Self') {
           await s.ticks({ scale: 60 });
           await s.tap(s.ov().getByRole('button', { name: /^Begin/ }));
         } else {
@@ -1158,12 +1182,17 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         await s.wait(400);
         const a = await look(page);
         const [f] = a.btns;
+        const all = a.btns.every(b => b.whole);
+        if (a.btns.length === 2) {
+          if (a.btns[0].top === a.btns[1].top) paired++;
+          else if (text <= 1.5) wrong.push(`${where}: Finish and Go again not side by side though both fit: ${JSON.stringify(a.btns)}`);
+        }
         if (text === 1) {
           if (a.pinned || a.cue || !a.btns.every(b => b.whole && b.taps) || a.under !== 40) wrong.push(`${where}: not where it was: ${JSON.stringify(a)}`);
-        } else if (!f.whole || a.cue) {
+        } else if (!all || a.cue) {
           if (a.cue) cued++;
-          if (f.whole ? a.cue : !a.cue) wrong.push(`${where} as it opens: ${JSON.stringify(a)}`);
-        } else if (!f.taps) wrong.push(`${where} as it opens: whole but a tap misses it: ${JSON.stringify(a)}`);
+          if (all ? a.cue : !a.cue) wrong.push(`${where} as it opens: ${JSON.stringify(a)}`);
+        } else if (!a.btns.every(b => b.taps)) wrong.push(`${where} as it opens: whole but a tap misses one: ${JSON.stringify(a)}`);
         // Scrolled as a person does, until the last button is whole.
         await page.evaluate(() => {
           const wrap = document.querySelector('.exercise-modal .completion-actions'), sc = wrap.closest('.exercise-scroll');
@@ -1183,8 +1212,8 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       for (const e of c.errors) errors.push(e);
       await c.context.close();
     }
-    check("Closing screens (Box Breathing's, The Observer Self's) at 130-200% text: Finish whole or the screen says it goes on below (and only then); scrolled until Go again is whole, both are held at the bottom, taking their taps, never over the words; at 100% where they always were",
-      wrong.length === 0 && cued >= 3 && held >= 3, `${cued} cued, ${held} held; ${wrong.join(' | ')}`);
+    check("Closing screens (Box Breathing's, the Physiological Sigh's, The Observer Self's) at 130-200% text: Finish and Go again whole or the screen says it goes on below (and only then), side by side where both fit; scrolled until Go again is whole, both are held at the bottom, taking their taps, never over the words; at 100% where they always were",
+      wrong.length === 0 && cued >= 3 && held >= 3 && paired >= 10, `${cued} cued, ${held} held, ${paired} side by side; ${wrong.join(' | ')}`);
   }
 
   // ── Stepping back within an exercise keeps what was written; the round button leaves

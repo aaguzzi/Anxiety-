@@ -1193,7 +1193,7 @@ const EXERCISES = [
     await s.text('3 of 7');
     await s.shot('ex-body-scan-region');
     for (let i = 0; i < 4; i++) await s.tap(s.btn('Continue', s.ov()));
-    await s.tap(s.btn('Complete scan', s.ov()));
+    await s.tap(s.btn('Complete', s.ov()));
     await s.text('Well done.');
     await s.shot('ex-body-scan-done');
   }],

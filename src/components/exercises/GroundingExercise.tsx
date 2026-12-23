@@ -150,11 +150,7 @@ export function BodyScan({ onComplete }: ExerciseProps) {
 
   return (
     <div ref={stepRef}>
-      <div style={{
-        display: 'flex',
-        gap: 6,
-        marginBottom: 28,
-      }}>
+      <div className="body-scan-progress">
         {BODY_REGIONS.map((_, i) => (
           <div
             key={i}
@@ -169,7 +165,7 @@ export function BodyScan({ onComplete }: ExerciseProps) {
         ))}
       </div>
 
-      <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--cat-grounding-ink)', marginBottom: 10 }}>
+      <div className="body-scan-count">
         {regionIdx + 1} of {BODY_REGIONS.length}
       </div>
 
@@ -194,8 +190,8 @@ export function BodyScan({ onComplete }: ExerciseProps) {
         words={wordsRef}
         room={roomRef}
         gap={0}
-        label={isLast ? 'Complete scan' : 'Continue'}
-        labels={['Continue', 'Complete scan']}
+        label={isLast ? 'Complete' : 'Continue'}
+        labels={['Continue', 'Complete']}
         onClick={() => {
           if (isLast) setDone(true);
           else setRegionIdx(i => i + 1);
