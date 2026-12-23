@@ -1347,6 +1347,7 @@ scene('sos', {}, async s => {
 scene('sos-support', {}, async s => {
   await s.load();
   await s.tap(s.page.locator('.sos-fab'), 'SOS button');
+  await s.wait(650); // 'Get help' takes no tap for 600ms after SOS opens (a quick second tap on the pill)
   await s.tap(s.btn('Get help', s.ov()));
   await s.text("You don't have to do this alone");
   await s.shot('sos-support');
@@ -1354,6 +1355,7 @@ scene('sos-support', {}, async s => {
 scene('sos-support-contact', { seed: { storage: { 'ac-settings': { ...PHONE, ...CONTACT } } } }, async s => {
   await s.load();
   await s.tap(s.page.locator('.sos-fab'), 'SOS button');
+  await s.wait(650); // 'Get help' takes no tap for 600ms after SOS opens (a quick second tap on the pill)
   await s.tap(s.btn('Get help', s.ov()));
   await s.text("You don't have to do this alone");
   await s.shot('sos-support-contact', { sweep: false });

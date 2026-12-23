@@ -16,7 +16,7 @@ import Home from './components/Home';
 import CheckIn from './components/CheckIn';
 import Toolbox from './components/Toolbox';
 import ExerciseModal from './components/ExerciseModal';
-import SOSFlow from './components/SOSFlow';
+import SOSFlow, { SECOND_TAP_MS, tapTime } from './components/SOSFlow';
 import SettingsView from './components/SettingsView';
 import HistoryView from './components/HistoryView';
 import WelcomeSheet from './components/WelcomeSheet';
@@ -66,6 +66,13 @@ export default function App() {
   const [voiceKeepsQueue, setVoiceKeepsQueue] = useState(false);
   const screenRef = useRef<HTMLDivElement>(null);
   const [update, setUpdate] = useState<AppUpdate | null>(null);
+  // When SOS was last closed: the round close button of the exercise it closes back onto is where
+  // 'Close SOS' was, and takes no tap for a moment after (SECOND_TAP_MS).
+  const sosClosedAt = useRef(-Infinity);
+  const closeSOS = useCallback(() => {
+    sosClosedAt.current = performance.now();
+    setOverlay('none');
+  }, []);
 
   const [installed, setInstalled] = useState<InstalledModels | null>(null);
 
@@ -94,6 +101,7 @@ export default function App() {
     const listener = CapApp.addListener('backButton', () => {
       const { tab: t, activeExercise: ex, overlay: o, activeMeditation: med } = navRef.current;
       if (o === 'voice') closeVoiceRef.current();
+      else if (o === 'sos') closeSOS();
       else if (o !== 'none') setOverlay('none');
       else if (med) setActiveMeditation(null);
       else if (ex) setActiveExercise(null);
@@ -300,6 +308,7 @@ export default function App() {
           key={activeExercise.id}
           exercise={activeExercise}
           onClose={() => setActiveExercise(null)}
+          onCloseTap={e => { if (tapTime(e) - sosClosedAt.current >= SECOND_TAP_MS) setActiveExercise(null); }}
           onReachedEnd={() => recordPractice(activeExercise.id)}
           suspended={overlay === 'sos'}
         />
@@ -340,7 +349,7 @@ export default function App() {
       {overlay === 'sos' && (
         <SOSFlow
           settings={settings}
-          onClose={() => setOverlay('none')}
+          onClose={closeSOS}
           onComplete={() => recordPractice('sos')}
         />
       )}

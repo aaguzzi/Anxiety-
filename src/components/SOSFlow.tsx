@@ -34,6 +34,8 @@ type Tight = 0 | 1 | 2 | 3;
 const TIGHTS: Tight[] = [0, 1, 2, 3];
 const TIGHT_CLASSES = ['sos-tight', 'sos-tighter', 'sos-tightest'];
 const tightClass = (tight: Tight) => TIGHT_CLASSES.slice(0, tight).map(c => ` ${c}`).join('');
+// Room under the breathing step's heading for the ring at its largest (see useBreatheRoom).
+const HEAD_ROOM = 'sos-head-room';
 
 /**
  * The breathing step at large text on a short phone, where not everything fits above 911 and 'Skip
@@ -47,19 +49,29 @@ const tightClass = (tight: Tight) => TIGHT_CLASSES.slice(0, tight).map(c => ` ${
  * is still not enough (a 320- or 340-wide phone 560-590px high at 185-200%, where Android's serif
  * keeps that heading on two lines), the heading is set smaller once more (.sos-tightest), on one
  * line. Only where even that leaves no room for what the sigh is does the breath's name have the
- * room instead, the words as large as that allows. Measured as the
- * phone lays it out, each way, so it holds for any font, text size and screen; worked out before
- * anything is drawn (`settled` then) and kept from breath to breath, so nothing moves: the first
- * breath waits for it (see PhysiologicalSigh's `ready`). At the normal text size it all fits as it is.
+ * room instead, the words as large as that allows.
+ *
+ * Under the heading's letters, room for the ring at its largest (.sos-head-room: 0.1em more under its
+ * close-set lines) only where the ring, as big as the room it would have, would otherwise come within
+ * that of their ink, decided for each size of the heading; elsewhere everything under the heading is
+ * where it was without it. And where only that room would put 'Sigh 1 of 3', the last line, more
+ * than half way down the bar's fade (so that it could not be read, and the 'more below' line came),
+ * the circle's room gives that back, a few px, as far as its least.
+ *
+ * Measured as the phone lays it out, each way, so it holds for any font, text size and screen; worked
+ * out before anything is drawn (`settled` then) and kept from breath to breath, so nothing moves: the
+ * first breath waits for it (see PhysiologicalSigh's `ready`). At the normal text size it all fits as
+ * it is.
  */
 function useBreatheRoom(scrollRef: RefObject<HTMLDivElement>, on: boolean) {
-  const [room, setRoom] = useState<{ box: number; tight: Tight; settled: boolean }>({ box: SIGH_BOX, tight: 0, settled: false });
+  const [room, setRoom] = useState<{ box: number; tight: Tight; headRoom: boolean; settled: boolean }>({ box: SIGH_BOX, tight: 0, headRoom: false, settled: false });
   const roomRef = useRef(room);
   useLayoutEffect(() => {
     const sc = scrollRef.current;
     if (!on || !sc) return;
     const keep = (next: typeof room) => {
-      if (next.box === roomRef.current.box && next.tight === roomRef.current.tight && next.settled === roomRef.current.settled) return;
+      const now = roomRef.current;
+      if (next.box === now.box && next.tight === now.tight && next.headRoom === now.headRoom && next.settled === now.settled) return;
       roomRef.current = next;
       setRoom(next);
     };
@@ -67,40 +79,72 @@ function useBreatheRoom(scrollRef: RefObject<HTMLDivElement>, on: boolean) {
       const q = (sel: string) => sc.querySelector<HTMLElement>(sel);
       const bar = q('.sos-skip-bar'), ring = q('.breathing-ring-wrap'), name = q('.breathing-phase-label-box');
       if (!bar || !ring || !name) { keep({ ...roomRef.current, settled: true }); return; }
-      const howto = q('.sos-howto');
-      const set = (tight: Tight) => TIGHT_CLASSES.forEach((c, i) => sc.classList.toggle(c, i < tight));
+      const howto = q('.sos-howto'), heading = q('.sos-breathe-heading'), count = q('.breathing-cycle-info');
+      const set = (tight: Tight, headRoom: boolean) => {
+        TIGHT_CLASSES.forEach((c, i) => sc.classList.toggle(c, i < tight));
+        sc.classList.toggle(HEAD_ROOM, headRoom);
+      };
       // How far below the clear part of the first screen (above the bar where it is pinned to the
       // bottom, and above its fade) what the sigh is (its words, not the space under their last line)
-      // and the breath's name would end with the circle in its full room: with the heading and the
-      // name at their size, or smaller. Laid out each way in turn, and put back, before anything is
-      // drawn.
-      const over = (tight: Tight) => {
-        set(tight);
+      // and the breath's name would end with the circle in its full room, and how far past the middle
+      // of the fade the baseline of 'Sigh 1 of 3' would be: with the heading and the name at their
+      // size, or smaller; and each of those without room under the heading's letters and with it. And
+      // whether the ring at its largest in a room of a given size would be clear of the heading's
+      // letters by 0.1em without that room. Laid out each way in turn, and put back, before anything
+      // is drawn.
+      const place = () => {
         const fade = parseFloat(getComputedStyle(bar, '::before').height) || 0;
         const clear = sc.clientHeight - bar.offsetHeight - fade;
         const top = sc.getBoundingClientRect().top - sc.scrollTop;
-        const below = (r: DOMRect) => r.bottom - top + SIGH_BOX - ring.offsetHeight - clear;
+        const full = SIGH_BOX - ring.offsetHeight;
+        const below = (r: DOMRect) => r.bottom - top + full - clear;
         const words = document.createRange();
         if (howto) words.selectNodeContents(howto);
-        return { how: howto ? below(words.getBoundingClientRect()) : Infinity, name: below(name.getBoundingClientRect()) };
+        return {
+          how: howto ? below(words.getBoundingClientRect()) : Infinity,
+          name: below(name.getBoundingClientRect()),
+          sighs: count ? lastBaseline(count) - top + full - (clear + fade / 2) : -Infinity,
+        };
+      };
+      const over = (tight: Tight) => {
+        set(tight, false);
+        const w = ring.getBoundingClientRect();
+        const ink = heading ? inkOf(heading) : [];
+        const em = heading ? parseFloat(getComputedStyle(heading).fontSize) : 0;
+        const plain = place();
+        set(tight, true);
+        const roomy = place();
+        return { plain, roomy, clearAt: (box: number) => ringClear(ink, w.left + w.width / 2, w.top + box / 2, box / 2) >= 0.1 * em };
       };
       const was = TIGHT_CLASSES.filter(c => sc.classList.contains(c)).length as Tight;
+      const wasRoom = sc.classList.contains(HEAD_ROOM);
       const at = TIGHTS.map(over);
-      set(was);
+      set(was, wasRoom);
       // The circle's room that leaves room for this, or 0 where it cannot give that much.
       const boxFor = (need: number) => need <= SIGH_BOX - BOX_LEAST ? Math.floor(SIGH_BOX - Math.max(0, need)) : 0;
-      const first = (tries: [number, Tight][]): [number, Tight] => tries.find(([box]) => box) ?? [BOX_LEAST, 3];
-      const [box, tight] = first([
-        [boxFor(at[0].how) >= BOX_EASY ? boxFor(at[0].how) : 0, 0],
-        [boxFor(at[1].how), 1],
-        [boxFor(at[2].how), 2],
-        [boxFor(at[3].how), 3],
-        [boxFor(at[0].name) >= BOX_EASY ? boxFor(at[0].name) : 0, 0],
-        [boxFor(at[1].name), 1],
-        [boxFor(at[2].name), 2],
-        [boxFor(at[3].name), 3],
-      ]);
-      keep({ box, tight, settled: true });
+      // With the words at this size, the room that leaves room for what is needed, no less than the
+      // least: as it is where the ring at its largest there is clear of the heading's letters, or
+      // else with room under them.
+      type Pick = { box: number; tight: Tight; headRoom: boolean; least: number };
+      const pick = (need: 'how' | 'name', tight: Tight, least: number): Pick | null => {
+        const box = boxFor(at[tight].plain[need]);
+        if (box >= least && at[tight].clearAt(box)) return { box, tight, headRoom: false, least };
+        const roomy = boxFor(at[tight].roomy[need]);
+        return roomy >= least ? { box: roomy, tight, headRoom: true, least } : null;
+      };
+      const tries: ['how' | 'name', Tight, number][] = [
+        ['how', 0, BOX_EASY], ['how', 1, BOX_LEAST], ['how', 2, BOX_LEAST], ['how', 3, BOX_LEAST],
+        ['name', 0, BOX_EASY], ['name', 1, BOX_LEAST], ['name', 2, BOX_LEAST], ['name', 3, BOX_LEAST],
+      ];
+      let chosen: Pick | null = null;
+      for (const [need, tight, least] of tries) if ((chosen = pick(need, tight, least))) break;
+      const { box, tight, headRoom, least } = chosen ?? { box: BOX_LEAST, tight: 3 as Tight, headRoom: !at[3].clearAt(BOX_LEAST), least: BOX_LEAST };
+      // 'Sigh 1 of 3' with the circle in that room: where the room under the heading is all that puts
+      // it past the middle of the fade, the circle's room gives that back (and half a px more).
+      const past = (m: { sighs: number }) => m.sighs - (SIGH_BOX - box);
+      const now = past(at[tight].roomy), less = box - Math.ceil(now + 0.5);
+      const back = headRoom && now > 0.5 && past(at[tight].plain) <= 0.5 && less >= least;
+      keep({ box: back ? less : box, tight, headRoom, settled: true });
     };
     measure();
     const resized = new ResizeObserver(measure);
@@ -114,19 +158,67 @@ function useBreatheRoom(scrollRef: RefObject<HTMLDivElement>, on: boolean) {
 // The font's descent under the baseline, for each font in use (from a canvas, which lays text out
 // in the same font), so a line's baseline can be found from its box.
 let probe: CanvasRenderingContext2D | null | undefined;
+const fontOf = (cs: CSSStyleDeclaration) => `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+function canvasIn(font: string) {
+  if (probe === undefined) probe = document.createElement('canvas').getContext('2d');
+  if (probe) probe.font = font;
+  return probe;
+}
 const descents = new Map<string, number>();
 document.fonts?.addEventListener?.('loadingdone', () => descents.clear());
 function descent(cs: CSSStyleDeclaration) {
-  const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const font = fontOf(cs);
   let d = descents.get(font);
   if (d === undefined) {
-    if (probe === undefined) probe = document.createElement('canvas').getContext('2d');
-    if (probe) probe.font = font;
-    const m = probe?.measureText('x');
+    const m = canvasIn(font)?.measureText('x');
     d = m && Number.isFinite(m.fontBoundingBoxDescent) ? m.fontBoundingBoxDescent : 0.25 * parseFloat(cs.fontSize);
     descents.set(font, d);
   }
   return d;
+}
+
+// The baseline of an element's last line of words.
+function lastBaseline(el: HTMLElement) {
+  const words = document.createRange();
+  words.selectNodeContents(el);
+  const bottom = Math.max(...[...words.getClientRects()].filter(l => l.width > 0).map(l => l.bottom));
+  return bottom - descent(getComputedStyle(el));
+}
+
+/** The ink of each of an element's letters, from the font's own outline sizes, on its line as laid
+ * out; none where the font's sizes cannot be had (see ringClear). */
+type Ink = { l: number; r: number; t: number; b: number };
+function inkOf(el: HTMLElement): Ink[] | null {
+  const out: Ink[] = [];
+  const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let t: Node | null; (t = texts.nextNode());) {
+    const s = t.textContent ?? '';
+    const ctx = t.parentElement && canvasIn(fontOf(getComputedStyle(t.parentElement)));
+    if (!ctx) return null;
+    for (let i = 0; i < s.length; i++) {
+      if (/\s/.test(s[i])) continue;
+      const m = ctx.measureText(s[i]);
+      if (![m.fontBoundingBoxDescent, m.actualBoundingBoxAscent, m.actualBoundingBoxDescent].every(Number.isFinite)) return null;
+      const letter = document.createRange();
+      letter.setStart(t, i);
+      letter.setEnd(t, i + 1);
+      for (const l of letter.getClientRects()) {
+        if (!l.width) continue;
+        const base = l.bottom - m.fontBoundingBoxDescent;
+        out.push({ l: l.left - m.actualBoundingBoxLeft, r: l.left + m.actualBoundingBoxRight, t: base - m.actualBoundingBoxAscent, b: base + m.actualBoundingBoxDescent });
+      }
+    }
+  }
+  return out;
+}
+
+/** How far a circle (the breathing ring at its largest) is from the nearest of these letters' ink
+ * (below 0: over it); -Infinity where their ink is not known, so the heading has the room. */
+function ringClear(ink: Ink[] | null, cx: number, cy: number, r: number) {
+  if (!ink) return -Infinity;
+  let clear = Infinity;
+  for (const g of ink) clear = Math.min(clear, Math.hypot(Math.max(g.l, Math.min(cx, g.r)) - cx, Math.max(g.t, Math.min(cy, g.b)) - cy) - r);
+  return clear;
 }
 
 /**
@@ -190,6 +282,19 @@ function useMoreBelow(scrollRef: RefObject<HTMLDivElement>, key: string) {
   return more;
 }
 
+/**
+ * How long after SOS opens its top 'Get help' takes no tap, and after it closes the exercise under it
+ * takes none on its round close button (App, ExerciseModal): each sits where the button before it
+ * was (the SOS pill; 'Close SOS'), so a second tap there, quick, as in a panic, or made while SOS is
+ * still sliding in and the screen looks unchanged, would skip the breathing for the list of crisis
+ * lines, or close the exercise it came back to. 'Close SOS', 'Call 988' and 'Call 911' take the
+ * first tap at once, always.
+ */
+export const SECOND_TAP_MS = 600;
+/** When a tap was made (its event's time, on performance.now()'s clock), not when it is handled: the
+    phone can be busy a while just after SOS opens or closes. */
+export const tapTime = (e: { timeStamp: number }) => (e.timeStamp > 0 && e.timeStamp <= performance.now() ? e.timeStamp : performance.now());
+
 interface Props {
   settings: Settings;
   onClose: () => void;
@@ -203,6 +308,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
   const hasContact = canDial(settings.contactPhone);
   const counted = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const openedAt = useRef(performance.now());
 
   // Each step (and each grounding prompt) starts at its top, not where the last one was scrolled to.
   useEffect(() => {
@@ -250,15 +356,16 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
           <span className="exercise-cat-label sos-label">SOS</span>
           {/* On 'Get help' itself the button is not needed, but its room is kept (unseen, not read
               out, not reached by Tab), so the bar keeps its height at any text size and 'Close SOS'
-              stays in one place on every step. */}
+              stays in one place on every step. It is where the SOS pill was: a second tap on the
+              pill, just after the first, does not skip the breathing (SECOND_TAP_MS). */}
           {step !== 'support' ? (
-            <button className="btn sos-help-btn" onClick={() => setStep('support')}>Get help</button>
+            <button className="btn sos-help-btn" onClick={e => { if (tapTime(e) - openedAt.current >= SECOND_TAP_MS) setStep('support'); }}>Get help</button>
           ) : (
             <button className="btn sos-help-btn" style={{ visibility: 'hidden' }} aria-hidden="true" tabIndex={-1} disabled>Get help</button>
           )}
         </div>
 
-        <div className={`exercise-scroll${more ? ' sos-more' : ''}${step === 'breathe' ? tightClass(room.tight) : ''}`} ref={scrollRef}>
+        <div className={`exercise-scroll${more ? ' sos-more' : ''}${step === 'breathe' ? tightClass(room.tight) + (room.headRoom ? ` ${HEAD_ROOM}` : '') : ''}`} ref={scrollRef}>
           {step === 'breathe' && (
             <>
               <div className="sos-heading sos-breathe-heading">This feeling will pass.</div>

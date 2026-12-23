@@ -2543,12 +2543,10 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   .sos-overlay .breathing-scene { gap: 4px; }
   /* No room around the heading's and the breath's lines, and buttons as tall as a target needs
      (48px) and no taller, so the circle and the breath's name stay above 911 and 'Skip breathing' on
-     a short phone even at 200%. The ring keeps room above the circle. Under the heading's close-set
-     lines, only room for the tails of its 'g' and 'p' (a serif's descent reaches past such a line:
-     Android's by about 0.07em), so the ring at its largest, which fills its room, does not touch
-     them. */
+     a short phone even at 200%. The ring keeps room above the circle (and the heading room under
+     its letters where the ring needs it: .sos-head-room, below). */
   .sos-overlay .sos-heading { margin-bottom: 4px; }
-  .sos-overlay .sos-breathe-heading { padding-block: 0 0.1em; margin-bottom: 0; }
+  .sos-overlay .sos-breathe-heading { padding-block: 0; margin-bottom: 0; }
   .sos-overlay .breathing-phase-label-box { padding-block: 0; }
   .sos-overlay .sos-help-btn,
   .sos-overlay .sos-skip { padding-top: 6px; padding-bottom: 6px; }
@@ -2565,6 +2563,11 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   .sos-overlay .sos-done { padding: 4px 16px 16px; gap: 8px; }
   .sos-overlay .support-list { margin-top: 12px; }
 }
+/* Under the breathing step's close-set heading, room for the tails of its 'g' and 'p' (a serif's
+   descent reaches past such a line: Android's by about 0.07em), only where the ring at its largest,
+   which fills the circle's room, would otherwise come within that of their ink (SOSFlow's
+   useBreatheRoom, for each size of the heading). Elsewhere nothing under the heading moves for it. */
+.sos-overlay .sos-head-room .sos-breathe-heading { padding-bottom: 0.1em; }
 /* 28em: 640px high from about 143% text. The big grounding number is said in its prompt ('Notice 4
    things...'), the options' pictures repeat their words, the wave over 'You rode the wave' is a
    picture of it, and the line under 'You don't have to do this alone' is encouragement: they make

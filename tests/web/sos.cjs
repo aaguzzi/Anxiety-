@@ -35,7 +35,12 @@ const path = require('path');
 // help' too, the SOS pill is in the top-right corner of the tabs (clear of Home's Settings, 'SOS'
 // inside it at any text size) and on Welcome, Settings, Check-in history and Voice & sounds, the tab
 // labels keep apart at large text, opening SOS from those screens closes them cleanly, and
-// opening it from an exercise pauses the exercise instead of letting it finish unseen.
+// opening it from an exercise pauses the exercise instead of letting it finish unseen. 'Sigh 1 of 3'
+// is where it was before round 7 (that build, made from git) wherever the heading needs no room under
+// its letters for the ring, and can be read wherever it could then. A quick second tap (real
+// touchscreen taps, 80-500ms apart) on the SOS pill does not skip the breathing for 'Get help', nor
+// one on 'Close SOS' close the exercise under it; 700ms apart, each does what it says; and 'Close
+// SOS', 'Call 988' and 'Call 911' take the first tap at once.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -276,6 +281,9 @@ async function open(browser, w, h, errors, { settings = { onboarded: true, ...CO
 }
 
 const zoom = async (page, k) => { if (k !== 1) { await page.evaluate(k => window.__zoom(k), k); await page.waitForTimeout(150); } };
+// The top 'Get help' takes no tap for 600ms after SOS opens (where the SOS pill was, a quick second
+// tap on it is not meant for 'Get help': see the double taps below), so a tap meant for it comes after.
+const HELP_READY = 650;
 
 // Letters as drawn, and the 'more below' arrow, in the page.
 // __glyphs(root): each letter of the words shown under root (not those kept unseen for room),
@@ -792,6 +800,112 @@ const sosStep = page => page.evaluate(() => {
       jumps.every(j => j && Math.abs(j.circle - j.set) <= 0.5 && Math.abs(j.ring - j.ringSet) <= 0.5), JSON.stringify(jumps));
   }
 
+  // ── 'Sigh 1 of 3' where it was before round 7 (the build of 787cb7c, made here from git and served
+  // beside this one), on a grid of phones (320-412 wide, 568-851 high) and text sizes (100-200%), in
+  // Android's fonts and in the test browser's: the heading has room under its letters only where the
+  // ring at its largest would otherwise come within 0.1em of their ink, so wherever it does not, and
+  // the words are set at the size they were then, everything under the heading is where it was then
+  // ('Sigh 1 of 3' at the same height, the circle's room the same); and wherever 'Sigh 1 of 3' could
+  // be read then (its baseline no more than half way down the fade of 911 and 'Skip breathing'), it
+  // can be read now, with no 'more below' line. Among them the phones where the room under the
+  // heading had put it under the bar's fade: 320x568 and 320x570 at 100%, 320-360x590 at 115%,
+  // 384-412x640 at 150%, 412x660 at 160%, 360-412x760 at 175%, 330-360x800 at 180% and 360-393x851 at
+  // 200%, where the ring needs that room the circle's room giving it back.
+  {
+    const http = require('http');
+    const os = require('os');
+    const { execSync } = require('child_process');
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const BEFORE = '787cb7c';
+    const dir = path.join(os.tmpdir(), `anxiety-companion-${BEFORE}`);
+    const dist = path.join(dir, 'dist');
+    if (!fs.existsSync(path.join(dist, 'index.html'))) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.mkdirSync(dir, { recursive: true });
+      execSync(`git archive --format=tar ${BEFORE} index.html src public vite.config.ts tsconfig.json tsconfig.node.json package.json | tar -x -C "${dir}"`, { cwd: ROOT });
+      fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'));
+      execSync('npx vite build --logLevel error', { cwd: dir, stdio: 'ignore' });
+    }
+    const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+    const server = http.createServer((req, res) => {
+      let file = path.join(dist, decodeURIComponent(req.url.split('?')[0]));
+      if (file.endsWith(path.sep) || file === dist) file = path.join(dist, 'index.html');
+      if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+      fs.createReadStream(file).pipe(res);
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const OLD = `http://127.0.0.1:${server.address().port}/`;
+    const ISSUE = [[320, 568, 1], [320, 570, 1], [320, 590, 1.15], [330, 590, 1.15], [340, 590, 1.15], [350, 590, 1.15], [360, 590, 1.15], [384, 640, 1.5], [393, 640, 1.5],
+      [412, 640, 1.5], [412, 660, 1.6], [330, 800, 1.8], [340, 800, 1.8], [350, 800, 1.8], [360, 800, 1.8], [360, 760, 1.75], [384, 760, 1.75], [393, 760, 1.75], [412, 760, 1.75],
+      [360, 851, 2], [384, 851, 2], [393, 851, 2]];
+    const RUNS = [];
+    for (const w of [320, 340, 360, 393, 412]) for (const h of [568, 590, 640, 660, 760, 800, 851]) for (const k of [1, 1.15, 1.5, 1.75, 1.8, 2]) RUNS.push([w, h, k, 'android']);
+    for (const [w, h, k] of ISSUE) if (!RUNS.some(r => r[0] === w && r[1] === h && r[2] === k)) RUNS.push([w, h, k, 'android']);
+    for (const w of [320, 360, 412]) for (const h of [568, 590, 640, 800, 851]) for (const k of [1, 1.15, 1.5, 1.75, 2]) RUNS.push([w, h, k, 'test']);
+    // 'Sigh 1 of 3' as laid out (its baseline, from the font's own sizes), against the bar's fade; and
+    // the words' size, the circle's room and whether the heading has room under it.
+    const sighAt = page => page.evaluate(() => {
+      const sc = document.querySelector('.sos-overlay .exercise-scroll');
+      const bar = sc.querySelector('.sos-skip-bar').getBoundingClientRect();
+      const fade = parseFloat(getComputedStyle(sc.querySelector('.sos-skip-bar'), '::before').height);
+      const info = sc.querySelector('.breathing-cycle-info');
+      const ctx = document.createElement('canvas').getContext('2d');
+      const cs = getComputedStyle(info);
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const r = document.createRange();
+      r.selectNodeContents(info);
+      const base = Math.max(...[...r.getClientRects()].filter(l => l.width).map(l => l.bottom)) - ctx.measureText('x').fontBoundingBoxDescent;
+      const R = n => Math.round(n * 10) / 10;
+      return { text: info.textContent, base: R(base), past: R(base - (bar.top - fade / 2)), tight: (sc.className.match(/sos-tight\w*/g) || []).length,
+        room: R(sc.querySelector('.breathing-ring-wrap').getBoundingClientRect().height), headRoom: sc.classList.contains('sos-head-room'), more: sc.classList.contains('sos-more') };
+    });
+    const one = async ([w, h, k, fonts], url) => {
+      const page = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: true });
+      page.on('pageerror', e => errors.push(e.message));
+      await page.addInitScript(() => {
+        localStorage.clear();
+        localStorage.setItem('ac-settings', JSON.stringify({ onboarded: true }));
+        window.speechSynthesis.speak = () => {};
+        window.speechSynthesis.cancel = () => {};
+      });
+      await page.addInitScript(C.textZoomInit, k);
+      if (fonts === 'android') await page.addInitScript(AF.init, AF.css);
+      await page.goto(url);
+      await page.locator('.nav').waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator('.sos-fab').click();
+      await page.getByText('This feeling will pass.').waitFor();
+      await page.getByText('Sigh 1 of 3').waitFor();
+      await page.waitForTimeout(400); // the overlay slides in
+      const m = await sighAt(page);
+      await page.close();
+      return m;
+    };
+    const runs = [];
+    for (let i = 0; i < RUNS.length; i += 14) {
+      runs.push(...await Promise.all(RUNS.slice(i, i + 14).map(async r => ({ w: r[0], h: r[1], k: r[2], fonts: r[3], then: await one(r, OLD), now: await one(r, URL) }))));
+    }
+    server.close();
+    const pc = r => `${r.w}x${r.h}, ${Math.round(r.k * 100)}%${r.fonts === 'android' ? ", Android's fonts" : ''}`;
+    const readable = m => m.past <= 0.5;
+    const moved = [], lost = [], issue = [];
+    const same = runs.filter(r => !r.now.headRoom && r.now.tight === r.then.tight);
+    for (const r of same) if (Math.abs(r.now.base - r.then.base) > 0.5 || r.now.room !== r.then.room) moved.push(`${pc(r)}: then ${JSON.stringify(r.then)}, now ${JSON.stringify(r.now)}`);
+    for (const r of runs) if (readable(r.then) && !(readable(r.now) && !r.now.more)) lost.push(`${pc(r)}: then ${r.then.past}px past the fade's middle, now ${r.now.past}px${r.now.more ? ', with the line' : ''} (room ${r.now.room}, under the heading ${r.now.headRoom})`);
+    for (const [w, h, k] of ISSUE) {
+      const r = runs.find(r => r.w === w && r.h === h && r.k === k && r.fonts === 'android');
+      if (!r || !(readable(r.now) && !r.now.more && r.now.text === 'Sigh 1 of 3')) issue.push(r ? `${pc(r)}: ${JSON.stringify(r.now)}` : `${w}x${h}@${k} not run`);
+    }
+    check(`'Sigh 1 of 3' sits where it did before round 7 (${BEFORE}) wherever the heading needs no room under its letters for the ring and its words are set as then (${same.length} of ${runs.length} phone and text sizes, in Android's fonts and the test browser's), the circle's room the same`,
+      moved.length === 0 && same.length >= runs.length / 2 && same.some(r => r.fonts === 'test') && same.some(r => r.fonts === 'android'), moved.slice(0, 12).join('; '));
+    check(`Wherever 'Sigh 1 of 3' could be read before round 7 (${runs.filter(r => readable(r.then)).length} of them), it can be read now, with no 'more below' line, the room under the heading where the ring needs it included (${runs.filter(r => r.now.headRoom && readable(r.then)).length})`,
+      lost.length === 0 && runs.filter(r => r.now.headRoom && readable(r.then)).length >= 5, lost.slice(0, 12).join('; '));
+    check("… among them 320x568 and 320x570 at 100%, 320-360x590 at 115%, 384-412x640 at 150%, 412x660 at 160%, 360-412x760 at 175%, 330-360x800 at 180% and 360-393x851 at 200% in Android's fonts: 'Sigh 1 of 3' above the middle of the fade, no 'more below' line",
+      issue.length === 0, issue.join('; '));
+  }
+
   // ── The 'more below' line and its arrow on every step with a bar (breathing, grounding, 'Make
   // room', 'You rode the wave'), over a grid of phones (320-412 wide, 568-915 high) and text sizes
   // (100-200%), in the test browser's fonts and in Android's, as each step opens and at every point
@@ -1035,6 +1149,7 @@ const sosStep = page => page.evaluate(() => {
       };
       const tap = name => ov.getByRole('button', { name, exact: true }).click();
       await look('breathe');
+      await page.waitForTimeout(HELP_READY);
       await tap('Get help');
       await page.getByText("You don't have to do this alone").waitFor();
       await look('get help');
@@ -1146,6 +1261,7 @@ const sosStep = page => page.evaluate(() => {
     const page = await open(browser, 360, 640, errors);
     await zoom(page, 2);
     await page.locator('.sos-fab').click();
+    await page.waitForTimeout(HELP_READY);
     await page.getByRole('button', { name: 'Get help' }).click();
     await page.getByText("You don't have to do this alone").waitFor();
     await page.waitForTimeout(300);
@@ -1165,6 +1281,7 @@ const sosStep = page => page.evaluate(() => {
   {
     const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Help line', contactPhone: '211 (United Way)' } });
     await page.locator('.sos-fab').click();
+    await page.waitForTimeout(HELP_READY);
     await page.getByRole('button', { name: 'Get help' }).click();
     const card = page.locator('.support-btn', { hasText: 'Call Help line' });
     await card.waitFor();
@@ -1207,6 +1324,7 @@ const sosStep = page => page.evaluate(() => {
       const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Help line', contactPhone: saved } });
       await zoom(page, k);
       await page.locator('.sos-fab').click();
+      await page.waitForTimeout(HELP_READY);
       await page.getByRole('button', { name: 'Get help' }).click();
       const card = page.locator('.support-btn', { hasText: 'Call Help line' });
       await card.waitFor();
@@ -1298,6 +1416,149 @@ const sosStep = page => page.evaluate(() => {
     await page.close();
   }
 
+  // ── A quick second tap, as in a panic, with real touchscreen taps in Android's fonts. On the SOS
+  // pill (tapped a little off its centre, as a finger does) it lands on SOS's own 'Get help', which
+  // takes no tap for 600ms after SOS opens, so the breathing is not skipped for the list of crisis
+  // lines; on 'Close SOS' it lands on the round close button of the exercise SOS closes back onto,
+  // which takes no tap for 600ms after, so the exercise (running Box Breathing, or Thought Labeling)
+  // stays open. 80 to 500ms between the taps; at 700ms apart the second tap is meant, and does what it
+  // says. And 'Close SOS', 'Call 988' and 'Call 911' take the first tap at once, 80ms after SOS opens
+  // (still sliding in): SOS closes (back onto the exercise it was opened from), and the calls' links
+  // are followed, not held back.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const GAPS = [80, 150, 300, 500, 700];
+    const GUARD = 600;
+    const scene = async (w, h, k) => {
+      const c = await C.openScene(browser, { id: 'x', w, h, text: k }, { seed: { storage: { 'ac-settings': C.PHONE } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c);
+      await s.load();
+      await c.page.evaluate(() => document.fonts.ready);
+      // When each click lands, and on what, and whether a link's was held back (the link not followed
+      // here, after that is known, so the page stays).
+      await c.page.evaluate(() => {
+        window.__clicks = [];
+        addEventListener('click', e => {
+          const b = e.target.closest && e.target.closest('button, a');
+          window.__clicks.push({ at: e.timeStamp, what: b ? b.getAttribute('aria-label') || b.textContent.trim() : null, href: b && b.getAttribute('href'), held: e.defaultPrevented });
+          if (b && b.matches('a[href^="tel:"]')) e.preventDefault();
+        });
+      });
+      return { c, s, page: c.page, done: async () => { errors.push(...c.errors); await c.context.close(); } };
+    };
+    const under = (page, x, y) => page.evaluate(([x, y]) => {
+      const b = document.elementFromPoint(x, y)?.closest('button, a');
+      return b ? b.getAttribute('aria-label') || b.textContent.trim() : null;
+    }, [x, y]);
+    const state = page => page.evaluate(() => ({
+      heading: document.querySelector('.sos-overlay .sos-heading')?.textContent || null,
+      exercise: document.querySelector('.exercise-modal .exercise-title')?.textContent || null,
+      clicks: window.__clicks,
+    }));
+    const pillTwice = async ([w, h, k, gap]) => {
+      const { page, done } = await scene(w, h, k);
+      const r = await page.locator('.sos-fab').boundingBox();
+      const x = r.x + r.width * 0.6, y = r.y + r.height * 0.55;
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(gap);
+      const finger = await under(page, x, y);
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(400);
+      const m = await state(page);
+      await done();
+      return { w, h, k, gap, finger, ...m, apart: m.clicks.length === 2 ? Math.round(m.clicks[1].at - m.clicks[0].at) : null };
+    };
+    const closeTwice = async ([w, h, k, ex, gap]) => {
+      const { s, page, done } = await scene(w, h, k);
+      await s.openExercise(ex);
+      if (ex === 'Box Breathing') { await s.tap(s.btn('Begin', s.ov()), 'Begin'); await s.wait(600); }
+      await page.locator('.sos-fab').evaluate(e => e.click());
+      await page.getByText('This feeling will pass.').waitFor();
+      await s.wait(400); // SOS slides in
+      const r = await page.getByRole('button', { name: 'Close SOS' }).boundingBox();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await page.evaluate(() => { window.__clicks = []; });
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(gap);
+      const finger = await under(page, x, y);
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(400);
+      const m = await state(page);
+      await done();
+      return { w, h, k, ex, gap, finger, ...m, apart: m.clicks.length === 2 ? Math.round(m.clicks[1].at - m.clicks[0].at) : null };
+    };
+    // The first tap on 'Close SOS', 'Call 988' or 'Call 911', 80ms after the pill (from Home, or from
+    // a running Box Breathing).
+    const firstTap = async ([w, h, k, what, from]) => {
+      const { s, page, done } = await scene(w, h, k);
+      if (from) { await s.openExercise(from); await s.tap(s.btn('Begin', s.ov()), 'Begin'); await s.wait(600); }
+      const r = await page.locator('.sos-fab').boundingBox();
+      await page.evaluate(() => { window.__clicks = []; });
+      await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+      await page.waitForTimeout(80);
+      const sel = { close: '.sos-overlay [aria-label="Close SOS"]', 988: '.sos-footer a[href="tel:988"]', 911: '.sos-overlay a[href="tel:911"]' }[what];
+      const t = await page.evaluate(sel => {
+        const b = document.querySelector(sel).getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2, opacity: +getComputedStyle(document.querySelector('.sos-overlay')).opacity };
+      }, sel);
+      await page.touchscreen.tap(t.x, t.y);
+      await page.waitForTimeout(30);
+      const m = await state(page);
+      const sos = await page.locator('.sos-overlay').count();
+      await done();
+      const last = m.clicks[m.clicks.length - 1] || {};
+      return { w, h, k, what, from, opacity: Math.round(t.opacity * 100) / 100, sos, exercise: m.exercise, last, after: last.at - m.clicks[0].at };
+    };
+    const SIZES = [[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 2], [393, 851, 1]];
+    // The two taps as far apart as meant (measured from the clicks themselves), on the side of 600ms
+    // meant; tried again (twice at most) where the browser was too slow to keep to it.
+    const kept = r => r.apart !== null && (r.gap < GUARD ? r.apart < GUARD - 10 : r.apart > GUARD + 10);
+    const again = job => async () => { let r; for (let i = 0; i < 3 && !(r && kept(r)); i++) r = await job(); return r; };
+    const jobs = [
+      ...SIZES.flatMap(([w, h, k]) => GAPS.map(gap => again(() => pillTwice([w, h, k, gap]).then(r => ({ kind: 'pill', ...r }))))),
+      ...[[360, 640, 1], [360, 640, 2], [412, 915, 1.3]].flatMap(([w, h, k]) => [
+        ...GAPS.map(gap => again(() => closeTwice([w, h, k, 'Box Breathing', gap]).then(r => ({ kind: 'close', ...r })))),
+        ...(k === 1.3 ? [] : [150, 700]).map(gap => again(() => closeTwice([w, h, k, 'Thought Labeling', gap]).then(r => ({ kind: 'close', ...r })))),
+      ]),
+      ...[[360, 640, 1], [360, 640, 2], [320, 568, 1.3]].flatMap(([w, h, k]) => [['close'], ['close', 'Box Breathing'], ['988'], ['911']]
+        .map(([what, from]) => () => firstTap([w, h, k, what, from]).then(r => ({ kind: 'first', ...r })))),
+    ];
+    const got = [];
+    for (let i = 0; i < jobs.length; i += 8) got.push(...await Promise.all(jobs.slice(i, i + 8).map(j => j())));
+    const pc = r => `${r.w}x${r.h}, ${Math.round(r.k * 100)}%`;
+    const badPill = [], badClose = [];
+    for (const r of got.filter(r => r.kind === 'pill')) {
+      const quickOne = r.gap < GUARD;
+      // 80ms after the first tap, SOS is still sliding up into place: 'Get help' may not be there yet.
+      if (r.finger !== 'Get help' && !(r.gap < 100 && r.finger === null)) badPill.push(`${pc(r)}, ${r.gap}ms: under the finger at the second tap: ${r.finger}`);
+      if (!kept(r)) badPill.push(`${pc(r)}, ${r.gap}ms: the taps came ${r.apart}ms apart`);
+      if (quickOne && r.heading !== 'This feeling will pass.') badPill.push(`${pc(r)}: SOS pill twice, ${r.apart}ms apart: '${r.heading}'`);
+      if (!quickOne && r.heading !== "You don't have to do this alone") badPill.push(`${pc(r)}: a tap on 'Get help' ${r.apart}ms after SOS opened: '${r.heading}'`);
+    }
+    for (const r of got.filter(r => r.kind === 'close')) {
+      const quickOne = r.gap < GUARD;
+      if (r.finger !== 'Close exercise') badClose.push(`${pc(r)}, ${r.ex}, ${r.gap}ms: under the finger at the second tap: ${r.finger}`);
+      if (!kept(r)) badClose.push(`${pc(r)}, ${r.ex}, ${r.gap}ms: the taps came ${r.apart}ms apart`);
+      if (r.heading) badClose.push(`${pc(r)}, ${r.ex}: SOS still open after 'Close SOS'`);
+      if (quickOne && r.exercise !== r.ex) badClose.push(`${pc(r)}: 'Close SOS' twice, ${r.apart}ms apart, over ${r.ex}: ${r.exercise}`);
+      if (!quickOne && r.exercise) badClose.push(`${pc(r)}: a tap on 'Close exercise' ${r.apart}ms after SOS closed: ${r.ex} still open`);
+    }
+    check(`A second tap on the SOS pill 80-500ms after the first (real taps, ${SIZES.length} phone and text sizes, Android's fonts) lands on 'Get help' and does not skip the breathing; 700ms after, 'Get help' opens`,
+      badPill.length === 0 && got.filter(r => r.kind === 'pill').length === SIZES.length * GAPS.length && got.filter(r => r.kind === 'pill' && r.gap < GUARD && r.finger === 'Get help').length >= SIZES.length * 3,
+      badPill.join('; '));
+    check("A second tap on 'Close SOS' 80-500ms after the first lands on the exercise's 'Close exercise' and leaves the exercise open (running Box Breathing, Thought Labeling); 700ms after, it closes the exercise",
+      badClose.length === 0 && got.filter(r => r.kind === 'close').length === 19, badClose.join('; '));
+    const first = got.filter(r => r.kind === 'first');
+    const late = first.filter(r => {
+      if (r.what === 'close') return !(r.sos === 0 && r.last.what === 'Close SOS' && !r.last.held && r.exercise === (r.from || null));
+      return !(r.sos === 1 && r.last.href === `tel:${r.what}` && !r.last.held);
+    }).map(r => `${pc(r)}: ${r.what}${r.from ? ' from ' + r.from : ''} ${JSON.stringify(r)}`);
+    check("'Close SOS', 'Call 988' and 'Call 911' take the first tap at once, 80ms after SOS opens (still sliding in): SOS closes, back onto the exercise it was opened from, and the calls' links are followed",
+      late.length === 0 && first.length === 12, late.join('; '));
+  }
+
   // ── The welcome screen (first run) has the SOS pill too
   {
     const page = await open(browser, 360, 640, errors, { settings: { onboarded: false } });
@@ -1376,6 +1637,7 @@ const sosStep = page => page.evaluate(() => {
     await page.locator('.sos-fab').click();
     await page.getByText('This feeling will pass.').waitFor();
     check('SOS from Voice & sounds closes it (and Settings behind it)', await page.locator('.exercise-overlay').count() === 1);
+    await page.waitForTimeout(HELP_READY);
     await page.getByRole('button', { name: 'Get help' }).click();
     const contact = page.locator('.support-btn', { hasText: 'Call Sam' });
     check('the trusted contact is dialled with a pause before the extension', await contact.getAttribute('href') === 'tel:+14165550199,2041', await contact.getAttribute('href'));
