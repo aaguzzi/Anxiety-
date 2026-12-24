@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { useReachedEnd, WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
+import AnswerField from './AnswerField';
 
 // Keep the thought verbatim ("…the thought that I'm worthless"); only soften a leading capital
 // on ordinary words so the sentence reads naturally.
@@ -51,14 +52,14 @@ export function ThoughtLabeling({ onComplete }: ExerciseProps) {
         <label htmlFor="thought" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-1)', display: 'block', marginBottom: 8 }}>
           Write a current anxious thought:
         </label>
-        <input
+        {/* Enter (the keyboard's Done) notices it, as 'Notice it' does. */}
+        <AnswerField
           id="thought"
-          type="text"
           className="label-input"
-          placeholder="e.g. I'm going to fail this..."
+          placeholder="e.g. I'll fail this…"
           value={thought}
-          onChange={e => { setThought(e.target.value); setSubmitted(false); }}
-          onKeyDown={e => e.key === 'Enter' && submit()}
+          onValue={v => { setThought(v); setSubmitted(false); }}
+          onEnter={submit}
           disabled={submitted}
         />
         {!submitted && (
@@ -125,14 +126,13 @@ export function NameTheStory({ onComplete }: ExerciseProps) {
         <p id="story-examples" style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 12 }}>
           Examples: "The I'm not good enough story", "The Something bad will happen story", "The I can't cope story"
         </p>
-        <input
+        <AnswerField
           id="story-name"
           aria-describedby="story-examples"
-          type="text"
           className="label-input"
           placeholder='The "___" story'
           value={storyName}
-          onChange={e => setStoryName(e.target.value)}
+          onValue={setStoryName}
         />
       </div>
 

@@ -3,6 +3,7 @@ import { exercises } from '../data/exercises';
 import { remindersSupported } from '../lib/reminders';
 import { AppUpdate } from '../lib/update';
 import { lastNDays, localDateKey } from '../lib/dates';
+import { useHyphenated } from '../hooks/useHyphenated';
 import ExerciseCard from './ExerciseCard';
 import WeekChart from './WeekChart';
 import SosSpace from './SosSpace';
@@ -88,6 +89,8 @@ export default function Home({
   const quote = ACT_QUOTES[dayOfYear % ACT_QUOTES.length];
 
   const featuredExercise = exercises.find(e => e.id === config.featuredId)!;
+  // 'Physiological' at large text is wider than the card on a narrow phone: it breaks with a hyphen.
+  const [featuredRef, featuredTitle] = useHyphenated<HTMLSpanElement>(featuredExercise.title);
   const quickExercises = config.quickIds.map(id => exercises.find(e => e.id === id)!).filter(Boolean);
 
   // The chart covers the last 7 days: their check-ins, and a dot for each day with practice. Someone
@@ -136,7 +139,7 @@ export default function Home({
         onClick={() => onOpenExercise(featuredExercise)}
       >
         <span className="featured-badge">Featured Practice</span>
-        <span className="featured-title">{featuredExercise.title}</span>
+        <span className="featured-title" ref={featuredRef}>{featuredTitle}</span>
         <span className="featured-sub">{featuredExercise.subtitle}</span>
         <span className="featured-action">
           Start · {featuredExercise.duration}

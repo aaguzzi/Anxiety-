@@ -4,6 +4,7 @@ import { Meditation, MeditationSetup } from '../types';
 import { BALANCES, ENDINGS, estimateSeconds, LENGTHS, POSITIONS, PRACTICES } from '../lib/meditationScript';
 import { STARTER_GROUPS, starterMeditations } from '../data/starterMeditations';
 import SosSpace from './SosSpace';
+import { useHyphenated } from '../hooks/useHyphenated';
 
 const IDEAS = [
   'Winding down before sleep',
@@ -72,6 +73,14 @@ function PlayIcon() {
   );
 }
 
+/** A meditation's title on its row: a word wider than the row at large text breaks with a hyphen
+ *  ('Conversa-tion'), not anywhere. The person's own titles also break anywhere where a part is still
+ *  too wide (user-text). */
+function MedTitle({ title, own = false }: { title: string; own?: boolean }) {
+  const [ref, shown] = useHyphenated<HTMLSpanElement>(title);
+  return <span ref={ref} className={`exercise-card-title${own ? ' user-text' : ''}`}>{shown}</span>;
+}
+
 /**
  * Closing up a list or a long request ('Show fewer', 'Show less'): the button that was tapped stays
  * where it was on the screen, with what is left of the list or the request just above it. Otherwise
@@ -130,7 +139,7 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
       <button className="saved-med-main" onClick={onPlay}>
         <PlayIcon />
         <span className="saved-med-text">
-          <span className="exercise-card-title user-text">{m.title}</span>
+          <MedTitle title={m.title} own />
           <span ref={promptRef} id={`prompt-${m.id}`} className={`settings-row-sub saved-med-prompt user-text${open ? ' open' : ''}`}>
             {m.prompt}
           </span>
@@ -243,7 +252,7 @@ export default function Meditate({
                   <button className="saved-med-main" onClick={() => onPlay(m)}>
                     <PlayIcon />
                     <span className="saved-med-text">
-                      <span className="exercise-card-title">{m.title}</span>
+                      <MedTitle title={m.title} />
                       {/* When to use it: in full, on as many lines as it takes. */}
                       <span className="settings-row-sub">{minutesOf(m, speechSpeed, pauseScale)} min · {m.prompt}</span>
                     </span>

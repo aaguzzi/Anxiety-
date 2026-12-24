@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { StepBack, useStepStart, WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
+import AnswerField from './AnswerField';
 
 // ─── Make Room ────────────────────────────────────────
 // Each step's colour fills its number while it is the current step, under a white letter: the
@@ -119,7 +120,7 @@ export function SoftenAllow({ onComplete }: ExerciseProps) {
     locate: {
       title: 'Locate the feeling',
       instruction: 'Bring your attention inward. Where in your body do you feel anxiety or discomfort right now? Chest? Stomach? Throat? Shoulders?',
-      placeholder: 'Where do you feel it? (e.g. tight chest, knot in stomach...)',
+      placeholder: 'e.g. tight chest',
       label: 'Where do you feel it?',
       value: location,
       onChange: setLocation,
@@ -130,8 +131,8 @@ export function SoftenAllow({ onComplete }: ExerciseProps) {
     },
     describe: {
       title: 'Describe it',
-      instruction: 'Observe the sensation with curiosity. If this feeling had a size, shape, weight, color, or texture — what would it be? Describing it creates a bit of distance.',
-      placeholder: 'Describe the sensation (e.g. tight band, heavy stone, pulsing heat...)',
+      instruction: 'Observe the sensation with curiosity. If this feeling had a size, shape, weight, color, or texture — what would it be? A tight band, a heavy stone, a pulsing heat? Describing it creates a bit of distance.',
+      placeholder: 'e.g. heavy, warm',
       label: 'Describe the sensation',
       value: description,
       onChange: setDescription,
@@ -220,14 +221,13 @@ export function SoftenAllow({ onComplete }: ExerciseProps) {
     <div ref={stepRef}>
       <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-1)', marginBottom: 16 }}>{p.title}</div>
       <p id="soften-instruction" style={{ fontSize: 15, color: 'var(--text-2)', lineHeight: 1.7, marginBottom: 20 }}>{p.instruction}</p>
-      <input
-        type="text"
+      <AnswerField
         className="label-input"
         placeholder={p.placeholder}
         aria-label={p.label}
         aria-describedby="soften-instruction"
         value={p.value}
-        onChange={e => p.onChange(e.target.value)}
+        onValue={p.onChange}
       />
       <WaitingButton className="mt-6" ready={!!p.value.trim()} need={p.need} onClick={() => setPhase(p.next)}>
         {p.btnLabel}

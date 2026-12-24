@@ -1,5 +1,6 @@
 import { Category, Exercise } from '../types';
 import { categoryMeta } from '../data/exercises';
+import { useHyphenated } from '../hooks/useHyphenated';
 
 interface Props {
   exercise: Exercise;
@@ -19,6 +20,8 @@ export function CategoryBadge({ category }: { category: Category }) {
 
 export default function ExerciseCard({ exercise, onClick, completed = false }: Props) {
   const meta = categoryMeta[exercise.category];
+  // A word of the title wider than the card at large text breaks with a hyphen.
+  const [titleRef, title] = useHyphenated<HTMLSpanElement>(exercise.title);
 
   return (
     <button
@@ -29,9 +32,12 @@ export default function ExerciseCard({ exercise, onClick, completed = false }: P
     >
       <span className="exercise-card-top">
         <span className="exercise-card-titles">
-          <span className="exercise-card-title">
-            {completed && <span style={{ marginRight: 6 }}>✓</span>}
-            {exercise.title}
+          <span className="exercise-card-title" ref={titleRef}>
+            {/* Done today: a tick, then a space, so a long title can start a line of its own after it
+                rather than being joined to it ('✓Physiological'). The space is drawn 0 wide; the
+                tick's margin is the gap. */}
+            {completed && <><span className="exercise-card-tick">✓</span><span className="exercise-card-tick-gap"> </span></>}
+            {title}
           </span>
           <span className="exercise-card-subtitle">{exercise.subtitle}</span>
         </span>

@@ -25,7 +25,12 @@ export default function Toolbox({ onOpenExercise, completedToday }: Props) {
       <div className="toolbox-header">
         <div className="tab-corner"><SosSpace /></div>
         <div className="toolbox-title">Toolbox</div>
-        <div className="toolbox-sub">{exercises.length} ACT-based practices</div>
+        {/* With a filter on, how many of them it shows ('3 of 14 practices'). */}
+        <div className="toolbox-sub" aria-live="polite">
+          {filter === 'all'
+            ? `${exercises.length} ACT-based practices`
+            : `${filtered.length} of ${exercises.length} practice${exercises.length !== 1 ? 's' : ''}`}
+        </div>
       </div>
 
       <div className="filter-scroll">

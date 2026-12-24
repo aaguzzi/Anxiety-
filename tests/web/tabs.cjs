@@ -30,6 +30,9 @@ const fs = require('fs');
 // - Home: the featured practice before the update notice, whose link is only 'Update'; a week with
 //   no check-ins says so and offers one, and still shows the week's practice; the day is chosen with
 //   48px arrows, not the narrow bars;
+// - no word split without a hyphen at 170-200% text on 320-360 wide phones: Home's greeting at each
+//   time of day, its featured practice, a done practice's card (Home and the Toolbox), the titles of
+//   the person's own meditations; the Toolbox's count follows its filter ('3 of 14 practices');
 // - the tab bar: four equal tabs at normal and 130% text;
 // - Check-in history: by month, with a summary, 60 at a time; at 200% the part that stays at the top
 //   is one short line; 'Go to a month' reaches an older month at once, and once the picker has
@@ -1560,6 +1563,119 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     await page.getByRole('button', { name: 'View check-in history' }).click();
     const histBadges = await page.evaluate(() => [...document.querySelectorAll('.history-item .badge')].map(b => b.className));
     check('History shows the categories as category pills, as elsewhere', histBadges.length > 0 && histBadges.every(c => c.includes('badge-cat')) && badges.length > 0, histBadges);
+    await page.close();
+  }
+
+  // ── No word split without a hyphen on Home, the Toolbox and Meditate at large text on narrow
+  //    phones (320, 340 and 360 wide at 170-200%, in Android's fonts, and at 200% in the test
+  //    browser's): Home's greeting at each of the four times of day (the time zone sets the clock:
+  //    'decom-press.', 'pres-ence.', not 'decomp|ress.' or 'presence|.'), its featured practice and
+  //    its quick cards, a practice done today with its tick on the Toolbox and Home ('✓' then
+  //    'Physiological' whole, not '✓Physiologic|al'), and the titles of the person's own meditations
+  //    ('Conver-sation', not 'Conversatio|n'), also while one is being deleted. A word wider than its
+  //    line breaks only with a hyphen drawn at the end of the line, or after a dash; a word that fits on
+  //    a line of its own is never hyphenated. At 100% a done card's tick is 6px before its title, as before.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const { breaks } = require('./word-breaks.cjs');
+    // A time zone in which it is now the given hour.
+    const zoneAt = hour => {
+      let off = (hour - new Date().getUTCHours() + 24) % 24;
+      if (off > 14) off -= 24;
+      return off === 0 ? 'Etc/GMT' : off > 0 ? `Etc/GMT-${off}` : `Etc/GMT+${-off}`;
+    };
+    const TIMES = { morning: 8, afternoon: 14, evening: 19, night: 23 };
+    const GREETING = { morning: 'Start with presence.', afternoon: 'How are you doing?', evening: 'Time to decompress.', night: 'Ease into rest.' };
+    const runs = [];
+    for (const w of [320, 340, 360]) {
+      for (const text of [1.7, 1.8, 1.9, 2]) for (const tod of Object.keys(TIMES)) runs.push({ w, text, tod, android: true });
+      for (const tod of Object.keys(TIMES)) runs.push({ w, text: 2, tod, android: false });
+    }
+    runs.push({ w: 360, text: 1, tod: 'afternoon', android: true, gap: true });
+    const split = [], over = [], wrongTime = [];
+    let words = 0, hyphenated = 0, gap = null;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: 640, text: r.text }, {
+        tz: zoneAt(TIMES[r.tod]), seed: { demo: true, storage: { 'ac-settings': C.PHONE, 'ac-meditations': C.MEDITATIONS } },
+      });
+      if (r.android) await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${r.w}x640 ${Math.round(r.text * 100)}% ${r.tod}${r.android ? ' (Android fonts)' : ''}`;
+      const judge = (screen, list) => {
+        for (const b of list) {
+          words++;
+          if (b.shown.includes('-|')) hyphenated++;
+          if (b.bare) split.push(`${where}, ${screen}: '${b.shown}' (.${b.cls.split(' ')[0]}, a line ${b.line}px)`);
+          if (b.fits) over.push(`${where}, ${screen}: '${b.shown}' hyphenated, but it fits on a line (${b.line}px)`);
+        }
+      };
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.wait(200);
+        const greeting = await page.locator('.home-greeting').textContent();
+        if (greeting !== GREETING[r.tod]) wrongTime.push(`${where}: '${greeting}'`);
+        if (r.gap) {
+          // The afternoon's quick cards have the Physiological Sigh, done today (seed.demo).
+          gap = await page.locator('.exercise-card', { hasText: 'Physiological' }).first().evaluate(card => {
+            const tick = card.querySelector('.exercise-card-tick'), title = card.querySelector('.exercise-card-title');
+            const range = document.createRange();
+            range.selectNodeContents(title.lastChild);
+            return tick ? Math.round((range.getClientRects()[0].left - tick.getBoundingClientRect().right) * 10) / 10 : null;
+          });
+        } else {
+          judge('Home', await page.evaluate(breaks, '.home-greeting, .featured-title, .exercise-card-title'));
+          if (r.w === 320 && r.text === 2 && r.android && r.tod === 'evening') await page.locator('.home-hero').screenshot({ path: `${OUT}/t13-greeting-evening-320-200.png` });
+          if (r.w === 320 && r.text === 2 && r.android && r.tod === 'night') await page.locator('.featured-card').screenshot({ path: `${OUT}/t13-featured-night-320-200.png` });
+        }
+        if (r.tod === 'night' && !r.gap) {
+          await s.tab('Toolbox');
+          await s.wait(250);
+          judge('Toolbox', await page.evaluate(breaks, '.exercise-card-title'));
+          await s.tab('Meditate');
+          await s.wait(250);
+          judge('Meditate', await page.evaluate(breaks, '.saved-med .exercise-card-title'));
+          if (r.w === 360 && r.text === 2 && r.android) await page.locator('.home-section', { hasText: 'Your meditations' }).first().screenshot({ path: `${OUT}/t13-saved-titles-360-200.png` });
+          await s.tap(page.locator('.saved-med-remove').first(), 'Delete');
+          await s.wait(250);
+          judge('Meditate, deleting', await page.evaluate(breaks, '.saved-med .exercise-card-title'));
+        }
+      } catch (e) {
+        split.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check('Home shows the greeting of the time of day the clock is set to (morning, afternoon, evening, night)', wrongTime.length === 0, wrongTime.slice(0, 4).join('; '));
+    check("320-360 wide at 170-200% text: no word split without a hyphen in Home's greeting (all four), its featured practice and quick cards, a done practice's card on Home and the Toolbox, or the titles of the person's own meditations ('decomp|ress.', 'presence|.', '✓Physiologic|al', 'Conversatio|n')",
+      split.length === 0 && hyphenated >= 40, [`${words} words broken, ${hyphenated} with a hyphen`, ...split.slice(0, 5)].join('; '));
+    check('… and a word that fits on a line of its own is not hyphenated', over.length === 0, over.slice(0, 4).join('; '));
+    check("at 100% text a done practice's tick is 6px before its title, as before", gap !== null && Math.abs(gap - 6) < 0.6, `${gap}px`);
+  }
+
+  // ── The Toolbox's count says how many practices the filter shows: '3 of 14 practices' with a
+  //    filter on, '14 ACT-based practices' for All.
+  {
+    const page = await open(browser, {}, errors);
+    await tab(page, 'Toolbox');
+    const wrong = [];
+    const all = await page.locator('.toolbox-list .exercise-card').count();
+    const sub = () => page.locator('.toolbox-sub').textContent();
+    if (await sub() !== `${all} ACT-based practices`) wrong.push(`All: '${await sub()}' over ${all}`);
+    const chips = page.locator('.filter-chip');
+    for (let i = 1; i < await chips.count(); i++) {
+      await chips.nth(i).click();
+      const n = await page.locator('.toolbox-list .exercise-card').count();
+      const said = await sub();
+      if (said !== `${n} of ${all} practices`) wrong.push(`${(await chips.nth(i).textContent()).trim()}: '${said}' over ${n} card${n === 1 ? '' : 's'}`);
+    }
+    await chips.first().click();
+    if (await sub() !== `${all} ACT-based practices`) wrong.push(`All again: '${await sub()}'`);
+    const live = await page.locator('.toolbox-sub').getAttribute('aria-live');
+    check("the Toolbox's count follows the filter: '3 of 14 practices' with one on, '14 ACT-based practices' for All, and is read out when it changes", wrong.length === 0 && all === 14 && live === 'polite', wrong.join('; ') || `${all} cards, aria-live ${live}`);
     await page.close();
   }
 

@@ -2,6 +2,7 @@ import { ExerciseProps } from '../../types';
 import CompletionScreen, { StepBack, useStepStart, WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
 import { useHyphenated } from '../../hooks/useHyphenated';
+import AnswerField from './AnswerField';
 
 const DOMAINS = [
   { id: 'relationships', emoji: '💞', name: 'Relationships' },
@@ -72,19 +73,24 @@ export default function ValuesCompass({ onComplete }: ExerciseProps) {
         </p>
 
         <div className="values-intentions">
-          {selectedDomains.map(d => (
-            <div className="intention-row" key={d.id}>
-              <label className="intention-label" htmlFor={`intention-${d.id}`}>{d.emoji} {d.name}</label>
-              <input
-                id={`intention-${d.id}`}
-                type="text"
-                className="intention-input"
-                placeholder={`I want to show up as... / I value...`}
-                value={intentions[d.id] ?? ''}
-                onChange={e => setIntention(d.id, e.target.value)}
-              />
-            </div>
-          ))}
+          {selectedDomains.map((d, i) => {
+            // The keyboard's key goes on to the next area's intention, and is Done on the last.
+            const next = selectedDomains[i + 1];
+            return (
+              <div className="intention-row" key={d.id}>
+                <label className="intention-label" htmlFor={`intention-${d.id}`}>{d.emoji} {d.name}</label>
+                <AnswerField
+                  id={`intention-${d.id}`}
+                  className="intention-input"
+                  placeholder="I value…"
+                  value={intentions[d.id] ?? ''}
+                  onValue={v => setIntention(d.id, v)}
+                  enterKeyHint={next ? 'next' : 'done'}
+                  onEnter={next ? () => document.getElementById(`intention-${next.id}`)?.focus() : undefined}
+                />
+              </div>
+            );
+          })}
         </div>
 
         <WaitingButton ready={anyIntention} need="Write at least one intention to continue." onClick={() => setPhase('done')}>

@@ -14,7 +14,9 @@ const { chromium } = require('playwright');
 // (also after 'Go again') puts the page back where it opens, and before Begin it says the page goes
 // on under it while the ACT card is wholly under it; no word of an exercise's title or a Values
 // Compass area's name is split without a hyphen at large text; Make Room's questions are words above their boxes,
-// in full at 200% text, and the written exercises' boxes are three lines tall at any text size;
+// in full at 200% text, and the written exercises' boxes are three lines tall at any text size; their short
+// answers (a thought, a story, where a feeling is, an intention) wrap and grow, one line tall at normal size,
+// the placeholder whole, and Enter adds no line (in Thought Labeling it notices the thought);
 // Leaves on a Stream shows the whole thought on its leaf; no exercise slides sideways at large text
 // or on a narrow phone; a closing screen opens at its top and counts the practice as soon as it
 // appears (so the round button counts it too), and at large text its Finish shows or the screen says
@@ -1610,52 +1612,8 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     const AF = require('./android-fonts.cjs');
     const TITLES = ['Box Breathing', 'Physiological Sigh', '4-7-8 Breathing', '5-4-3-2-1 Grounding', 'Brief Body Scan', 'Leaves on a Stream', 'Thought Labeling',
       'Name the Story', 'Make Room', 'Soften and Allow', 'Values Compass', 'The Observer Self', 'Coming Back to Now', 'One Small Step'];
-    // Each word of the elements' text that is on more than one line, as laid out: where it breaks
-    // ('|'), whether a hyphen is drawn there (a box of the next character's at the end of the line
-    // before: a soft hyphen taken, or the browser's own), and whether it would have fitted whole on a
-    // line of its own.
-    const breaks = sel => {
-      const out = [];
-      const range = document.createRange();
-      for (const el of document.querySelectorAll(sel)) {
-        if (!el.getClientRects().length) continue;
-        const cs = getComputedStyle(el);
-        const line = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-        const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        while (tw.nextNode()) {
-          const n = tw.currentNode;
-          for (const m of n.textContent.matchAll(/\S+/g)) {
-            let prev = null, shown = '', bare = false, hyphen = false;
-            for (let i = 0; i < m[0].length; i++) {
-              range.setStart(n, m.index + i);
-              range.setEnd(n, m.index + i + 1);
-              const rs = [...range.getClientRects()].filter(r => r.height > 0);
-              const r = rs[rs.length - 1];
-              if (r && prev !== null && r.top > prev + r.height / 2) {
-                const drawn = m[0][i - 1] === '\u00AD' || rs.some(x => x.width > 0 && Math.abs(x.top - prev) < 1);
-                if (drawn) hyphen = true;
-                else if (!/[-–—/]/.test(m[0][i - 1])) bare = true;
-                shown += drawn ? '-|' : '|';
-              }
-              if (m[0][i] !== '\u00AD') shown += m[0][i];
-              if (r) prev = r.top;
-            }
-            if (!shown.includes('|')) continue;
-            let fits = false;
-            if (hyphen) {
-              const probe = document.createElement('span');
-              probe.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap';
-              probe.textContent = m[0].replace(/\u00AD/g, '');
-              el.appendChild(probe);
-              fits = probe.getBoundingClientRect().width <= line;
-              probe.remove();
-            }
-            out.push({ shown, bare, fits, line: Math.round(line) });
-          }
-        }
-      }
-      return out;
-    };
+    // Each word of the elements' text that is on more than one line, as laid out (word-breaks.cjs).
+    const { breaks } = require('./word-breaks.cjs');
     const runs = [];
     for (const [w, h, text] of [[320, 640, 1.3], [320, 640, 2], [360, 640, 2], [412, 915, 2]]) for (const android of [false, true]) runs.push({ w, h, text, android });
     const split = [], over = [];
@@ -1693,6 +1651,170 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     check("at 130% text on 320x640 and 200% on 320x640, 360x640 and 412x915, in the test fonts and Android's: no word of an exercise's title or a Values Compass area's name is split without a hyphen ('Relationship|s', 'Physiologic|al')",
       split.length === 0 && hyphenated >= 20, [`${words} words broken, ${hyphenated} with a hyphen`, ...split.slice(0, 4)].join('; '));
     check('… and a word that fits on a line of its own is not hyphenated', over.length === 0, over.slice(0, 4).join('; '));
+  }
+
+
+  // ── The written exercises' short answers (Thought Labeling's thought, Name the Story's story,
+  //    Soften and Allow's where and what, Values Compass's intentions) wrap and grow: each is one line
+  //    tall, as the text field it was, at normal text size; its placeholder is whole (on one line in
+  //    Android's fonts on 320-412 wide phones at 200%); a long answer shows whole, a line taller for
+  //    each line it wraps onto, nothing scrolled out of sight sideways, also where the browser cannot
+  //    size a field to its words (sized by script); it is kept, exactly as written, when the exercise
+  //    is left and opened again, and shows whole then. Enter never starts a new line: in Thought
+  //    Labeling it notices the thought, as before; in Values Compass it goes on to the next area's
+  //    intention, then puts the keyboard away; elsewhere it puts the keyboard away. A pasted line break
+  //    becomes a space.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const LONG = {
+      'Thought Labeling': 'I am going to say something stupid in the meeting and everyone will realise I do not belong there',
+      'Name the Story': "The I'm not good enough and everyone will find out story",
+      'Soften and Allow': 'A tight band right across my chest and up into my throat',
+      'Soften and Allow, describe': 'Heavy, grey, about the size of a fist, and pulsing',
+      'Values Compass': 'I want to listen properly to the people I love, even when I am tired',
+    };
+    // The field's box against what is in it, and the height of a one-line text field with its class.
+    const field = (page, sel) => page.locator(sel).first().evaluate(e => {
+      const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+      const probe = document.createElement('input');
+      probe.className = e.className;
+      probe.style.cssText = 'position: absolute; visibility: hidden; left: 0; top: 0';
+      e.parentElement.appendChild(probe);
+      const one = probe.getBoundingClientRect().height;
+      probe.remove();
+      const inner = e.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      const line = parseFloat(cs.lineHeight) || inner;
+      return { tag: e.tagName, h: Math.round(r.height * 10) / 10, one: Math.round(one * 10) / 10, cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 || e.scrollLeft > 0,
+        right: Math.round(r.right), vw: innerWidth, value: e.value, ph: e.placeholder, fontPx: parseFloat(cs.fontSize), inner };
+    });
+    const steps = [
+      ['Thought Labeling', '.label-input', async () => {}],
+      ['Name the Story', '.label-input', async () => {}],
+      ['Soften and Allow', '.label-input', async () => {}],
+      ['Soften and Allow, describe', '.label-input', async s => { await s.ov().locator('.label-input').fill('Chest'); await s.tap(s.btn('I found it', s.ov())); await s.wait(150); await s.ov().locator('.label-input').fill(''); }],
+      ['Values Compass', '.intention-input', async s => {
+        for (const d of ['Relationships', 'Health']) await s.tap(s.ov().locator('.domain-card', { hasText: d }), d);
+        await s.tap(s.ov().getByRole('button', { name: /^Continue with/ }));
+        await s.wait(150);
+      }],
+    ];
+    const runs = [];
+    for (const [w, h, text] of [[320, 640, 2], [360, 640, 2], [412, 915, 2], [320, 640, 1.3], [360, 640, 1]]) {
+      for (const android of [true, false]) runs.push({ w, h, text, android, script: false });
+    }
+    runs.push({ w: 360, h: 640, text: 2, android: true, script: true }, { w: 360, h: 640, text: 1, android: true, script: true }, { w: 320, h: 640, text: 1.3, android: false, script: true });
+    const wrong = [];
+    let grown = 0, checked = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      if (r.android) await c.page.addInitScript(AF.init, AF.css);
+      // A WebView older than Chrome 123: no field-sizing, so the app sizes the fields itself.
+      if (r.script) {
+        await c.page.addInitScript(() => {
+          const supports = CSS.supports.bind(CSS);
+          CSS.supports = (...a) => (/field-sizing/.test(a.join(' ')) ? false : supports(...a));
+          const add = () => { const st = document.createElement('style'); st.textContent = '.label-input, .intention-input { field-sizing: fixed !important; }'; document.head.appendChild(st); };
+          if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
+        });
+      }
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${r.w}x${r.h} ${Math.round(r.text * 100)}%${r.android ? ' (Android fonts)' : ''}${r.script ? ' (sized by script)' : ''}`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        for (const [name, sel, reach] of steps) {
+          const title = name.replace(/, .*/, '');
+          if (!name.includes(', ')) await s.openExercise(title);
+          await reach(s);
+          await s.wait(150);
+          const at = `${where}, ${name}`;
+          const empty = await field(page, `.exercise-modal ${sel}`);
+          checked++;
+          if (empty.tag !== 'TEXTAREA') wrong.push(`${at}: a ${empty.tag}, not a field that wraps`);
+          if (empty.cut) wrong.push(`${at}: the placeholder '${empty.ph}' is cut`);
+          if (Math.abs(empty.h - empty.one) > 1 && (r.text === 1 || (r.android && r.text === 2)))
+            wrong.push(`${at}: empty, ${empty.h}px tall, not one line as a text field (${empty.one}px)`);
+          const input = s.ov().locator(sel).first();
+          await input.fill(LONG[name]);
+          await s.wait(100);
+          const full = await field(page, `.exercise-modal ${sel}`);
+          if (full.cut) wrong.push(`${at}: the answer is cut (${full.h}px tall)`);
+          if (full.right > full.vw) wrong.push(`${at}: runs off the screen (${full.right} > ${full.vw})`);
+          if (full.h > empty.h + 1) grown++;
+          else if (r.text >= 1.3) wrong.push(`${at}: a long answer does not wrap onto more lines (${full.h}px, empty ${empty.h}px)`);
+          if (r.w === 360 && r.text === 2 && r.android && !r.script && name === 'Values Compass') await page.screenshot({ path: `${OUT}/e11-values-intention-360-200.png` });
+          if (r.w === 360 && r.text === 2 && r.android && !r.script && name === 'Thought Labeling') await page.screenshot({ path: `${OUT}/e11-thought-360-200.png` });
+          // Kept as written, and whole, when opened again.
+          if (name === 'Thought Labeling' || name === 'Values Compass' || name === 'Soften and Allow, describe') {
+            await s.tap(s.ov().locator('.back-btn'), 'Close exercise');
+            await s.wait(300);
+            await s.openExercise(title);
+            await s.wait(250);
+            const again = await field(page, `.exercise-modal ${sel}`);
+            if (again.value !== LONG[name]) wrong.push(`${at}: opened again, '${again.value}' (written: '${LONG[name]}')`);
+            if (again.cut || Math.abs(again.h - full.h) > 1) wrong.push(`${at}: opened again, ${again.h}px tall (was ${full.h}px)${again.cut ? ', cut' : ''}`);
+            await s.tap(s.ov().getByRole('button', { name: 'Start again' }), 'Start again');
+            await s.wait(150);
+            await reach(s);
+            await s.wait(150);
+            await input.fill(LONG[name]);
+          }
+          // Enter, and a pasted line break, never make a second line.
+          if (r.w === 360 && r.text === 1 && !r.script) {
+            await input.fill('First part\nsecond part');
+            if (await input.inputValue() !== 'First part second part') wrong.push(`${at}: a pasted line break kept: ${JSON.stringify(await input.inputValue())}`);
+            await input.fill('My answer');
+            await input.focus();
+            await page.keyboard.press('End');
+            await page.keyboard.press('Enter');
+            await s.wait(150);
+            const after = await page.evaluate(() => ({ focused: document.activeElement && document.activeElement.id, cls: document.activeElement && document.activeElement.className, hint: [...document.querySelectorAll('.exercise-modal textarea')].map(t => t.enterKeyHint) }));
+            if (name === 'Thought Labeling') {
+              const noticed = await s.ov().getByText('Step 1').count() > 0;
+              if (!noticed) wrong.push(`${at}: Enter did not notice the thought`);
+              if (await input.inputValue() !== 'My answer') wrong.push(`${at}: Enter changed the thought: ${JSON.stringify(await input.inputValue())}`);
+              if (after.hint[0] !== 'done') wrong.push(`${at}: the keyboard's key is '${after.hint[0]}', not Done`);
+            } else if (name === 'Values Compass') {
+              if (await input.inputValue() !== 'My answer') wrong.push(`${at}: Enter added a line: ${JSON.stringify(await input.inputValue())}`);
+              if (after.focused !== 'intention-health') wrong.push(`${at}: Enter went to '${after.focused}', not the next intention`);
+              if (after.hint.join(',') !== 'next,done') wrong.push(`${at}: the keyboard's keys are ${after.hint.join(',')}, not next then done`);
+              await page.keyboard.type('Walk');
+              await page.keyboard.press('Enter');
+              await s.wait(100);
+              const last = await page.evaluate(() => ({ focused: document.activeElement && document.activeElement.tagName, value: document.getElementById('intention-health').value }));
+              if (last.value !== 'Walk' || last.focused === 'TEXTAREA') wrong.push(`${at}: Enter on the last intention: ${JSON.stringify(last)}`);
+            } else {
+              if (await input.inputValue() !== 'My answer') wrong.push(`${at}: Enter added a line: ${JSON.stringify(await input.inputValue())}`);
+              if (after.cls && /label-input/.test(after.cls)) wrong.push(`${at}: Enter left the keyboard up`);
+              if (after.hint[0] !== 'done') wrong.push(`${at}: the keyboard's key is '${after.hint[0]}', not Done`);
+            }
+            // Enter with nothing written notices nothing.
+            if (name === 'Thought Labeling') {
+              await s.ov().getByRole('button', { name: 'Notice another thought' }).click();
+              await s.wait(100);
+              await input.focus();
+              await page.keyboard.press('Enter');
+              await s.wait(100);
+              if (await s.ov().getByText('Step 1').count() > 0 || await input.inputValue() !== '') wrong.push(`${at}: Enter with nothing written: ${JSON.stringify(await input.inputValue())}`);
+            }
+          }
+          const next = steps[steps.findIndex(x => x[0] === name) + 1];
+          if (!next || !next[0].startsWith(title)) {
+            await s.tap(s.ov().locator('.back-btn'), 'Close exercise');
+            await s.wait(300);
+          }
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("the written exercises' short answers, at 100-200% text on 320-412 wide phones, in the test fonts and Android's, and where the field is sized by script: one line tall at normal size as before, the placeholder whole, a long answer whole on as many lines as it takes, kept as written when opened again; Enter adds no line (it notices the thought in Thought Labeling, goes on to the next intention in Values Compass)",
+      wrong.length === 0 && grown >= checked * 0.6, [`${checked} fields, ${grown} grew`, ...wrong.slice(0, 6)].join('; '));
   }
 
   check('no page errors', errors.length === 0, errors.join('; '));

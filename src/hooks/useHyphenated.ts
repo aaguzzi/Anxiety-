@@ -5,20 +5,89 @@ import { RefObject, useLayoutEffect, useRef, useState } from 'react';
  * phone breaks with a hyphen. Blink, and so Android's WebView, does not hyphenate a word that starts
  * with a capital letter, even with `hyphens: auto`; it breaks it anywhere instead (overflow-wrap),
  * with no hyphen ('Relationship|s', 'Physiologic|al'). Each such word gets soft hyphens (U+00AD, not
- * read out) at places a dictionary breaks it, and only while it is wider than its line: a soft hyphen
- * is taken wherever a word reaches the end of a line, so a word that fits on a line of its own keeps
- * going there whole ('Box' over 'Breathing', not 'Box Breath-' over 'ing'). Worked out again where
- * the element's size changes (the text size, the screen) or a font comes in. For what is shown only:
- * the names and titles are kept, stored and matched without them.
+ * read out), and only while it is wider than its line: a soft hyphen is taken wherever a word reaches
+ * the end of a line, so a word that fits on a line of its own keeps going there whole ('Box' over
+ * 'Breathing', not 'Box Breath-' over 'ing'). The app's own words break where a dictionary breaks
+ * them (BREAKS); any other word, such as one in the title of a person's own meditation, at places
+ * that read like the joins between its syllables (syllableBreaks). A part that is still wider than the
+ * line breaks anywhere (the element's overflow-wrap), as before. Worked out again where the element's
+ * size changes (the text size, the screen) or a font comes in. For what is shown only: the names and
+ * titles are kept, stored and matched without them.
  */
 const BREAKS = [
-  // Exercise titles (ExerciseModal).
+  // Exercise titles (ExerciseModal, the cards, Home's featured practice).
   'Physio·logical', 'Breath·ing', 'Ground·ing', 'Ob·serv·er', 'Com·pass', 'Label·ing',
   // The Values Compass's areas.
   'Rela·tion·ships', 'Com·mu·nity', 'Crea·tiv·ity', 'Per·sonal', 'Mean·ing',
 ];
 const SOFT = new Map(BREAKS.map(w => [w.replace(/·/g, ''), w.replace(/·/g, '\u00AD')]));
 const WORD = /\p{L}+/gu;
+// A word with what is written on to it up to the next space ('Physiological"', 'presence.', 'after-'):
+// the part of the line it needs. Not a dash before it: a line may break after a dash.
+const RUN = /[^\s\p{L}\-‐‑–—]*(\p{L}+)[^\s\p{L}]*/gu;
+
+// The fewest letters a word keeps on either side of a break.
+const SIDE = 3;
+// Two consonants said as one sound: the next syllable starts with them ('Mo-ther', 'Wa-shing'), or,
+// for those no syllable starts with, the one before ends with them ('Pick-ing', 'Laugh-ing').
+const ONE_SOUND = new Set(['ch', 'sh', 'th', 'ph', 'wh', 'qu']);
+const ENDS_SYLLABLE = new Set(['ck', 'gh']);
+// How a syllable can start, where three or more consonants come between two vowels.
+const STARTS = new Set([...ONE_SOUND, 'bl', 'br', 'cl', 'cr', 'dl', 'dr', 'fl', 'fr', 'gl', 'gr', 'kn', 'pl', 'pr',
+  'sc', 'sk', 'sl', 'sm', 'sn', 'sp', 'st', 'sw', 'tl', 'tr', 'tw', 'wr']);
+const STARTS_3 = new Set(['chr', 'sch', 'scr', 'shr', 'spl', 'spr', 'squ', 'str', 'thr']);
+
+/**
+ * Where a word may break with a hyphen when no dictionary has it, between the consonants that come
+ * between two vowels: before a lone one ('Conversa-tion', 'extraordi-narily'), between two
+ * ('Conver-sation', 'Wed-nesday'; not through 'th', 'ch' and the like), and before those of three or
+ * more that can start a syllable ('Relation-ship', 'Work-load', 'Con-struction'); and before an
+ * '-ing' ending ('overwhelm-ing', 'Unwind-ing'). At least three letters stay on either side. A word
+ * with letters that are not Latin gets no breaks. Returns the word with soft hyphens at those places.
+ */
+export function syllableBreaks(word: string): string {
+  const ch = Array.from(word);
+  const n = ch.length;
+  if (n < SIDE * 2) return word;
+  const base = ch.map(c => c.normalize('NFD').charAt(0).toLowerCase());
+  if (!base.every(b => b >= 'a' && b <= 'z')) return word;
+  const vowel: boolean[] = [];
+  base.forEach((b, i) => {
+    // 'y' is a vowel after a consonant ('Every', 'rhythm'), not at the start or after a vowel ('day');
+    // 'u' after 'q' is not.
+    vowel[i] = 'aeiou'.includes(b) ? !(b === 'u' && base[i - 1] === 'q') : b === 'y' && i > 0 && !vowel[i - 1];
+  });
+  const at = new Set<number>(); // a break before letter i
+  let i = 0;
+  while (i < n && !vowel[i]) i++;
+  while (i < n) {
+    while (i < n && vowel[i]) i++;
+    const start = i;
+    while (i < n && !vowel[i]) i++;
+    if (i >= n) break; // the last syllable
+    const run = base.slice(start, i).join('');
+    if (run.length === 1) at.add(run === 'x' ? i : start);
+    else if (run.length === 2) at.add(ONE_SOUND.has(run) ? start : ENDS_SYLLABLE.has(run) ? i : start + 1);
+    else at.add(run.length >= 4 && STARTS_3.has(run.slice(-3)) ? i - 3 : STARTS.has(run.slice(-2)) ? i - 2 : i - 1);
+  }
+  // '-ing': its own syllable ('Wash-ing', 'Unwind-ing'), but not in 'some-thing' or 'set-tling'. A
+  // break before it stays, for a line too short for the stem ('Unwin-' over 'ding').
+  const j = n - 3;
+  const stem = base.slice(0, j).join('');
+  if (base.slice(j).join('') === 'ing' && !/^(some|every|any|no)th$/.test(stem) && !/[^aeiouy][lr]$/.test(stem)) {
+    at.delete(j + 1);
+    at.add(j);
+  }
+  return ch.map((c, k) => (at.has(k) && k >= SIDE && n - k >= SIDE ? '\u00AD' : '') + c).join('');
+}
+
+// A word's breakable form: the dictionary's, or one worked out from its letters (unchanged if none).
+const cache = new Map<string, string>();
+function breakable(word: string): string {
+  let soft = SOFT.get(word) ?? cache.get(word);
+  if (soft === undefined) cache.set(word, (soft = syllableBreaks(word)));
+  return soft;
+}
 
 // A word's width on one line in an element's font (as the element's text is drawn).
 let pen: CanvasRenderingContext2D | null | undefined;
@@ -36,12 +105,19 @@ export function useHyphenated<T extends HTMLElement>(text: string): [RefObject<T
   const [wide, setWide] = useState('');
   useLayoutEffect(() => {
     const el = ref.current;
-    const words = [...new Set(text.match(WORD) ?? [])].filter(w => SOFT.has(w));
-    if (!el || !words.length) return;
+    // Each word that can break, with the longest run it is part of in the text.
+    const runs = new Map<string, string>();
+    for (const [run, word] of text.matchAll(RUN)) {
+      if (breakable(word) !== word && run.length > (runs.get(word)?.length ?? 0)) runs.set(word, run);
+    }
+    if (!el || !runs.size) {
+      setWide('');
+      return;
+    }
     const measure = () => {
       const cs = getComputedStyle(el);
       const line = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      setWide(words.filter(w => lineWidth(w, cs) > line - 0.5).join(' '));
+      setWide([...runs].filter(([, run]) => lineWidth(run, cs) > line - 0.5).map(([w]) => w).join(' '));
     };
     measure();
     const resized = new ResizeObserver(measure);
@@ -53,5 +129,5 @@ export function useHyphenated<T extends HTMLElement>(text: string): [RefObject<T
     };
   }, [text]);
   const soft = new Set(wide.split(' '));
-  return [ref, text.replace(WORD, w => (soft.has(w) && SOFT.get(w)) || w)];
+  return [ref, text.replace(WORD, w => (soft.has(w) ? breakable(w) : w))];
 }
