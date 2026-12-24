@@ -32,7 +32,11 @@ const fs = require('fs');
 //   48px arrows, not the narrow bars;
 // - no word split without a hyphen at 170-200% text on 320-360 wide phones: Home's greeting at each
 //   time of day, its featured practice, a done practice's card (Home and the Toolbox), the titles of
-//   the person's own meditations; the Toolbox's count follows its filter ('3 of 14 practices');
+//   the person's own meditations (with 's too, "Tomor-row's", at 320-393 wide and 150-200%), and the
+//   player's title over the words; the Toolbox's count follows its filter ('3 of 14 practices'), its
+//   line keeping one height, so the chips and the list never move under the finger as a filter is
+//   tapped at large text; Meditate's 'Anything to include or leave out?' wraps and grows, its example
+//   and a long note whole at 100-200% text on 320-412 wide phones;
 // - the tab bar: four equal tabs at normal and 130% text;
 // - Check-in history: by month, with a summary, 60 at a time; at 200% the part that stays at the top
 //   is one short line; 'Go to a month' reaches an older month at once, and once the picker has
@@ -1656,14 +1660,190 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     check("at 100% text a done practice's tick is 6px before its title, as before", gap !== null && Math.abs(gap - 6) < 0.6, `${gap}px`);
   }
 
+  // ── The titles of the person's own meditations with a possessive ("Calm Before Tomorrow's
+  //    Presentation", 'Yesterday’s' with a curly apostrophe) break with a hyphen, not 'Tomorrow'|s', on
+  //    the Meditate list at 320-393 wide and 150-200% text in Android's fonts (all of them shown), and
+  //    so does the player's title over the words ('Disap-pointment', not 'Disappointmen|t'): at 320x640
+  //    and 360x780 at 150-200%, with the words scrolled to the top, and at 412x915 at 200%. A word
+  //    that fits on a line of its own is never hyphenated.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const { breaks } = require('./word-breaks.cjs');
+    const TITLES = ["Calm Before Tomorrow's Presentation", 'Letting Go of Yesterday’s Argument', "Hearing Somebody's Criticism",
+      "When Everything's Too Much", "Grandmother's Kitchen", 'Making Peace With Disappointment', 'Meeting Embarrassment Gently'];
+    const MEDS = TITLES.map((title, i) => meditation(30 + i, { title, createdAt: new Date(Date.UTC(2026, 10, 25 - i)).toISOString() }));
+    const PLAYED = [TITLES[0], TITLES[1], TITLES[5], TITLES[6], C.MEDITATIONS[1].title];
+    const runs = [];
+    for (const w of [320, 340, 360, 393]) for (const text of [1.5, 1.6, 1.7, 1.8, 1.9, 2]) runs.push({ w, h: 640, text, list: true });
+    for (const [w, h] of [[320, 640], [360, 780]]) for (const text of [1.5, 1.6, 1.7, 1.8, 1.9, 2]) runs.push({ w, h, text, played: PLAYED });
+    runs.push({ w: 412, h: 915, text: 2, played: [TITLES[5]] });
+    const split = [], over = [], missed = [];
+    let words = 0, hyphenated = 0, possessive = 0, inPlayer = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, { seed: { storage: { 'ac-settings': C.PHONE, 'ac-meditations': [...MEDS, ...C.MEDITATIONS] } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${r.w}x${r.h} ${Math.round(r.text * 100)}% (Android fonts)`;
+      const judge = (screen, list) => {
+        for (const b of list) {
+          words++;
+          if (b.shown.includes('-|')) hyphenated++;
+          if (/['’]s/.test(b.shown) && b.shown.includes('-|')) possessive++;
+          if (screen !== 'Meditate') inPlayer++;
+          if (b.bare) split.push(`${where}, ${screen}: '${b.shown}' (a line ${b.line}px)`);
+          if (b.fits) over.push(`${where}, ${screen}: '${b.shown}' hyphenated, but it fits on a line (${b.line}px)`);
+        }
+      };
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tab('Meditate');
+        await s.tap(page.getByRole('button', { name: /^Show all/ }), 'Show all');
+        await s.wait(250);
+        if (r.list) {
+          const shown = await page.locator('.saved-med .exercise-card-title').count();
+          if (shown < MEDS.length + C.MEDITATIONS.length) missed.push(`${where}: ${shown} titles on the list`);
+          judge('Meditate', await page.evaluate(breaks, '.saved-med .exercise-card-title'));
+          if (r.w === 320 && r.text === 1.8) await page.locator('.saved-med').first().screenshot({ path: `${OUT}/t15-possessive-320-180.png` });
+        }
+        for (const t of r.played || []) {
+          // The row by its title as written (the title shown may have soft hyphens in it).
+          const i = await page.locator('.saved-med-main').evaluateAll((rows, t) => rows.findIndex(e => e.textContent.replace(/\u00AD/g, '').includes(t)), t);
+          await s.tap(page.locator('.saved-med-main').nth(i), t);
+          await page.locator('.player-title').waitFor();
+          await s.wait(300);
+          await page.evaluate(() => { document.querySelector('.player-body').scrollTop = 0; });
+          await s.wait(100);
+          judge(`the player's title ('${t}')`, await page.evaluate(breaks, '.player-title'));
+          if (r.w === 412 && t === TITLES[5]) await page.screenshot({ path: `${OUT}/t15-player-title-412-200.png` });
+          await s.tap(page.getByRole('button', { name: 'Close meditation' }), 'Close meditation');
+          await s.wait(300);
+        }
+      } catch (e) {
+        split.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("the person's own meditation titles with 's (\"Tomorrow's\", 'Yesterday’s'), on the Meditate list at 320-393 wide and 150-200% text and in the player's title at 320x640, 360x780 (150-200%) and 412x915 (200%), in Android's fonts: no word split without a hyphen ('Tomorrow'|s', 'Disappointmen|t')",
+      split.length === 0 && missed.length === 0 && possessive >= 20 && inPlayer >= 20, [`${words} words broken, ${hyphenated} with a hyphen, ${possessive} with 's, ${inPlayer} in the player`, ...missed.slice(0, 2), ...split.slice(0, 5)].join('; '));
+    check('… and a word that fits on a line of its own is not hyphenated there', over.length === 0, over.slice(0, 4).join('; '));
+  }
+
+  // ── Meditate's 'Anything to include or leave out?' (with an API key saved) wraps and grows, as the
+  //    exercises' short answers do: one line tall at normal text size as the text field it was, its
+  //    example whole, a long note whole on as many lines as it takes, nothing out of sight sideways,
+  //    at 320, 360 and 412 wide and 100%, 130% and 200% text, in Android's fonts and the test
+  //    browser's, and where the browser cannot size a field to its words (sized by script). The note is
+  //    kept as written when the app is opened again; Enter puts the keyboard away and a pasted line
+  //    break becomes a space.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const NOTE = 'no counting breaths; mention the sea and the sound of rain on a window, and no bells at the end';
+    const runs = [];
+    for (const [w, h] of [[320, 640], [360, 640], [412, 915]]) for (const text of [1, 1.3, 2]) for (const android of [true, false]) runs.push({ w, h, text, android });
+    runs.push({ w: 360, h: 640, text: 2, android: true, script: true }, { w: 320, h: 640, text: 1, android: false, script: true });
+    const wrong = [];
+    let grown = 0;
+    const field = page => page.locator('#med-notes').evaluate(e => {
+      const r = e.getBoundingClientRect();
+      const probe = document.createElement('input');
+      probe.className = e.className.replace('answer-field', '');
+      probe.style.cssText = 'position: absolute; visibility: hidden; left: 0; top: 0';
+      e.parentElement.appendChild(probe);
+      const one = probe.getBoundingClientRect().height;
+      probe.remove();
+      let sideways = e.scrollWidth > e.clientWidth + 1 || e.scrollLeft > 0, cut = e.scrollHeight > e.clientHeight + 1;
+      if (!e.value) {
+        // Its placeholder, as what is written in a copy of it the same size (a field's own scroll size
+        // can leave its placeholder out).
+        const copy = e.cloneNode();
+        copy.value = e.placeholder;
+        copy.style.cssText = `position: absolute; visibility: hidden; left: 0; top: 0; width: ${e.offsetWidth}px; height: ${e.offsetHeight}px; field-sizing: fixed`;
+        e.parentElement.appendChild(copy);
+        sideways = sideways || copy.scrollWidth > copy.clientWidth + 1;
+        cut = cut || copy.scrollHeight > copy.clientHeight + 1;
+        copy.remove();
+      }
+      return { tag: e.tagName, h: Math.round(r.height * 10) / 10, one: Math.round(one * 10) / 10, sideways, cut, right: Math.round(r.right), vw: innerWidth, value: e.value, hint: e.enterKeyHint };
+    });
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, { seed: { storage: { 'ac-settings': { ...C.PHONE, anthropicKey: 'sk-ant-api03-layout-test' } } } });
+      if (r.android) await c.page.addInitScript(AF.init, AF.css);
+      if (r.script) {
+        await c.page.addInitScript(() => {
+          const supports = CSS.supports.bind(CSS);
+          CSS.supports = (...a) => (/field-sizing/.test(a.join(' ')) ? false : supports(...a));
+          const add = () => { const st = document.createElement('style'); st.textContent = '.answer-field { field-sizing: fixed !important; }'; document.head.appendChild(st); };
+          if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
+        });
+      }
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${r.w}x${r.h} ${Math.round(r.text * 100)}%${r.android ? ' (Android fonts)' : ''}${r.script ? ' (sized by script)' : ''}`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tab('Meditate');
+        await s.wait(150);
+        const empty = await field(page);
+        if (empty.tag !== 'TEXTAREA' || empty.hint !== 'done') wrong.push(`${where}: a ${empty.tag} (Enter key '${empty.hint}'), not a field that wraps`);
+        if (empty.sideways || empty.cut) wrong.push(`${where}: its example is cut (${empty.sideways ? 'sideways' : 'below'})`);
+        if (r.text === 1 && Math.abs(empty.h - empty.one) > 1) wrong.push(`${where}: empty, ${empty.h}px tall, not one line as a text field (${empty.one}px)`);
+        await page.locator('#med-notes').fill(NOTE);
+        await s.wait(100);
+        const full = await field(page);
+        if (full.sideways || full.cut) wrong.push(`${where}: the note is cut (${full.sideways ? 'sideways' : 'below'}, ${full.h}px tall)`);
+        if (full.right > full.vw) wrong.push(`${where}: runs off the screen (${full.right} > ${full.vw})`);
+        if (full.h > empty.h + 1) grown++;
+        else wrong.push(`${where}: a long note does not wrap onto more lines (${full.h}px, empty ${empty.h}px)`);
+        if (r.w === 360 && r.text === 2 && r.android && !r.script) await page.locator('#med-notes').screenshot({ path: `${OUT}/t16-med-notes-360-200.png` });
+        await s.wait(400); // the settings are saved
+        await page.reload();
+        await page.waitForSelector('.app');
+        await s.tab('Meditate');
+        await s.wait(150);
+        const again = await field(page);
+        if (again.value !== NOTE || again.cut || again.sideways || Math.abs(again.h - full.h) > 1) wrong.push(`${where}: opened again, '${again.value}', ${again.h}px tall (was ${full.h}px)`);
+        if (r.w === 360 && r.text === 1 && r.android && !r.script) {
+          const f = page.locator('#med-notes');
+          await f.fill('no bells\nat the end');
+          if (await f.inputValue() !== 'no bells at the end') wrong.push(`${where}: a pasted line break kept: ${JSON.stringify(await f.inputValue())}`);
+          await f.focus();
+          await page.keyboard.press('End');
+          await page.keyboard.press('Enter');
+          await s.wait(100);
+          const after = await page.evaluate(() => ({ focused: document.activeElement && document.activeElement.id, value: document.getElementById('med-notes').value }));
+          if (after.value !== 'no bells at the end' || after.focused === 'med-notes') wrong.push(`${where}: Enter: ${JSON.stringify(after)}`);
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("Meditate's 'Anything to include or leave out?' at 100-200% text on 320-412 wide phones (Android's fonts and the test browser's, and sized by script): one line tall at normal size, its example whole, a long note whole on as many lines as it takes and nothing out of sight sideways, kept as written; Enter adds no line",
+      wrong.length === 0 && grown === runs.length, [`${runs.length} phones, ${grown} grew`, ...wrong.slice(0, 6)].join('; '));
+  }
+
   // ── The Toolbox's count says how many practices the filter shows: '3 of 14 practices' with a
-  //    filter on, '14 ACT-based practices' for All.
+  //    filter on, '14 ACT-based practices' for All, as it is seen (not the unseen copy of the All
+  //    text that keeps the line's height) and as it is read out (aria-live, the same words).
   {
     const page = await open(browser, {}, errors);
     await tab(page, 'Toolbox');
     const wrong = [];
     const all = await page.locator('.toolbox-list .exercise-card').count();
-    const sub = () => page.locator('.toolbox-sub').textContent();
+    const sub = async () => {
+      const seen = (await page.locator('.toolbox-sub').innerText()).trim();
+      const said = (await page.locator('.toolbox-sub [aria-live]').textContent()).trim();
+      return seen === said ? seen : `seen '${seen}', read out '${said}'`;
+    };
     if (await sub() !== `${all} ACT-based practices`) wrong.push(`All: '${await sub()}' over ${all}`);
     const chips = page.locator('.filter-chip');
     for (let i = 1; i < await chips.count(); i++) {
@@ -1674,9 +1854,80 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     }
     await chips.first().click();
     if (await sub() !== `${all} ACT-based practices`) wrong.push(`All again: '${await sub()}'`);
-    const live = await page.locator('.toolbox-sub').getAttribute('aria-live');
-    check("the Toolbox's count follows the filter: '3 of 14 practices' with one on, '14 ACT-based practices' for All, and is read out when it changes", wrong.length === 0 && all === 14 && live === 'polite', wrong.join('; ') || `${all} cards, aria-live ${live}`);
+    const live = await page.locator('.toolbox-sub [aria-live]').getAttribute('aria-live');
+    const unseen = await page.locator('.toolbox-sub [aria-hidden="true"]').evaluateAll(els => els.every(e => getComputedStyle(e).visibility === 'hidden'));
+    check("the Toolbox's count follows the filter: '3 of 14 practices' with one on, '14 ACT-based practices' for All, and is read out when it changes", wrong.length === 0 && all === 14 && live === 'polite' && unseen, wrong.join('; ') || `${all} cards, aria-live ${live}, copy hidden ${unseen}`);
     await page.close();
+  }
+
+  // ── The Toolbox's chips and list stay put when a filter is tapped: at large text on a narrow phone
+  //    '14 ACT-based practices' takes two lines where '3 of 14 practices' takes one, and the line
+  //    keeps the taller height, so the chip row's top and the first card's top do not move as each
+  //    category is tapped and then All (real touchscreen taps), and a quick second tap 300ms after
+  //    'Breathe', where All is, takes All, not the card that would have moved under it. 320, 340 and
+  //    360 wide at 170-200% text in Android's fonts, and at 175% and 200% in the test browser's.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const runs = [];
+    for (const w of [320, 340, 360]) {
+      for (const text of [1.7, 1.75, 1.8, 1.9, 2]) runs.push({ w, text, android: true });
+      for (const text of [1.75, 2]) runs.push({ w, text, android: false });
+    }
+    const moved = [];
+    let taps = 0, twoLines = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: 640, text: r.text }, {});
+      if (r.android) await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${r.w}x640 ${Math.round(r.text * 100)}%${r.android ? ' (Android fonts)' : ''}`;
+      const at = () => page.evaluate(() => {
+        const top = sel => Math.round(document.querySelector(sel).getBoundingClientRect().top * 10) / 10;
+        const sub = document.querySelector('.toolbox-sub [aria-live]') || document.querySelector('.toolbox-sub');
+        return { chips: top('.filter-scroll'), card: top('.toolbox-list .exercise-card'), said: sub.textContent, lines: Math.round(sub.getBoundingClientRect().height / parseFloat(getComputedStyle(sub).lineHeight)) };
+      });
+      const tapOn = async loc => { const b = await loc.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); return b; };
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tab('Toolbox');
+        await s.wait(200);
+        const start = await at();
+        if (start.lines >= 2) twoLines++;
+        const chips = page.locator('.filter-chip');
+        const n = await chips.count();
+        for (let i = 1; i <= n; i++) {
+          const chip = chips.nth(i % n); // each category, then All
+          await chip.scrollIntoViewIfNeeded();
+          await tapOn(chip);
+          await s.wait(150);
+          taps++;
+          const now = await at();
+          if (Math.abs(now.chips - start.chips) > 0.5 || Math.abs(now.card - start.card) > 0.5) {
+            moved.push(`${where}: after '${(await chip.textContent()).trim()}' ('${now.said}') the chips moved ${Math.round((now.chips - start.chips) * 10) / 10}px, the first card ${Math.round((now.card - start.card) * 10) / 10}px`);
+          }
+        }
+        // A quick second tap where All was, just after 'Breathe'.
+        await page.locator('.filter-scroll').evaluate(e => { e.scrollLeft = 0; });
+        const allBox = await chips.first().boundingBox();
+        await tapOn(chips.nth(1));
+        await s.wait(300);
+        await page.touchscreen.tap(allBox.x + allBox.width / 2, allBox.y + allBox.height / 2);
+        await s.wait(400);
+        const opened = await page.locator('.exercise-overlay').count();
+        const back = await at();
+        if (opened || back.said !== '14 ACT-based practices') moved.push(`${where}: a second tap where All was ${opened ? 'opened a practice' : `left '${back.said}'`}`);
+        if (r.w === 320 && r.text === 2 && r.android) await page.screenshot({ path: `${OUT}/t14-toolbox-filter-320-200.png` });
+      } catch (e) {
+        moved.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("the Toolbox at 170-200% text on 320-360 wide phones (Android's fonts and the test browser's): tapping each category and then All moves neither the chips nor the first card, and a quick second tap where All was takes All",
+      moved.length === 0 && taps >= runs.length * 8 && twoLines >= 8, [`${runs.length} phones, ${taps} taps, the All text on two lines on ${twoLines}`, ...moved.slice(0, 5)].join('; '));
   }
 
   check('no page errors', errors.length === 0, errors.join('; '));

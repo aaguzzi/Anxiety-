@@ -3,6 +3,7 @@ import { ExerciseProps } from '../../types';
 import MainAction from '../MainAction';
 import CompletionScreen, { StepBar } from './CompletionScreen';
 import { useDraft } from './draft';
+import AnswerField from './AnswerField';
 
 // ─── 5-4-3-2-1 Grounding ──────────────────────────────
 const SENSES = [
@@ -66,25 +67,32 @@ export function Grounding54321({ onComplete }: ExerciseProps) {
             </div>
           </div>
           <div className="sense-inputs">
-            {Array.from({ length: s.count }, (_, ii) => (
-              <div className="sense-input-row" key={ii}>
-                <button
-                  type="button"
-                  className={`sense-check ${isDone(si, ii) ? 'done' : ''}`}
-                  onClick={() => toggleTick(si, ii)}
-                  aria-label={`Mark ${s.sense.toLowerCase()} item ${ii + 1} as noticed`}
-                  aria-pressed={isDone(si, ii)}
-                />
-                <input
-                  type="text"
-                  className={`sense-input ${inputs[si][ii].trim() ? 'filled' : ''}`}
-                  placeholder="Type it (optional)"
-                  aria-label={`Something you can ${s.sense.toLowerCase()}, ${ii + 1} of ${s.count} (optional)`}
-                  value={inputs[si][ii]}
-                  onChange={e => handleChange(si, ii, e.target.value)}
-                />
-              </div>
-            ))}
+            {Array.from({ length: s.count }, (_, ii) => {
+              // The next thing's field: the keyboard's key goes on to it, and is Done on the last.
+              const next = ii + 1 < s.count ? `sense-${si}-${ii + 1}` : si + 1 < SENSES.length ? `sense-${si + 1}-0` : null;
+              return (
+                <div className="sense-input-row" key={ii}>
+                  <button
+                    type="button"
+                    className={`sense-check ${isDone(si, ii) ? 'done' : ''}`}
+                    onClick={() => toggleTick(si, ii)}
+                    aria-label={`Mark ${s.sense.toLowerCase()} item ${ii + 1} as noticed`}
+                    aria-pressed={isDone(si, ii)}
+                  />
+                  {/* Wraps and grows at large text, so what is written and the example show whole. */}
+                  <AnswerField
+                    id={`sense-${si}-${ii}`}
+                    className={`sense-input ${inputs[si][ii].trim() ? 'filled' : ''}`}
+                    placeholder="Type it (optional)"
+                    aria-label={`Something you can ${s.sense.toLowerCase()}, ${ii + 1} of ${s.count} (optional)`}
+                    value={inputs[si][ii]}
+                    onValue={v => handleChange(si, ii, v)}
+                    enterKeyHint={next ? 'next' : 'done'}
+                    onEnter={next ? () => document.getElementById(next)?.focus() : undefined}
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
       ))}

@@ -18,6 +18,7 @@ export default function Toolbox({ onOpenExercise, completedToday }: Props) {
     ? exercises
     : exercises.filter(e => e.category === filter);
 
+  const all = `${exercises.length} ACT-based practices`;
   const categories = Object.entries(categoryMeta) as [Category, typeof categoryMeta[Category]][];
 
   return (
@@ -25,11 +26,17 @@ export default function Toolbox({ onOpenExercise, completedToday }: Props) {
       <div className="toolbox-header">
         <div className="tab-corner"><SosSpace /></div>
         <div className="toolbox-title">Toolbox</div>
-        {/* With a filter on, how many of them it shows ('3 of 14 practices'). */}
-        <div className="toolbox-sub" aria-live="polite">
-          {filter === 'all'
-            ? `${exercises.length} ACT-based practices`
-            : `${filtered.length} of ${exercises.length} practice${exercises.length !== 1 ? 's' : ''}`}
+        {/* With a filter on, how many of them it shows ('3 of 14 practices'), read out as it changes.
+            The line keeps the height of the All text whatever the filter (an unseen copy of it under
+            the words shown), so the chips and the list below never move under the finger: at large
+            text on a narrow phone the All text takes two lines where '3 of 14 practices' takes one. */}
+        <div className="toolbox-sub">
+          <span className="toolbox-sub-room" aria-hidden="true">{all}</span>
+          <span aria-live="polite">
+            {filter === 'all'
+              ? all
+              : `${filtered.length} of ${exercises.length} practice${exercises.length !== 1 ? 's' : ''}`}
+          </span>
         </div>
       </div>
 

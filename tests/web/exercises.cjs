@@ -16,7 +16,9 @@ const { chromium } = require('playwright');
 // Compass area's name is split without a hyphen at large text; Make Room's questions are words above their boxes,
 // in full at 200% text, and the written exercises' boxes are three lines tall at any text size; their short
 // answers (a thought, a story, where a feeling is, an intention) wrap and grow, one line tall at normal size,
-// the placeholder whole, and Enter adds no line (in Thought Labeling it notices the thought);
+// the placeholder whole, and Enter adds no line (in Thought Labeling it notices the thought), and so do
+// One Small Step's when and where, Grounding's things noticed and the thought for a leaf; no answer
+// field of the written exercises scrolls sideways with its placeholder or a long answer;
 // Leaves on a Stream shows the whole thought on its leaf; no exercise slides sideways at large text
 // or on a narrow phone; a closing screen opens at its top and counts the practice as soon as it
 // appears (so the round button counts it too), and at large text its Finish shows or the screen says
@@ -1655,15 +1657,17 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
 
 
   // ── The written exercises' short answers (Thought Labeling's thought, Name the Story's story,
-  //    Soften and Allow's where and what, Values Compass's intentions) wrap and grow: each is one line
+  //    Soften and Allow's where and what, Values Compass's intentions, One Small Step's when and where,
+  //    5-4-3-2-1 Grounding's things noticed, the thought for a leaf) wrap and grow: each is one line
   //    tall, as the text field it was, at normal text size; its placeholder is whole (on one line in
-  //    Android's fonts on 320-412 wide phones at 200%); a long answer shows whole, a line taller for
-  //    each line it wraps onto, nothing scrolled out of sight sideways, also where the browser cannot
-  //    size a field to its words (sized by script); it is kept, exactly as written, when the exercise
-  //    is left and opened again, and shows whole then. Enter never starts a new line: in Thought
-  //    Labeling it notices the thought, as before; in Values Compass it goes on to the next area's
-  //    intention, then puts the keyboard away; elsewhere it puts the keyboard away. A pasted line break
-  //    becomes a space.
+  //    Android's fonts on 320-412 wide phones at 200%, the first four); a long answer shows whole, a line
+  //    taller for each line it wraps onto, nothing scrolled out of sight sideways, also where the
+  //    browser cannot size a field to its words (sized by script); it is kept, exactly as written, when
+  //    the exercise is left and opened again, and shows whole then. Enter never starts a new line: in
+  //    Thought Labeling it notices the thought, as before; in Leaves on a Stream it puts the thought on
+  //    a leaf, as before, the keyboard staying up for the next; in Values Compass and Grounding it goes
+  //    on to the next field, then puts the keyboard away; elsewhere it puts the keyboard away. A pasted
+  //    line break becomes a space.
   {
     const C = require('../layout/capture.cjs');
     const AF = require('./android-fonts.cjs');
@@ -1673,7 +1677,12 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       'Soften and Allow': 'A tight band right across my chest and up into my throat',
       'Soften and Allow, describe': 'Heavy, grey, about the size of a fist, and pulsing',
       'Values Compass': 'I want to listen properly to the people I love, even when I am tired',
+      'One Small Step': 'Tomorrow at 9am at the library, before lunch, at the table by the window',
+      '5-4-3-2-1 Grounding': 'The blue mug on my desk with the chipped handle',
+      'Leaves on a Stream': 'I am going to mess this up and everyone will see I do not know what I am doing',
     };
+    // Whose placeholder is on one line at 200% in Android's fonts too (the others wrap there).
+    const SHORT_EXAMPLE = ['Thought Labeling', 'Name the Story', 'Soften and Allow', 'Soften and Allow, describe', 'Values Compass'];
     // The field's box against what is in it, and the height of a one-line text field with its class.
     const field = (page, sel) => page.locator(sel).first().evaluate(e => {
       const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
@@ -1698,6 +1707,9 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         await s.tap(s.ov().getByRole('button', { name: /^Continue with/ }));
         await s.wait(150);
       }],
+      ['One Small Step', '#oss-when', async () => {}],
+      ['5-4-3-2-1 Grounding', '.sense-input', async () => {}],
+      ['Leaves on a Stream', '.thought-input', async () => {}],
     ];
     const runs = [];
     for (const [w, h, text] of [[320, 640, 2], [360, 640, 2], [412, 915, 2], [320, 640, 1.3], [360, 640, 1]]) {
@@ -1714,7 +1726,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         await c.page.addInitScript(() => {
           const supports = CSS.supports.bind(CSS);
           CSS.supports = (...a) => (/field-sizing/.test(a.join(' ')) ? false : supports(...a));
-          const add = () => { const st = document.createElement('style'); st.textContent = '.label-input, .intention-input { field-sizing: fixed !important; }'; document.head.appendChild(st); };
+          const add = () => { const st = document.createElement('style'); st.textContent = '.answer-field { field-sizing: fixed !important; }'; document.head.appendChild(st); };
           if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
         });
       }
@@ -1733,7 +1745,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
           checked++;
           if (empty.tag !== 'TEXTAREA') wrong.push(`${at}: a ${empty.tag}, not a field that wraps`);
           if (empty.cut) wrong.push(`${at}: the placeholder '${empty.ph}' is cut`);
-          if (Math.abs(empty.h - empty.one) > 1 && (r.text === 1 || (r.android && r.text === 2)))
+          if (Math.abs(empty.h - empty.one) > 1 && (r.text === 1 || (r.android && r.text === 2 && SHORT_EXAMPLE.includes(name))))
             wrong.push(`${at}: empty, ${empty.h}px tall, not one line as a text field (${empty.one}px)`);
           const input = s.ov().locator(sel).first();
           await input.fill(LONG[name]);
@@ -1746,7 +1758,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
           if (r.w === 360 && r.text === 2 && r.android && !r.script && name === 'Values Compass') await page.screenshot({ path: `${OUT}/e11-values-intention-360-200.png` });
           if (r.w === 360 && r.text === 2 && r.android && !r.script && name === 'Thought Labeling') await page.screenshot({ path: `${OUT}/e11-thought-360-200.png` });
           // Kept as written, and whole, when opened again.
-          if (name === 'Thought Labeling' || name === 'Values Compass' || name === 'Soften and Allow, describe') {
+          if (['Thought Labeling', 'Values Compass', 'Soften and Allow, describe', 'One Small Step', '5-4-3-2-1 Grounding', 'Leaves on a Stream'].includes(name)) {
             await s.tap(s.ov().locator('.back-btn'), 'Close exercise');
             await s.wait(300);
             await s.openExercise(title);
@@ -1769,12 +1781,16 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
             await page.keyboard.press('End');
             await page.keyboard.press('Enter');
             await s.wait(150);
-            const after = await page.evaluate(() => ({ focused: document.activeElement && document.activeElement.id, cls: document.activeElement && document.activeElement.className, hint: [...document.querySelectorAll('.exercise-modal textarea')].map(t => t.enterKeyHint) }));
+            const after = await page.evaluate(sel => {
+              const field = document.querySelector(`.exercise-modal ${sel}`);
+              return { focused: document.activeElement && document.activeElement.id, still: document.activeElement === field, own: field.enterKeyHint,
+                hint: [...document.querySelectorAll('.exercise-modal .answer-field')].map(t => t.enterKeyHint) };
+            }, sel);
             if (name === 'Thought Labeling') {
               const noticed = await s.ov().getByText('Step 1').count() > 0;
               if (!noticed) wrong.push(`${at}: Enter did not notice the thought`);
               if (await input.inputValue() !== 'My answer') wrong.push(`${at}: Enter changed the thought: ${JSON.stringify(await input.inputValue())}`);
-              if (after.hint[0] !== 'done') wrong.push(`${at}: the keyboard's key is '${after.hint[0]}', not Done`);
+              if (after.own !== 'done') wrong.push(`${at}: the keyboard's key is '${after.own}', not Done`);
             } else if (name === 'Values Compass') {
               if (await input.inputValue() !== 'My answer') wrong.push(`${at}: Enter added a line: ${JSON.stringify(await input.inputValue())}`);
               if (after.focused !== 'intention-health') wrong.push(`${at}: Enter went to '${after.focused}', not the next intention`);
@@ -1784,10 +1800,23 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
               await s.wait(100);
               const last = await page.evaluate(() => ({ focused: document.activeElement && document.activeElement.tagName, value: document.getElementById('intention-health').value }));
               if (last.value !== 'Walk' || last.focused === 'TEXTAREA') wrong.push(`${at}: Enter on the last intention: ${JSON.stringify(last)}`);
+            } else if (name === 'Leaves on a Stream') {
+              const leaf = await s.ov().locator('.leaf', { hasText: 'My answer' }).count();
+              if (!leaf) wrong.push(`${at}: Enter did not put the thought on a leaf`);
+              if (await input.inputValue() !== '' || !after.still) wrong.push(`${at}: after Enter the field holds ${JSON.stringify(await input.inputValue())}${after.still ? '' : ' and the keyboard went away'}`);
+              if (after.own !== 'done') wrong.push(`${at}: the keyboard's key is '${after.own}', not Done`);
+            } else if (name === '5-4-3-2-1 Grounding') {
+              if (await input.inputValue() !== 'My answer') wrong.push(`${at}: Enter added a line: ${JSON.stringify(await input.inputValue())}`);
+              if (after.focused !== 'sense-0-1') wrong.push(`${at}: Enter went to '${after.focused}', not the next thing`);
+              if (after.hint.length !== 15 || after.hint.slice(0, 14).some(h => h !== 'next') || after.hint[14] !== 'done') wrong.push(`${at}: the keyboard's keys are ${after.hint.join(',')}, not next then done`);
+              await page.locator('#sense-4-0').focus();
+              await page.keyboard.press('Enter');
+              await s.wait(100);
+              if (await page.evaluate(() => document.activeElement && document.activeElement.tagName) === 'TEXTAREA') wrong.push(`${at}: Enter on the last thing left the keyboard up`);
             } else {
               if (await input.inputValue() !== 'My answer') wrong.push(`${at}: Enter added a line: ${JSON.stringify(await input.inputValue())}`);
-              if (after.cls && /label-input/.test(after.cls)) wrong.push(`${at}: Enter left the keyboard up`);
-              if (after.hint[0] !== 'done') wrong.push(`${at}: the keyboard's key is '${after.hint[0]}', not Done`);
+              if (after.still) wrong.push(`${at}: Enter left the keyboard up`);
+              if (after.own !== 'done') wrong.push(`${at}: the keyboard's key is '${after.own}', not Done`);
             }
             // Enter with nothing written notices nothing.
             if (name === 'Thought Labeling') {
@@ -1813,8 +1842,94 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     };
     let next = 0;
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
-    check("the written exercises' short answers, at 100-200% text on 320-412 wide phones, in the test fonts and Android's, and where the field is sized by script: one line tall at normal size as before, the placeholder whole, a long answer whole on as many lines as it takes, kept as written when opened again; Enter adds no line (it notices the thought in Thought Labeling, goes on to the next intention in Values Compass)",
+    check("the written exercises' short answers (One Small Step's when and where, Grounding's things and the thought for a leaf too), at 100-200% text on 320-412 wide phones, in the test fonts and Android's, and where the field is sized by script: one line tall at normal size as before, the placeholder whole, a long answer whole on as many lines as it takes, kept as written when opened again; Enter adds no line (it notices the thought in Thought Labeling, puts the thought on a leaf, goes on to the next field in Values Compass and Grounding)",
       wrong.length === 0 && grown >= checked * 0.6, [`${checked} fields, ${grown} grew`, ...wrong.slice(0, 6)].join('; '));
+  }
+
+  // ── No answer field in the written exercises scrolls sideways, with its placeholder or with a long
+  //    answer: every field of Thought Labeling, Name the Story, Make Room (each step), Soften and Allow
+  //    (both), Coming Back to Now, One Small Step, Values Compass, 5-4-3-2-1 Grounding and Leaves on a
+  //    Stream, at 320, 360 and 412 wide and 100%, 130% and 200% text, in Android's fonts and the test
+  //    browser's: what is in it wraps inside it, and it stays on the screen.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const LONG = 'Tomorrow morning before work, at the kitchen table by the window, with a cup of tea and my phone in another room';
+    const next = async s => { await s.ov().getByRole('button', { name: /^Next:/ }).evaluate(e => e.click()); await s.wait(150); };
+    // Each exercise: how to reach each screen with fields after the first (the fields on it are written in first).
+    const FLOWS = [
+      ['Thought Labeling', []],
+      ['Name the Story', []],
+      ['Make Room', [next, next, next]],
+      ['Soften and Allow', [async s => { await s.tap(s.btn('I found it', s.ov())); await s.wait(150); }]],
+      ['Coming Back to Now', []],
+      ['One Small Step', []],
+      ['Values Compass', [], async s => {
+        for (const d of ['Relationships', 'Health']) await s.tap(s.ov().locator('.domain-card', { hasText: d }), d);
+        await s.tap(s.ov().getByRole('button', { name: /^Continue with/ }));
+        await s.wait(150);
+      }],
+      ['5-4-3-2-1 Grounding', []],
+      ['Leaves on a Stream', []],
+    ];
+    // Each field: whether what is in it, or its placeholder (in a copy of it, as what is written: a
+    // field's own scroll width leaves its placeholder out), goes out of sight sideways.
+    const fields = (page, when) => page.evaluate(when => [...document.querySelectorAll('.exercise-modal textarea, .exercise-modal input[type="text"], .exercise-modal input:not([type])')].map(e => {
+      const r = e.getBoundingClientRect();
+      let sideways = e.scrollWidth > e.clientWidth + 1 || e.scrollLeft > 0;
+      if (!e.value) {
+        const copy = e.cloneNode();
+        copy.value = e.placeholder;
+        copy.style.cssText = `position: absolute; visibility: hidden; left: 0; top: 0; width: ${e.offsetWidth}px`;
+        e.parentNode.appendChild(copy);
+        sideways = sideways || copy.scrollWidth > copy.clientWidth + 1;
+        copy.remove();
+      }
+      return { what: e.id || e.getAttribute('aria-label') || e.className.split(' ').filter(c => c !== 'answer-field')[0], tag: e.tagName, when,
+        sideways, off: r.right > innerWidth + 0.5 || r.left < -0.5 };
+    }), when);
+    const runs = [];
+    for (const [w, h] of [[320, 640], [360, 640], [412, 915]]) for (const text of [1, 1.3, 2]) for (const android of [true, false]) runs.push({ w, h, text, android });
+    const wrong = [];
+    let seen = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
+      if (r.android) await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${r.w}x${r.h} ${Math.round(r.text * 100)}%${r.android ? ' (Android fonts)' : ''}`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        for (const [title, then, first] of FLOWS) {
+          await s.openExercise(title);
+          if (first) await first(s);
+          for (let screen = 0; screen <= then.length; screen++) {
+            await s.wait(100);
+            const before = await fields(page, 'its placeholder');
+            if (!before.length) wrong.push(`${where}, ${title} screen ${screen + 1}: no field`);
+            const boxes = s.ov().locator('textarea, input[type="text"], input:not([type])');
+            for (let i = 0; i < await boxes.count(); i++) await boxes.nth(i).fill(LONG);
+            await s.wait(100);
+            const after = await fields(page, 'a long answer');
+            for (const f of [...before, ...after]) {
+              seen++;
+              if (f.sideways || f.off) wrong.push(`${where}, ${title}: '${f.what}' (${f.tag.toLowerCase()}) with ${f.when} ${f.sideways ? 'scrolls sideways' : 'runs off the screen'}`);
+            }
+            if (screen < then.length) await then[screen](s);
+          }
+          await s.tap(s.ov().locator('.back-btn'), 'Close exercise');
+          await s.wait(300);
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let at = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (at < runs.length) await one(runs[at++]); }));
+    check("no answer field of the nine written exercises (every step) scrolls sideways or runs off the screen, with its placeholder or a long answer, at 320, 360 and 412 wide and 100%, 130% and 200% text (Android's fonts and the test browser's)",
+      wrong.length === 0 && seen >= runs.length * 60, [`${seen} fields looked at`, ...wrong.slice(0, 6)].join('; '));
   }
 
   check('no page errors', errors.length === 0, errors.join('; '));

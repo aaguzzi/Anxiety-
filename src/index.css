@@ -722,6 +722,10 @@ html, body, #root {
   transition: border-color var(--transition);
 }
 
+/* Its words in the middle of its 44px at normal text size, as when it was a text field (a textarea
+   puts them at the top of its box): the room above and below them is what their line (1lh) leaves. */
+.sense-input { padding-block: max(10px, calc((44px - 3px - 1lh) / 2)); }
+
 .sense-input:focus { border-color: var(--cat-grounding); }
 .sense-input.filled {
   background: rgba(107, 158, 122, 0.07);
@@ -851,17 +855,6 @@ html, body, #root {
   outline: none;
   font-family: var(--font-sans);
   transition: border-color var(--transition);
-}
-
-/* A short written answer (AnswerField): one line tall, as a text field is, and taller by a line for
-   each line its words or its placeholder wrap onto, so all of it shows at any text size. */
-.label-input,
-.intention-input {
-  display: block;
-  line-height: normal;
-  resize: none;
-  overflow: hidden;
-  field-sizing: content;
 }
 
 .label-input:focus { border-color: var(--cat-defusion); }
@@ -1342,6 +1335,20 @@ html, body, #root {
 
 .form-input:focus { border-color: var(--cat-action); }
 
+/* A short written answer (AnswerField: an exercise's thought, story or intention, One Small Step's
+   when and where, what Grounding notices, the thought for a leaf, a meditation's notes): one line
+   tall, as the text field it looks like is, and taller by a line for each line its words or its
+   placeholder wrap onto, so all of it shows at any text size and width, nothing out of sight
+   sideways. Where the browser cannot size it (field-sizing), the field does it itself. */
+.answer-field {
+  display: block;
+  width: 100%;
+  line-height: normal;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+}
+
 /* ─── Questionnaire ───────────────────────────────── */
 .checkin-wrap {
   padding: 10px 24px 32px;
@@ -1712,11 +1719,18 @@ html, body, #root {
   margin-bottom: 4px;
 }
 
+/* The count, over an unseen copy of the All text in the same place (Toolbox.tsx): as tall as the
+   taller of the two, so the line never changes height when a filter is tapped. */
 .toolbox-sub {
   clear: left;
+  display: grid;
   font-size: 15px;
   color: var(--text-3);
 }
+
+.toolbox-sub > * { grid-area: 1 / 1; }
+
+.toolbox-sub-room { visibility: hidden; }
 
 .filter-scroll {
   display: flex;

@@ -8,6 +8,7 @@ import {
 import { DEFAULT_SOUND_VOLUME, playSounds, SOUND_LAYERS } from '../lib/sounds';
 import { clearPosition, savedPosition, savePosition } from '../lib/positions';
 import { estimateSeconds, splitSentences } from '../lib/meditationScript';
+import { useHyphenated } from '../hooks/useHyphenated';
 
 interface Props {
   meditation: Meditation;
@@ -24,6 +25,14 @@ interface Props {
 }
 
 type Status = 'preparing' | 'playing' | 'paused' | 'done' | 'error';
+
+/** The meditation's title over its words: a word wider than the line at large text breaks with a
+ *  hyphen ('Disap-pointment', 'Tomor-row's'), as on its row in the Meditate list; a piece still too
+ *  wide breaks anywhere (overflow-wrap). Its own element, made afresh with the words' area. */
+function PlayerTitle({ title }: { title: string }) {
+  const [ref, shown] = useHyphenated<HTMLDivElement>(title);
+  return <div className="player-title" ref={ref}>{shown}</div>;
+}
 
 function clock(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
@@ -610,6 +619,9 @@ export default function MeditationPlayer({
     const resized = new ResizeObserver(() => placeRef.current());
     resized.observe(body);
     resized.observe(caption);
+    // The title too: its lines can change after a render here (its long words given their breaks).
+    const title = body.querySelector('.player-title');
+    if (title) resized.observe(title);
     const events = ['touchmove', 'wheel', 'keydown'] as const;
     events.forEach(e => body.addEventListener(e, mine, { passive: true }));
     body.addEventListener('scroll', onScroll, { passive: true });
@@ -704,7 +716,7 @@ export default function MeditationPlayer({
 
         {/* The words scroll in their own area; the controls are below it and never move. */}
         <div className="player-body" key="body" ref={bodyRef}>
-          <div className="player-title">{meditation.title}</div>
+          <PlayerTitle title={meditation.title} />
           <div className="player-voice">
             {status === 'paused' ? 'Paused' : voiceName ? `Read by ${voiceName}` : '\u00a0'}
           </div>

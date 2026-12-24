@@ -5,6 +5,7 @@ import { BALANCES, ENDINGS, estimateSeconds, LENGTHS, POSITIONS, PRACTICES } fro
 import { STARTER_GROUPS, starterMeditations } from '../data/starterMeditations';
 import SosSpace from './SosSpace';
 import { useHyphenated } from '../hooks/useHyphenated';
+import AnswerField from './exercises/AnswerField';
 
 const IDEAS = [
   'Winding down before sleep',
@@ -306,15 +307,15 @@ export default function Meditate({
             <Choice title="End by bringing me" options={ENDINGS} value={setup.ending} disabled={busy} onPick={ending => set({ ending })} />
 
             <label className="settings-row-title mt-4 block" htmlFor="med-notes">Anything to include or leave out? (optional)</label>
-            <input
+            {/* One line at normal size on any phone, its example whole; wrapping and growing at large text. */}
+            <AnswerField
               id="med-notes"
-              type="text"
               className="form-input w-full mt-2"
-              placeholder="e.g. no counting breaths; mention the sea"
+              placeholder="e.g. no counting breaths"
               maxLength={200}
               value={setup.notes}
               disabled={busy}
-              onChange={e => set({ notes: e.target.value })}
+              onValue={notes => set({ notes })}
             />
 
             {error && !busy && <p className="form-error" role="alert">{error}</p>}

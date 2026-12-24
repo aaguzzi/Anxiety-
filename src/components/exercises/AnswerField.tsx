@@ -15,9 +15,10 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChan
  * field, and a line taller for each line its words wrap onto, so the whole answer, and the whole of
  * what it asks for before anything is written, shows at any text size and width. Enter never starts
  * a new line: it does what the keyboard's key says (enterKeyHint). A line break that is pasted in
- * becomes a space, so the answer is kept as one line, as a text field keeps it.
+ * becomes a space, so the answer is kept as one line, as a text field keeps it. It looks as the field
+ * it replaces (its own class: .label-input, .form-input and the like); .answer-field makes it grow.
  */
-export default function AnswerField({ value, onValue, onEnter, onKeyDown, ...rest }: Props) {
+export default function AnswerField({ value, onValue, onEnter, onKeyDown, className, ...rest }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
@@ -58,6 +59,7 @@ export default function AnswerField({ value, onValue, onEnter, onKeyDown, ...res
       rows={1}
       enterKeyHint="done"
       {...rest}
+      className={className ? `answer-field ${className}` : 'answer-field'}
       value={value}
       onChange={e => onValue(e.target.value.replace(/\r\n?|\n/g, ' '))}
       onKeyDown={keyDown}

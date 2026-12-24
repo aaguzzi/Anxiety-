@@ -2,6 +2,7 @@ import { useState, useRef, useLayoutEffect } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen from './CompletionScreen';
 import { useDraft } from './draft';
+import AnswerField from './AnswerField';
 
 interface Leaf {
   id: number;
@@ -106,14 +107,15 @@ export default function LeavesOnStream({ onComplete }: ExerciseProps) {
       </div>
 
       <div className="thought-input-row">
-        <input
-          type="text"
+        {/* Wraps and grows at large text, so the thought and the example show whole (AnswerField);
+            Enter places it on a leaf, and the keyboard stays up for the next. */}
+        <AnswerField
           className="thought-input"
           placeholder="Type a thought…"
           aria-label="A thought to place on a leaf"
           value={thought}
-          onChange={e => setThought(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && addLeaf()}
+          onValue={setThought}
+          onEnter={addLeaf}
         />
         <button className="thought-add-btn" onClick={addLeaf} aria-label="Add leaf">
           +

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
+import AnswerField from './AnswerField';
 
 export default function OneSmallStep({ onComplete }: ExerciseProps) {
   const [form, setForm] = useDraft('form', {
@@ -99,14 +100,14 @@ export default function OneSmallStep({ onComplete }: ExerciseProps) {
         <div className="form-group">
           <label className="form-label" htmlFor="oss-when">When and where will you do it?</label>
           <div className="form-hint" id="oss-when-hint">Deciding exactly when and where makes it easier to follow through.</div>
-          <input
+          {/* One line at normal size on any phone, its example whole; wrapping and growing at large text. */}
+          <AnswerField
             id="oss-when"
             aria-describedby="oss-when-hint"
-            type="text"
             className="form-input"
-            placeholder="e.g. Today at 3pm, at my desk, before checking email..."
+            placeholder="e.g. Today at 3pm, at my desk"
             value={form.when}
-            onChange={e => update('when', e.target.value)}
+            onValue={v => update('when', v)}
           />
         </div>
       </div>
