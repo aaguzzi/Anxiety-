@@ -6,9 +6,10 @@ const path = require('path');
 // 'as written' text as Settings' 'Will dial'; anything else in the field gives no call link, only
 // "Your trusted contact's number can't be called from here yet. Fix it in Settings." and no other
 // warning; with no number, the tip to add one. In Settings, 'Will dial' or what to change, read out
-// with the field, and the number the field holds on a 'Keep only …' button (two for two numbers,
-// none for keypad letters or hours): tapping it puts that number in the field, 'Will dial' shows it
-// and takes the focus, and Get help then calls it. All inside the card at 320 and 360 wide at 100%
+// with the field, and the number the field holds on a 'Keep only …' button where it leaves no doubt
+// which digits are the number (two for two numbers; none where a digit would be left out, a group
+// may be the note's, or for keypad letters or hours): tapping it puts that number in the field,
+// 'Will dial' shows it and takes the focus, and Get help then calls it. All inside the card at 320 and 360 wide at 100%
 // and 200% text, a long number, two buttons and the longest message included. Also:
 // every SOS step fits the screen at 200% text on a 320/360-wide phone (no sideways panning, the
 // breathing circle and 988 on the first screen, 'Get help' a full-size target apart from 'Skip', each
@@ -1192,21 +1193,33 @@ const sosStep = page => page.evaluate(() => {
   const GET_HELP_TIP = "Tip: add a trusted contact in Settings so they're one tap away here.";
   for (const [saved, href, said, keep = [], verb = 'Keep only'] of [
     // [as saved, tel: link (null: not dialled), 'Will dial: …' or what Settings says, the numbers on its buttons]
+    // (A button only where no digit of the field is left out and no group of the number may be the
+    // note's: '211 (United Way)', 'Mum (02) 9876 5432'; none for '116 123 (24/7)' or '… Maman'.)
     ['211 (United Way)', null, noteSay(), ['211']],
-    ['116 123 (24/7)', null, noteSay(), ['116 123']],
-    ['416-555-0199 24x7', null, noteSay(), ['416-555-0199']],
-    ['06 12 34 56 78 x12', null, noteSay(true), ['06 12 34 56 78']],
-    ['(11) 3456-7890 ramal 2041', null, noteSay(true), ['(11) 3456-7890']],
+    ['Mum (02) 9876 5432', null, noteSay(), ['(02) 9876 5432']],
+    ['Cell #416-555-0199', null, noteSay(), ['416-555-0199']],
+    ['Lifeline 13 11 14', null, noteSay(), ['13 11 14']],
+    ['416-555-0199 ext 2041#', null, DIAL_SAYS.ext, ['416-555-0199 ext 2041']],
+    ['116 123 (24/7)', null, noteSay()],
+    ['416-555-0199 24x7', null, noteSay()],
+    ['06 12 34 56 78 Maman', null, noteSay()],
+    ['416 555 0199 24 hours', null, noteSay()],
+    ['06 12 34 56 78 x12', null, noteSay(true)],
+    ['(11) 3456-7890 ramal 2041', null, noteSay(true)],
     ['416-555-0199 9-5', null, hoursSay('9-5')],
-    ['416-555-0199 ext 2041 24/7', null, DIAL_SAYS.ext, ['416-555-0199 ext 2041']],
+    ['416-555-0199 ext 2041 24/7', null, DIAL_SAYS.ext],
     ['1 800 273 Talk', null, noteSay(false, true)],
     ['1 800 4 A CHILD', null, noteSay(false, true)],
-    ['Call or text 988, 24/7', null, noteSay(), ['988']],
-    ['13 Park Rd, 0412 345 678', null, noteSay(), ['0412 345 678']],
+    ['1 800 273 Talk (8255)', null, noteSay(false, true)],
+    ['Call or text 988, 24/7', null, noteSay()],
+    ['13 Park Rd, 0412 345 678', null, noteSay()],
+    ['0 61 51/12 34 56 Maman', null, noteSay()],
     ['0412 345 678, 02 9876 5432', null, DIAL_SAYS.two, ['0412 345 678', '02 9876 5432']],
     ['0 61 51/12 34 56', null, DIAL_SAYS.slash, ['0 61 51 12 34 56'], 'Use'],
     ['416 555 0199 647 555 0123', null, DIAL_SAYS.long],
     ['0470/12.34.56', 'tel:0470123456', 'Will dial: 0470/12.34.56'],
+    ['0032 470/12.34.56', 'tel:0032470123456', 'Will dial: 0032 470/12.34.56'],
+    ['0049 6221/12345', 'tel:0049622112345', 'Will dial: 0049 6221/12345'],
     ['416-555-0199 #2041', 'tel:4165550199,2041', 'Will dial: 416-555-0199, then extension 2041'],
     ['011 44 (0)20 7946 0958', 'tel:0114402079460958', 'Will dial: 011 44 (0)20 7946 0958'],
     ['+44 (0)20 7946 0958', 'tel:+442079460958', 'Will dial: +44 20 7946 0958'],
@@ -1305,7 +1318,7 @@ const sosStep = page => page.evaluate(() => {
     await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
     const field = page.getByRole('textbox', { name: 'Phone number' });
     const seen = [];
-    for (const typed of ['416-555-0199 (Mon-Fri 9-5)', '12 Health', '41', '416-555-0199', '', '+1 (416) 555-0199 ext. 2041']) {
+    for (const typed of ['416-555-0199 (Mon-Fri 9-5)', '416-555-0199 (Mon-Fri)', '12 Health', '41', '416-555-0199', '', '+1 (416) 555-0199 ext. 2041']) {
       await field.fill(typed);
       seen.push(await page.evaluate(() => ({
         dial: document.querySelector('#contact-dial')?.textContent.trim() ?? null, warn: document.querySelector('#contact-warn')?.textContent ?? null,
@@ -1315,6 +1328,7 @@ const sosStep = page => page.evaluate(() => {
       })));
     }
     const want = [
+      { dial: null, warn: noteSay(), keep: [], describedBy: 'contact-warn' },
       { dial: null, warn: noteSay(), keep: ['Keep only 416-555-0199'], describedBy: 'contact-warn' },
       { dial: null, warn: noteSay(), keep: [], describedBy: 'contact-warn' },
       { dial: null, warn: 'A phone number needs at least 3 digits.', keep: [], describedBy: 'contact-warn' },
@@ -1328,15 +1342,16 @@ const sosStep = page => page.evaluate(() => {
   }
 
   // ── The card at 320 and 360 wide, at 100% and 200% text: the longest message (letters, with the
-  // keypad sentence), a note with the extension sentence and a button, two buttons, the longest
-  // button (19 digits without a space, then an extension), the hours question, and the longest 'Will
-  // dial', inside the card's padding, under the field (the buttons under the warning, stacked, 44px
-  // tall or more, each group of the number on one line unless it is longer than one), none of their
-  // words cut off, the page not wider than the screen.
+  // keypad sentence), a note with the extension sentence, an extension that can't be read with a
+  // button, two buttons, the longest button (19 digits without a space, then an extension), the hours
+  // question, and the longest 'Will dial', inside the card's padding, under the field (the buttons
+  // under the warning, stacked, 44px tall or more, each group of the number on one line unless it is
+  // longer than one), none of their words cut off, the page not wider than the screen.
   for (const [w, k] of [[320, 1], [320, 2], [360, 1], [360, 2]]) {
-    for (const [saved, kind] of [['1-800-273-TALK ask for Dr Montgomery-Fitzgerald', 'warn'], ['06 12 34 56 78 x12', 'warn'], ['+7 495 123 12-12', 'warn'],
-      ['+44 (0) 20 7946 0958 or +1 (416) 555-0199 ext. 2041', 'warn'], ['0011442079460958123,,20412041 Mum', 'warn'],
-      ['0011442079460958123,,20412041', 'dial'], ['+1 (416) 555-0199 ext. 2041', 'dial']]) {
+    // [as saved, what shows, how many buttons]
+    for (const [saved, kind, count] of [['1-800-273-TALK ask for Dr Montgomery-Fitzgerald', 'warn', 0], ['06 12 34 56 78 x12', 'warn', 0],
+      ['416-555-0199 ext 2041#', 'warn', 1], ['+7 495 123 12-12', 'warn', 0], ['+44 (0) 20 7946 0958 or +1 (416) 555-0199 ext. 2041', 'warn', 2],
+      ['0011442079460958123,,20412041 Mum', 'warn', 1], ['0011442079460958123,,20412041', 'dial', 0], ['+1 (416) 555-0199 ext. 2041', 'dial', 0]]) {
       const page = await open(browser, w, 640, errors, { settings: { onboarded: true, contactName: 'Alexandra Montgomery-Fitzgerald', contactPhone: saved } });
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
@@ -1377,8 +1392,7 @@ const sosStep = page => page.evaluate(() => {
       await page.screenshot({ path: `${OUT}/s07-settings-contact-${kind}-${saved.length}-${w}-${k * 100}.png` });
       check(`Settings at ${w} wide, ${k * 100}%: '${saved}' ${kind === 'warn' ? 'says what to change' : "shows 'Will dial'"} under the field, inside its card, none of it cut off, no group of a number on a button split over two lines where it fits on one`,
         m.id === (kind === 'warn' ? 'contact-warn' : 'contact-dial') && m.describedBy === m.id && m.inside && m.whole && m.under && m.pageWider <= 0
-          && m.stacked && m.buttons.every(b => b.inside && b.whole && !b.split.length && b.height >= 44 - 0.5) && (kind === 'dial' || saved.startsWith('+7') || saved.startsWith('1-800') ? m.buttons.length === 0 : m.buttons.length >= 1)
-          && (!/ or /.test(saved) || m.buttons.length === 2), JSON.stringify(m));
+          && m.stacked && m.buttons.every(b => b.inside && b.whole && !b.split.length && b.height >= 44 - 0.5) && m.buttons.length === count, JSON.stringify(m));
       await page.close();
     }
   }

@@ -15,8 +15,9 @@
 // - an optional '+' at the very start ('(+44) 20 7946 0958' too), then digits, with ' ', '-', '.',
 //   '(' and ')' anywhere between or around them. Brackets are matched, not nested, and hold only
 //   digits and those. One '/' between two digits, with at most 6 digits before it (a '(0)' not
-//   dialled aside), and 3 or more straight after it ('030/1234567', '+43 664/1234567') or a group of
-//   3 or more before it and 4 more digits after it ('0470/12.34.56', '089/12 34 56 78'); never '24/7'.
+//   dialled and an exit code at the very start, '00' or '011' before a 1-9, aside: '0032 470/…'), and
+//   3 or more straight after it ('030/1234567', '+43 664/1234567') or a group of 3 or more before it
+//   and 4 more digits after it ('0470/12.34.56', '089/12 34 56 78'); never '24/7'.
 // - Every digit is dialled, in order, but for a '(0)' after '+' or '00' and the country code
 //   ('+44 (0)20 7946 0958' dials +442079460958): the trunk 0 written for people at home.
 // - At least 3 digits; at most 15 after '+', and 19 otherwise (room for an exit code: 00, 011, 0011).
@@ -30,12 +31,12 @@
 //   a run of ',' as typed, ';' as ','.
 // 'Will dial' shows the number as written, but for the '(0)' and a ' ', '-' or '.' before the
 // extension. Anything else is not dialled, and dialProblem says in one sentence what is wrong. It
-// never names a part to delete: where the field holds a number and something else, Settings offers
-// that number, whole, to keep in the field's place (`keep`): a stretch of the field as written that
-// is read as one number, crossing no other letter or mark, so a wrong guess is seen before it is
-// used. Only there are there rules for where a number ends (an extension's digits end it; a short
-// group, opening hours or 24/7 beside a note are the note's; numbers() and edges() say which), and
-// none is offered where the letters may be the number's own. tests/web/dial.cjs checks all of this.
+// never names a part to delete. Settings offers the number to keep in the field's place (`keep`)
+// only where the field leaves no doubt which digits it is (candidates()): each a run of number
+// characters read as one, or split only at a spaced '/', ', ', '; ' or ' - ' into parts that each
+// are; every digit of the field in one; one or two of 7 digits or more, or one of 3-6; none just
+// after an extension word, none whose first or last group a note beside it may own (offered()), and
+// none where the letters may be the number's own. tests/web/dial.cjs checks all of this.
 
 export type Problem = 'note' | 'hours' | 'slash' | 'ext' | 'two' | 'long' | 'short' | 'other';
 
@@ -59,12 +60,12 @@ export type Reading =
       group: string;
       /** What Settings offers to put in the field's place, each read as one number: for 'slash', the
        * field with its '/' made a space; otherwise the numbers in the field, as written (at most two,
-       * in order), and none where its letters may be the number's own. */
+       * in order, together every digit of it), and none where any doubt is left. */
       keep: string[];
       /** The letters may be the number's keypad letters ('1-800-273-TALK', '1 800 4 A CHILD'). */
       keypad: boolean;
-      /** After the number kept, the field ends with digits after a word or a mark, as an extension
-       * may ('ramal 2041', 'x12'). */
+      /** After a number of 7 digits or more, the field ends with digits after a word or a mark, as
+       * an extension may ('ramal 2041', 'x12'). */
       extension: boolean;
     };
 
@@ -148,7 +149,7 @@ function readNumber(p: string): { number: string; digits: number; shown: string;
     else if (c === '+') {
       if (i > 0 && !/^\( *$/.test(p.slice(0, i))) return null;
     } else if (c === '/') {
-      if (slash || open >= 0 || !fits(p, i, digits.length - (zero ? 1 : 0))) return null;
+      if (slash || open >= 0 || !fits(p, i, digits.length - (zero ? 1 : 0) - lead(p.slice(0, i)))) return null;
       slash = true;
     } else if (c === '(') {
       if (open >= 0) return null;
@@ -189,6 +190,10 @@ function fits(p: string, i: number, n: number): boolean {
 function count(p: string): number {
   return p.replace(/\D/g, '').length - ((/^\(? *\+|^\D*0\D*0/.test(p)) && /\d\D*\( *0 *\)/.test(p) ? 1 : 0);
 }
+/** How many digits an exit code at the very start of p takes up: '00' or '011' before a 1-9 ('0032 470/…'). */
+const lead = (p: string) => ((/^0/.test(p) && p.replace(/\D/g, '').match(/^(?:00|011)(?=[1-9])/)) || [''])[0].length;
+/** The digits before a '/', as its 6 count them: but a '(0)' after '+' or '00', and an exit code. */
+const upTo = (p: string) => count(p) - lead(p);
 
 /** The number's first or last group when it is like hours ('9-5', '24-7', '9.5') and there is another; or ''. */
 function hours(p: string): string {
@@ -202,26 +207,27 @@ type Why = Omit<Extract<Reading, { ok: false }>, 'ok'>;
 function why(t: string, at: (a: number, b: number) => string): Why {
   // (An extension word before its digits is the number's: '\u0001'.)
   const mk = t.replace(MARKS, m => '\u0001'.repeat(m.length));
-  const [problem, a, b] = kind(t, mk);
-  const keypad = problem === 'note' && keys(t, mk);
-  if (problem === 'slash') {
+  const [kindOf, a, b] = kind(t, mk);
+  if (kindOf === 'slash') {
     const use = at(0, t.length).replace('/', ' ');
-    return { problem, group: '', keep: one(plain(use)) ? [use] : [], keypad, extension: false };
+    return { problem: kindOf, group: '', keep: one(plain(use)) ? [use] : [], keypad: false, extension: false };
   }
+  const { found, all } = candidates(t, mk);
+  const keypad = kindOf === 'note' && keys(t, mk);
   const keep: string[] = [];
-  let end = -1;
-  // ('24x7', '7 x 24 x 365', '24/7/365', '24-7-365', and times with a ':', '8:30-17.00', are a note's.)
-  const times = mk.replace(/(?<![,;\u0001] *)(?<![\d\/.-])(?:24|7|365)(?: *[x\u00d7\/-] *(?:24|7|365))+(?: +365)?(?![\d\/.-])/gi, x => 'x'.repeat(x.length))
-    .replace(CLOCK, x => 'x'.repeat(x.length));
-  for (const [x, y] of keypad || problem === 'hours' ? [] : numbers(t, times)) {
-    const n = at(x, y).replace(/ +/g, ' ');
-    if (keep.length < 2 && !keep.includes(n)) (keep.push(n), end = y);
+  if (!keypad && kindOf !== 'hours' && offered(t, mk, found, all)) {
+    for (const n of found.map(f => at(f.a, f.b).replace(/ +/g, ' '))) if (!keep.includes(n)) keep.push(n);
   }
-  return { problem, group: at(a, b), keep, keypad, extension: problem === 'note' && end >= 0 && extAfter(t.slice(end)) };
+  // (Marks and digits only, but a number among them: the rest is a note, '416 555 0199 (9:00)', not
+  // a mark inside the number, '416_555_0199'.)
+  const problem = kindOf === 'other' && (keep.length || found.some(f => f.digits >= 7)) ? 'note' : kindOf;
+  return { problem, group: at(a, b), keep, keypad, extension: problem === 'note' && extEnd(mk, found) };
 }
 
 /** The '/' between two digits at i of the number p, when it looks like a number's: once it is held. */
 const looks = (p: string, i: number) => /^\d{3}/.test(p.slice(i + 1)) || /(?:\d-?){3}$/.test(p.slice(0, i)) && /^\d(?:\D*\d){3}/.test(p.slice(i + 1));
+// A note's '/', with the rest of its group: '24/7', '7/24', '24/24', '365/24', '9/5', '(24/7', '24/7,'.
+const NOTE_SLASH = /^\(?(?:(?:24|7|365)\/(?:24|7|365)|\d\/\d)\)?[,;.]?$/;
 
 /** Why the field is not one number, the first of these that applies; for 'hours', where its group is. */
 function kind(t: string, mk: string): [Problem, number, number] {
@@ -233,19 +239,20 @@ function kind(t: string, mk: string): [Problem, number, number] {
   const end = t.match(EXT_END);
   const body = end ? t.slice(0, end.index).replace(/[ .-]+$/, '') : t;
   // A '/' between two digits that the number can't hold: one inside it, after at most 6 digits
-  // ('0 61 51/12 34 56', '06/20 123 4567': digits before and after it, or a 0 first), or a note's
-  // ('24/7', '9/5', '988 24/7').
+  // ('0 61 51/12 34 56', '06/20 123 4567': digits before and after it, or a 0 first), but not a
+  // note's ('24/7', '9/5', '988 24/7 116 123').
   const sl = [...body.matchAll(/(?<=\d)\/(?=\d)/g)].map(m => m.index!);
-  if (sl.length === 1 && !/ \/|\/ /.test(t) && !fits(body, sl[0], count(body.slice(0, sl[0])))) {
+  if (sl.length === 1 && !/ \/|\/ /.test(t) && !fits(body, sl[0], upTo(body.slice(0, sl[0])))) {
     const i = sl[0], from = body.lastIndexOf(' ', i) + 1, to = body.indexOf(' ', i) < 0 ? body.length : body.indexOf(' ', i);
-    if (count(body.slice(0, i)) <= 6 && (/^\(?0/.test(body.slice(from)) || /\d/.test(body.slice(0, from)) && /\d/.test(body.slice(to)))) return ['slash', 0, 0];
+    if (upTo(body.slice(0, i)) <= 6 && !NOTE_SLASH.test(body.slice(from, to))
+      && (/^\(?0/.test(body.slice(from)) || /\d/.test(body.slice(0, from)) && /\d/.test(body.slice(to)))) return ['slash', 0, 0];
   }
   if (sl.some(i => !looks(body, i) && /^\/\d{1,2}(?!\d)/.test(body.slice(i)))) return ['note', 0, 0];
   // A second number: a '/' with a space beside it, a second '/' or one after more than 6 digits, a
   // '+' after a digit, '&' or '|' between digits, or a comma or semicolon (not an extension's)
   // before a number written in groups.
   if (/\d.*(?: \/|\/ )|(?: \/|\/ ).*\d|\/.*\/|\d.*\+|\d.*[&|].*\d|[,;]+ *[\d(+][\d,]*[ .()\/+-]+\(?\d/.test(t)
-    || [...t.matchAll(/(?<=\d)\/(?=\d)/g)].some(m => count(t.slice(0, m.index)) > 6)) return ['two', 0, 0];
+    || [...t.matchAll(/(?<=\d)\/(?=\d)/g)].some(m => upTo(t.slice(0, m.index)) > 6)) return ['two', 0, 0];
   // A comma's extension with something after it, or a second one.
   if ([...t.matchAll(COMMAS)].some(m => (LAST_COMMA.lastIndex = m.index!, !LAST_COMMA.test(t)))) return ['ext', 0, 0];
   const h = hours(body);
@@ -257,14 +264,18 @@ function kind(t: string, mk: string): [Problem, number, number] {
   return [c > (/^\(? *\+/.test(body) ? 15 : 19) ? 'long' : c < 3 ? 'short' : 'other', 0, 0];
 }
 
+// On a keypad's keys: 'Talk' is 8255.
+const KEYPAD = '22233344455566677778889999';
+const pad = (w: string) => w.toUpperCase().replace(/[^A-Z]/g, '').replace(/[A-Z]/g, c => KEYPAD[c.charCodeAt(0) - 65]);
+
 /**
  * Letters that may be the number's own, on a keypad's keys (then no number is offered), unless
  * they come after '(', ',', ';', ':' or '/': a word of 3 letters or more joined to 3 digits or more
  * by nothing, '-', '.' or ')' ('1-800-FLOWERS', '0800LIFELINE', '1-800-(273)-talk'); words in
  * capitals with 3 letters or more, right after the digits ('1 800 4 A CHILD', '1-866-4-U-TREVOR',
  * '0800 A LIFE'); or the last words, after a toll-free start of fewer than 8 digits with no other
- * number after them ('1 800 273 Talk', '0800 Lifeline', '13 Yarn'). Letters with no case (CJK) are
- * not a keypad's.
+ * number after them but their own keypad digits ('1 800 273 Talk (8255)', '0800 Lifeline', '13
+ * Yarn'; not a whole 13 number, '13 11 14 Lifeline'). Letters with no case (CJK) are not a keypad's.
  */
 function keys(t: string, mk: string): boolean {
   const runs = [...mk.matchAll(/\p{L}+(?:[ -]+\p{L}+)*/gu)];
@@ -278,136 +289,111 @@ function keys(t: string, mk: string): boolean {
     let caps = 0;
     if (/\d[ .)-]*$/.test(t.slice(0, i))) for (const w of r[0].split(/[ -]+/)) if (w !== w.toUpperCase() || w === w.toLowerCase() || (caps += w.length) >= 3) break;
     if (caps >= 3) return true;
-    return k === runs.length - 1 && before.length < 8 && /^(?:1?8(?:00|33|44|55|66|77|88)|0[58]0\d|1[38]00|13)/.test(before)
-      && !/\d{3}/.test(t.slice(i + r[0].length));
+    // (After the words, their own keypad digits are theirs: 'Talk (8255)'.)
+    const after = t.slice(i + r[0].length), own = after.match(/^[ .-]*\(?[ .-]*(\d+)[ .-]*\)?/);
+    return k === runs.length - 1 && before.length < 8 && !(before.length === 6 && /^13(?!00)/.test(before))
+      && /^(?:1?8(?:00|33|44|55|66|77|88)|0[58]0\d|1[38]00|13)/.test(before) && !/\d{3}/.test(own && own[1] === pad(r[0]) ? after.slice(own[0].length) : after);
+  });
+}
+
+type Found = { a: number; b: number; digits: number; ext: boolean };
+
+/**
+ * The runs of number characters, [from, to): digits, ' ', '-', '.', '(', ')', '+', '/', ',', ';'
+ * and extension words before their digits; anything else ends one, and so does a bracket with no
+ * partner in it. Each without what can't start or end a number: ' ', '-', '.', ',', ';', '/', an
+ * extension word with nothing before it, a '+' that is not first.
+ */
+function runs(mk: string): number[][] {
+  const out: number[][] = [];
+  for (const r of mk.matchAll(/[\d ().\/+,;\u0001-]+/g)) {
+    const cut: number[] = [], open: number[] = [];
+    for (let i = 0; i < r[0].length; i++) {
+      if (r[0][i] === '(') open.push(i);
+      else if (r[0][i] === ')') {
+        if (open.length) open.pop();
+        else cut.push(i);
+      }
+    }
+    let x = r.index!;
+    for (const c of [...cut, ...open].sort((p, q) => p - q).map(c => r.index! + c).concat(r.index! + r[0].length)) {
+      const piece = trim(mk, x, c);
+      if (piece[0] < piece[1]) out.push(piece);
+      x = c + 1;
+    }
+  }
+  return out;
+}
+function trim(mk: string, a: number, b: number): number[] {
+  while (a < b && /[ ,;.\/\u0001-]/.test(mk[a])) a++;
+  while (b > a && /[ ,;.\/+-]/.test(mk[b - 1])) b--;
+  return [a, b];
+}
+
+/**
+ * The numbers in the field: each run that reads as one number (with its extension, if it has one),
+ * or else the parts it splits into at a '/' with a space beside it, a ',' or ';' before a space or a
+ * dash with spaces round it, each read as one (else that run gives none). `all`: every digit of the
+ * field is in one of them.
+ */
+function candidates(t: string, mk: string): { found: Found[]; all: boolean } {
+  const found: Found[] = [];
+  let all = true;
+  for (const [a, b] of runs(mk)) {
+    const parts = [[a, b]];
+    if (!one(t.slice(a, b))) {
+      parts.length = 0;
+      let x = a;
+      for (const c of mk.slice(a, b).matchAll(/ +\/ *| *\/ +|[,;]+ +| +- +/g)) (parts.push(trim(mk, x, a + c.index!)), x = a + c.index! + c[0].length);
+      parts.push(trim(mk, x, b));
+    }
+    const read = parts.map(([x, y]) => ({ a: x, b: y, n: one(t.slice(x, y)) }));
+    if (read.every(p => p.n)) found.push(...read.map(p => ({ a: p.a, b: p.b, digits: p.n!.digits, ext: !!p.n!.ext })));
+    else if (/\d/.test(t.slice(a, b))) all = false;
+  }
+  return { found, all };
+}
+
+/**
+ * Whether the numbers found are offered on buttons: only when the field leaves no doubt which
+ * digits are the number. Every digit of the field is in one; there are one or two, each of 7 digits
+ * or more, or one of 3 to 6; and none is in doubt at an edge: it does not start right after an
+ * extension word ('Mum ext 2041': the extension's), and its first or last group (apart at spaces;
+ * not an extension's, nor a first one that starts with 0, + or ( or is 1) beside a note (a word or
+ * a mark, past only spaces and the number's own marks) is not one the number may do without: one
+ * of 1-2 digits where 6 or more are left ('416 555 0199 24 hours', '06 12 34 56 78 Maman'), or of 3
+ * or more where 10 are left (an exit code not counted: '0412 345 678 365 days'), or 6 in pairs
+ * ('13 11 14 365 days').
+ */
+function offered(t: string, mk: string, found: Found[], all: boolean): boolean {
+  if (!all || !found.length || found.length > 2 || !(found.every(f => f.digits >= 7) || found.length === 1)) return false;
+  const beside = (i: number, step: number) => {
+    for (; i >= 0 && i < mk.length; i += step) if (!/[ ().,;\/+-]/.test(mk[i])) return !/\d/.test(mk[i]);
+    return false;
+  };
+  const spare = (g: string, x: number, y: number) => {
+    const [a, b] = trim(mk, x, y), n = a < b && one(t.slice(a, b));
+    if (!n) return false;
+    const d = n.digits - lead(t.slice(a, b));
+    return g.replace(/\D/g, '').length <= 2 ? n.digits >= 6 : d >= 10 || n.digits >= 6 && /^\D*\d{1,2}(?:\D+\d{1,2})*\D*$/.test(t.slice(a, b).replace(EXT_END, ''));
+  };
+  return !found.some(({ a, b, ext }) => {
+    // (Groups are apart at spaces; one with no digit, like the '(' of '( 2041)', goes with the next.)
+    const s = t.slice(a, b), first = s.match(/^\D*?\d\S*/)![0], last = s.match(/(?<!\S)(?:[^\d\s]+ +)*\S*\d\D*$/)![0];
+    return /(?:\u0001|(?<![\p{L}\d])(?:ext(?:ension|n)?|x))[^\p{L}\d\u0001]*$/iu.test(mk.slice(0, a)) || first.length + last.length <= s.length
+      && (!/^[0+(]|^1$/.test(first) && beside(a - 1, -1) && spare(first, a + first.length, b) || !ext && beside(b, 1) && spare(last, a, b - last.length));
   });
 }
 
 /**
- * The numbers the field holds, as stretches [from, to) of it: each read as one number, with at
- * least 7 digits, or 3 to 6 where the rest of the field has no group of 3 or more ('988 (24/7)'). A
- * stretch is a run of number characters (and extension words): it never crosses another letter or
- * mark, nor starts with an extension's digits ('ext/2041').
+ * The field ends with digits after a word or a mark ('ramal 2041', 'x12', '内線204'; not '24x7', nor
+ * an extension word that is read as one, nor the word's own keypad digits, 'Talk 8255'), after a
+ * number of 7 digits or more.
  */
-function numbers(t: string, mk: string): number[][] {
-  // ('#' or '*' with the digits joined to it is a code's or an extension's: '*67', '2041#'.)
-  const m = mk.replace(/\d*[#*]+\d*/g, x => '\u0002'.repeat(x.length));
-  const out: number[][] = [];
-  for (const g of m.matchAll(/[\d ().\/+,;\u0001-]+/g)) {
-    const a = g.index!, b = a + g[0].length;
-    // (Not the digits after an extension word that is not read as one: 'ext: 2041'.)
-    if (!/(?<!\p{L})(?:ext(?:ension|n)?|(?<!\d)x)\W*$/iu.test(t.slice(0, a))) out.push(...stretches(t, m, a, b, a > 0, b < t.length));
-  }
-  // (Opening hours, '0900-1700', '9-5', are not a number; nor are they a group of 3 digits, nor is a
-  // time, '9:30'. A number of 3 to 6 digits only where there is none of 7.)
-  const rest = (a: number, b: number) => `${t.slice(0, a)} ${t.slice(b)}`.replace(TIMES, ' ').replace(/(?<!\d)\d{1,2}:\d\d(?!\d)/g, ' ');
-  const found = out.filter(([a, b]) => !ONLY_TIMES.test(t.slice(a, b)) && !SHORT.test(t.slice(a, b)));
-  return found.some(n => n[2] >= 7) ? found.filter(n => n[2] >= 7) : found.filter(([a, b]) => !/\d{3}/.test(rest(a, b)));
-}
-// (Two times: '0900-1700', '8.30-12.30', '9h-17h'; or a time and an hour: '9-17.00', '9.30-5',
-// '9-1700'.)
-const H = '(?:[01]?\\d|2[0-4])', T = `${H}(?:[.:h](?:[03]0|[14]5)|h)`, TT = `(?:${T}|${H}(?:[03]0|[14]5))`;
-const TIMES = new RegExp(`(?<!\\d)(?:${TT} *- *(?:${TT}|${H})|${H} *- *${TT})(?!\\d)`, 'g');
-const ONLY_TIMES = new RegExp(`^(?:${TIMES.source})$`);
-// (A time with a ':', with the hour or time before or after it, '9-17:00', '9:00 - 17'.)
-const CLOCK = new RegExp(`(?<![\\d.,;\\/\\u0001-])(?:${H}(?:\\.\\d\\d)?-)?\\d{1,2}:\\d\\d(?: *- *(?:${H}[:.](?:[03]0|[14]5)(?!\\d)|(?:(?:[01]\\d|2[0-4])(?:[03]0|[14]5)|${H})(?![\\d.\\/:-]| *\\d)))?(?!\\d)`, 'g');
-
-// Where a stretch that is not one number is cut, in turn: a '/' between two digits that is a
-// note's ('24/7', with all of its group), a second '+' (with its bracket), a dash with spaces round
-// it, a '/' with a space beside it, a ',' or ';' between two numbers.
-const CUTS = [/[^\s,;]*\d\/\d[^\s,;]*/g, /(?<=\d\D*)(?<!\( *)(?=\(? *\+)/g, / +- +/g, /(?<!\d)\/|\/(?!\d)/g, /[,;]+/g];
-
-/**
- * The numbers in the stretch [a, b), each [start, end, how many digits it dials before any
- * extension]: itself, or what it is cut into. L and R: a note is beside it. (Before the first ','
- * or ';' that cuts it there is a number, and before a '/' one of 7 digits, or a note's short group:
- * '12,345' and '030 / 1234567' are not cut; 'Apt 4, 604…' is.)
- */
-function stretches(t: string, m: string, a: number, b: number, L: boolean, R: boolean): number[][] {
-  [a, b] = edges(t, m, a, b, L, R);
-  if (a >= b) return [];
-  const n = one(t.slice(a, b));
-  if (n) return [[a, b, n.digits]];
-  // (A number ends with its extension's digits: '416 555 0199 ext 2041 (9-5)', '… x123 365 days',
-  // '…,12 / 365 days'; not where they go on in a group of 1-2 digits, '… ext 20 41', nor after a ','
-  // where 7 digits or more go on, as a second number does, '…, 02 9876 5432'.)
-  const e = m.slice(a, b).match(/(\u0001|[,;]+ *\u0001*)\d(?:[\d,]*\d)?( *\))?/);
-  const y = e ? a + e.index! + e[0].length : b, rest = t.slice(y, b);
-  if (y < b && !/^\/\d/.test(rest) && (e![2] || !/^ *\d{1,2} *$/.test(rest)
-    && (e![1] === '\u0001' || (e![0] + rest).replace(/\D/g, '').length < 7 && !/^[-.]/.test(rest)))) {
-    return [...stretches(t, m, a, y, L, false), ...stretches(t, m, y, b, true, R)];
-  }
-  // (Hours at an edge are a note, with no letters: '… 8.30-4.30', '… (9-5)', '24/7 …'; not '… 12-12',
-  // which may be the number's.)
-  const s = t.slice(a, b), lead = s.match(HOURS_LEAD), tail = s.match(HOURS_TAIL);
-  if (lead || tail) return stretches(t, m, a + (lead ? lead[0].length : 0), b - (tail ? tail[0].length : 0), L || !!lead, R || !!tail);
-  for (const [k, re] of CUTS.entries()) {
-    const at = [...m.slice(a, b).matchAll(re)].filter(c => k > 0 || !looks(t.slice(a, b), c.index! + c[0].indexOf('/')));
-    if (!at.length) continue;
-    const out: number[][] = [];
-    let x = a;
-    for (const c of at) {
-      // (Beside a note's '/', or a dash with spaces round it, is a note.)
-      const y = a + c.index!, pre = stretches(t, m, x, y, x === a ? L : k === 0 || k === 2, k === 0 || k === 2), last = pre[pre.length - 1];
-      const note = SHORT.test(t.slice(x, y).trim()) && (k === 3 || L);
-      if (k > 2 && x === a && !note && (!last || k === 3 && last[2] < 7)) return [];
-      out.push(...pre);
-      x = y + c[0].length;
-    }
-    return [...out, ...stretches(t, m, x, b, x === a ? L : k === 0 || k === 2, R)];
-  }
-  return [];
-}
-
-// A group that may be a note's: 1-2 digits, or two runs of them ('9-5', '24/7', '8.30'), or two
-// times ('0900-1700', '8.30-12.30'), in a bracket or not.
-const SHORT = new RegExp(`^\\(?(?:\\d{1,2}(?:[-.\\/]\\d{1,2})?|${TIMES.source})\\)?$`);
-const PAIR = /^\(?\d{1,2}\)?$/, TIME = new RegExp(`^${TT}$`);
-const HOURS = `\\(\\d{1,2} *[-.\\/] *\\d{1,2}\\)|\\(?(?:\\d{1,2}\\/\\d{1,2}|${TIMES.source})\\)?`;
-const HOURS_LEAD = new RegExp(`^(?:${HOURS}) +`), HOURS_TAIL = new RegExp(` +(?:${HOURS})$`);
-
-/**
- * The stretch without what can't start or end a number (a bracket a note opens or closes is the
- * note's: '(24 hours)'), and without a group at an edge beside a note that is the note's: a short
- * one (SHORT: '24' in '24 hours', '5' in '9 to 5 416…', '9-5' in 'Mon 9-5'), one set off by a dash
- * with spaces round it ('… - 365 days'), and two runs after an extension's digits ('…, 22 9-5').
- * But not where the number is written in pairs (the group beside it 1-2 digits too, but a first 1:
- * '06 12 34 56 78 Maman', '0470 12 34 56 Maman', not '24h/24 1 (416)…'), unless it is two runs or
- * joined to the note's letters ('24h'); nor an extension's digits, a first group that starts with 0
- * ('Mum 02 9876 5432') or a first 1 ('Mum 1 416 555 0199').
- */
-function edges(t: string, m: string, a: number, b: number, L: boolean, R: boolean): [number, number] {
-  // (One group at each end, and one more after a dash: '9 - 5 416…'.)
-  let left = L, right = R, after = true;
-  for (;;) {
-    const a0 = a, b0 = b;
-    for (; a < b && /[ ,;.\/)-]/.test(m[a]); a++) if (m[a] === '-') left ||= L;
-    for (; b > a && /[ ,;.\/(+\u0001-]/.test(m[b - 1]); b--) if (m[b - 1] === '-') right ||= R;
-    // (A bracket not closed in the stretch is the note's, and all after it; one that a note opened
-    // before the stretch closes is the note's, and all before it: '(9-17:00) 011…'.)
-    const s = m.slice(a, b), open = s.lastIndexOf('('), close = s.indexOf(')');
-    if (open >= 0 && !s.slice(open).includes(')')) (b = a + open, right = R = true);
-    else if (close >= 0 && !s.slice(0, close).includes('(')) {
-      if (/\d/.test(s.slice(0, close)) && !/\([^)]*$/.test(t.slice(0, a))) return [a, a];
-      (a = a + close + 1, left = L = true);
-    }
-    const g = t.slice(a, b).split(/ +/), x = g[0], y = g[g.length - 1], set = (e: string) => e === '-' && g.length > 2;
-    // (Joined: with no space between, to the note's letters or a time's ':' ('24h', '24x7', '24-hour',
-    // '09:00', '17:00 416…', '24h/24 1 416…'); then a time is the note's too, '9am-1700'.)
-    const note = (e: string, pairs: boolean, joined: boolean, off: boolean, first = false) => off && /^\(?\d+\)?$/.test(e)
-      || joined && TIME.test(e) || SHORT.test(e) && !/^[^(]*\)|\([^)]*$/.test(e) && (/\d\D+\d/.test(e) || joined || off || !(first && e[0] === '0') && !pairs);
-    const ext = /(?:[,;] *|\u0001)\d(?:[\d,]*\d)? +$/.test(m.slice(a, b - y.length));
-    if (g.length > 1 && left && x !== '1' && note(x, PAIR.test(g[1]) && g[1] !== '1', /(?:\d:|\p{L}[\/-]?)$/u.test(m.slice(0, a)), set(g[1]), true)) (a += x.length, left = false);
-    else if (g.length > 1 && (right || ext && after && /\d\D+\d/.test(y)) && !/\u0001 *$/.test(m.slice(a, b - y.length))
-      && note(y, !ext && PAIR.test(g[g.length - 2]), /^(?:[\/-]?\p{L}|:\d)/u.test(m.slice(b)), set(g[g.length - 2]))) (b -= y.length, right = after = false);
-    if (a === a0 && b === b0) return [a, b];
-  }
-}
-
-/** What follows the number kept ends with digits after a word or a mark ('ramal 2041', 'x12', '内線204'; not '24x7'). */
-function extAfter(rest: string): boolean {
-  const m = rest.replace(/[ ).]+$/, '').match(/(\S*)([^\d\s()+,;-]) *(\d+)$/u);
-  return !!m && (!/^[,;(]*\d/.test(m[1] + m[2]) || m[3].length >= 3);
+function extEnd(mk: string, found: Found[]): boolean {
+  const m = mk.replace(/[ ).]+$/, '').match(/(\S*)([^\d\s()+,;\u0001-]) *(\d+)$/u);
+  return !!m && (!/^[,;(]*\d/.test(m[1] + m[2]) || m[3].length >= 3) && pad(m[1] + m[2]) !== m[3]
+    && found.some(f => f.b <= m.index! + m[1].length && f.digits >= 7);
 }
 
 /** True when the field holds one number that SOS can dial. */
