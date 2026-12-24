@@ -79,11 +79,13 @@ export function Grounding54321({ onComplete }: ExerciseProps) {
                     aria-label={`Mark ${s.sense.toLowerCase()} item ${ii + 1} as noticed`}
                     aria-pressed={isDone(si, ii)}
                   />
-                  {/* Wraps and grows at large text, so what is written and the example show whole. */}
+                  {/* Wraps and grows at large text, so what is written and the example show whole. The
+                      example is short enough for one line on a 320px-wide phone at 200% text (that
+                      typing it is optional is said above, and read out with the field's name). */}
                   <AnswerField
                     id={`sense-${si}-${ii}`}
                     className={`sense-input ${inputs[si][ii].trim() ? 'filled' : ''}`}
-                    placeholder="Type it (optional)"
+                    placeholder="Type it…"
                     aria-label={`Something you can ${s.sense.toLowerCase()}, ${ii + 1} of ${s.count} (optional)`}
                     value={inputs[si][ii]}
                     onValue={v => handleChange(si, ii, v)}

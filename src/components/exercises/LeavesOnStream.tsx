@@ -108,17 +108,18 @@ export default function LeavesOnStream({ onComplete }: ExerciseProps) {
 
       <div className="thought-input-row">
         {/* Wraps and grows at large text, so the thought and the example show whole (AnswerField);
-            Enter places it on a leaf, and the keyboard stays up for the next. */}
+            Enter places it on a leaf, and the keyboard stays up for the next. The example is short
+            enough for one line on a 320px-wide phone at 200% text. */}
         <AnswerField
           className="thought-input"
-          placeholder="Type a thought…"
+          placeholder="A thought…"
           aria-label="A thought to place on a leaf"
           value={thought}
           onValue={setThought}
           onEnter={addLeaf}
         />
         <button className="thought-add-btn" onClick={addLeaf} aria-label="Add leaf">
-          +
+          <span aria-hidden="true">+</span>
         </button>
       </div>
 

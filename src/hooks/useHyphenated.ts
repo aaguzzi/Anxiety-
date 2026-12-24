@@ -8,14 +8,17 @@ import { RefObject, useLayoutEffect, useRef, useState } from 'react';
  * read out), and only while it is wider than its line: a soft hyphen is taken wherever a word reaches
  * the end of a line, so a word that fits on a line of its own keeps going there whole ('Box' over
  * 'Breathing', not 'Box Breath-' over 'ing'). What is measured is each part of the text no line can
- * break inside (CHUNK: "Tomorrow's", 'Unwinding-'), and every word in a part wider than the line gets
- * them, so a long word with 's breaks with a hyphen too ('Tomor-row's', not 'Tomorrow'|s'). The app's
- * own words break where a dictionary breaks them (BREAKS); any other word, such as one in the title of
- * a person's own meditation, at places that read like the joins between its syllables
- * (syllableBreaks). A piece that is still wider than the line breaks anywhere (the element's
- * overflow-wrap), as before. Worked out again where the element's size changes (the text size, the
- * screen) or a font comes in. For what is shown only: the names and titles are kept, stored and
- * matched without them.
+ * break inside (CHUNK: "Tomorrow's", 'Unwinding-', 'Before/After'), and every word in a part wider
+ * than the line gets them, so a long word with 's breaks with a hyphen too ('Tomor-row's', not
+ * 'Tomorrow'|s'). A part wider than the line with a '/' between two words ('Before/After',
+ * 'Work/Life') may break after that '/' instead (a zero-width space, U+200B, after it), and only
+ * then: 'Before/' over 'After', not 'Before/Afte' over 'r'; each piece is then measured as a part of
+ * its own. The app's own words break where a dictionary breaks them (BREAKS); any other word, such as
+ * one in the title of a person's own meditation, at places that read like the joins between its
+ * syllables (syllableBreaks). A piece that is still wider than the line breaks anywhere (the
+ * element's overflow-wrap), as before. Worked out again where the element's size changes (the text
+ * size, the screen) or a font comes in. For what is shown only: the names and titles are kept, stored
+ * and matched without them, and they are read out the same.
  */
 const BREAKS = [
   // Exercise titles (ExerciseModal, the cards, Home's featured practice).
@@ -29,9 +32,14 @@ const WORD = /\p{L}+/gu;
 // space, or up to and including a run of dashes ('Unwinding-', 'after-'), after which a line may
 // break. What is written on to a word goes with it ('Physiological"', 'presence.'), an apostrophe and
 // the letters after it too ("Tomorrow's", 'Yesterday’s': no line breaks there), and so does a '/'
-// ('Before/After': Blink breaks a line after a dash, but not after a '/' between letters or digits).
+// ('Before/After': Blink breaks a line after a dash, but not after a '/' between letters or digits,
+// so a part wider than the line is given a place to break after its '/': AFTER_SLASH).
 // A no-break space and the non-breaking hyphen (U+2011) are inside a part.
 const CHUNK = /[\S\u00A0\u2007\u202F]+?(?:[-‐–—]+|(?=[^\S\u00A0\u2007\u202F])|$)/gu;
+// Just after a '/' with no space on either side of it ('Before/|After', 'Work/|Life').
+const AFTER_SLASH = /(?<=\S\/)(?=\S)/u;
+// Where a line may break, but nothing is drawn or read out.
+const ZERO_WIDTH_SPACE = '\u200B';
 
 // The fewest letters a word keeps on either side of a break.
 const SIDE = 3;
@@ -108,15 +116,15 @@ function lineWidth(word: string, cs: CSSStyleDeclaration) {
 /** The text to show in the element `ref` is put on (a block), with its long words breakable where they must be. */
 export function useHyphenated<T extends HTMLElement>(text: string): [RefObject<T>, string] {
   const ref = useRef<T>(null);
-  // Where the parts wider than the line start in the text, as now laid out.
-  const [wide, setWide] = useState({ text: '', at: '' });
+  // The text as shown, as now laid out: with breaks in the parts wider than the line.
+  const [wide, setWide] = useState({ text: '', shown: '' });
   useLayoutEffect(() => {
     const el = ref.current;
-    // Each part with a word in it that can break.
-    const chunks = [...text.matchAll(CHUNK)].filter(([chunk]) => [...chunk.matchAll(WORD)].some(([w]) => breakable(w) !== w));
-    const found = (at: string) => setWide(was => (was.text === text && was.at === at ? was : { text, at }));
+    // Each part that can break: with a word in it that can, or a '/' between words.
+    const chunks = [...text.matchAll(CHUNK)].filter(([chunk]) => AFTER_SLASH.test(chunk) || [...chunk.matchAll(WORD)].some(([w]) => breakable(w) !== w));
+    const found = (shown: string) => setWide(was => (was.text === text && was.shown === shown ? was : { text, shown }));
     if (!el || !chunks.length) {
-      found('');
+      found(text);
       return;
     }
     const measure = () => {
@@ -129,7 +137,16 @@ export function useHyphenated<T extends HTMLElement>(text: string): [RefObject<T
         : el.clientWidth - pad;
       // Wider than the line as Blink measures it, to the 64th of a pixel above: a part that fits
       // exactly keeps its line whole ('Embarrassment' in 303.5px of 304).
-      found(chunks.filter(([chunk]) => Math.ceil(lineWidth(chunk, cs) * 64) / 64 > line).map(m => m.index).join(' '));
+      const wider = (part: string) => Math.ceil(lineWidth(part, cs) * 64) / 64 > line;
+      // A part wider than the line: a break after each '/' between words, then, in each piece that is
+      // still wider than the line, every word that can break gets its breaks.
+      const parts = new Map<number, string>();
+      for (const m of chunks) {
+        if (!wider(m[0])) continue;
+        const pieces = m[0].split(AFTER_SLASH);
+        parts.set(m.index!, pieces.map(p => (wider(p) ? p.replace(WORD, w => breakable(w)) : p)).join(ZERO_WIDTH_SPACE));
+      }
+      found(parts.size ? text.replace(CHUNK, (chunk: string, i: number) => parts.get(i) ?? chunk) : text);
     };
     measure();
     const resized = new ResizeObserver(measure);
@@ -140,8 +157,5 @@ export function useHyphenated<T extends HTMLElement>(text: string): [RefObject<T
       document.fonts?.removeEventListener('loadingdone', measure);
     };
   }, [text]);
-  // In a part wider than the line, every word that can break gets its breaks.
-  const at = new Set(wide.text === text && wide.at ? wide.at.split(' ').map(Number) : []);
-  const shown = at.size ? text.replace(CHUNK, (chunk: string, i: number) => (at.has(i) ? chunk.replace(WORD, w => breakable(w)) : chunk)) : text;
-  return [ref, shown];
+  return [ref, wide.text === text ? wide.shown : text];
 }

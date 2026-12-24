@@ -672,9 +672,11 @@ html, body, #root {
   gap: 8px;
 }
 
+/* The tick at the top, beside the field's first line (button.sense-check), so it stays where it is as
+   what is written wraps onto more lines. */
 .sense-input-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
 }
 
@@ -800,9 +802,12 @@ html, body, #root {
   100% { left: calc(100% + 20px); opacity: 0; transform: translateY(calc(var(--p, 0.5) * -100%)) rotate(-2deg); }
 }
 
+/* The field and + centred on each other while the field is one line tall, and + beside its first line
+   as the thought wraps onto more, so + stays where it is. The field's one line is 1lh of its words
+   and 27px of padding and border; + is 48px (its 1lh is of the field's words too: .thought-add-btn). */
 .thought-input-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -810,6 +815,7 @@ html, body, #root {
 .thought-input {
   flex: 1;
   min-width: 0;
+  margin-top: max(0px, calc((48px - 27px - 1lh) / 2));
   padding: 12px 16px;
   border: 1.5px solid var(--border);
   border-radius: var(--radius-sm);
@@ -827,17 +833,21 @@ html, body, #root {
 .thought-add-btn {
   width: 48px;
   height: 48px;
+  margin-top: max(0px, calc((1lh + 27px - 48px) / 2));
   border-radius: var(--radius-sm);
   background: var(--text-1);
   border: none;
   color: white;
-  font-size: 22px;
+  font-family: var(--font-sans);
+  font-size: 15px; /* as the field's words, for its 1lh; the + itself is bigger */
+  line-height: normal;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
+.thought-add-btn > span { font-size: 22px; }
 
 /* ─── Thought Labeling ────────────────────────────── */
 .label-input-group {
@@ -1339,7 +1349,9 @@ html, body, #root {
    when and where, what Grounding notices, the thought for a leaf, a meditation's notes): one line
    tall, as the text field it looks like is, and taller by a line for each line its words or its
    placeholder wrap onto, so all of it shows at any text size and width, nothing out of sight
-   sideways. Where the browser cannot size it (field-sizing), the field does it itself. */
+   sideways; never shorter than with nothing written, so the first letter does not shrink it (its
+   least height is set by AnswerField). Where the browser cannot size it (field-sizing), the field
+   does it itself. */
 .answer-field {
   display: block;
   width: 100%;
@@ -2572,12 +2584,20 @@ a.btn { text-decoration: none; }
 .exercise-scroll { --scroll-end: 110px; padding-bottom: var(--scroll-end); }
 
 /* 5-4-3-2-1's tick: a 30px circle to see (drawn by ::before) in a 48px button to tap. The negative
-   margin keeps the row laid out as for the 30px circle, clear of the field beside it. */
+   margin keeps the row laid out as for the 30px circle, clear of the field beside it. The circle is
+   centred on the field's first line: a line of the field is 1lh of its 15px words (the button's
+   words are set the same, for its 1lh), and the field one line tall is that and 23px of padding and
+   border, but at least 44px (.sense-input); -2px where 1lh is not known (as at normal text size). */
 button.sense-check {
   position: relative;
   width: 48px;
   height: 48px;
   margin: -9px;
+  margin-top: -2px;
+  margin-top: calc((max(44px, 1lh + 23px) - 30px) / 2 - 9px);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: normal;
   padding: 0;
   border: none;
   border-radius: 50%;

@@ -1788,21 +1788,29 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
   //    the Meditate list at 320-393 wide and 150-200% text in Android's fonts (all of them shown), and
   //    so does the player's title over the words ('Disap-pointment', not 'Disappointmen|t'): at 320x640
   //    and 360x780 at 150-200%, with the words scrolled to the top, and at 412x915 at 200%. A word
-  //    that fits on a line of its own is never hyphenated.
+  //    that fits on a line of its own is never hyphenated. Titles with a slash between two words
+  //    ('Before/After', 'Mind/Body', 'Work/Life') break after the '/' where the pair is wider than the
+  //    line ('Before/' over 'After', not 'Before/Afte' over 'r'), on the list at 320-360 wide and in
+  //    the player at 320x640 at 200%; and where the pair fits on a line of its own (393-412 wide at
+  //    170-200%) it is not broken at the '/', but goes to the next line whole.
   {
     const C = require('../layout/capture.cjs');
     const AF = require('./android-fonts.cjs');
     const { breaks } = require('./word-breaks.cjs');
     const TITLES = ["Calm Before Tomorrow's Presentation", 'Letting Go of Yesterday’s Argument', "Hearing Somebody's Criticism",
-      "When Everything's Too Much", "Grandmother's Kitchen", 'Making Peace With Disappointment', 'Meeting Embarrassment Gently'];
+      "When Everything's Too Much", "Grandmother's Kitchen", 'Making Peace With Disappointment', 'Meeting Embarrassment Gently',
+      'Finding Work/Life Balance', 'Before/After Work Reset', 'Mind/Body Check-In', 'Before/After Presentation Nerves'];
     const MEDS = TITLES.map((title, i) => meditation(30 + i, { title, createdAt: new Date(Date.UTC(2026, 10, 25 - i)).toISOString() }));
     const PLAYED = [TITLES[0], TITLES[1], TITLES[5], TITLES[6], C.MEDITATIONS[1].title];
     const runs = [];
     for (const w of [320, 340, 360, 393]) for (const text of [1.5, 1.6, 1.7, 1.8, 1.9, 2]) runs.push({ w, h: 640, text, list: true });
     for (const [w, h] of [[320, 640], [360, 780]]) for (const text of [1.5, 1.6, 1.7, 1.8, 1.9, 2]) runs.push({ w, h, text, played: PLAYED });
     runs.push({ w: 412, h: 915, text: 2, played: [TITLES[5]] });
-    const split = [], over = [], missed = [];
-    let words = 0, hyphenated = 0, possessive = 0, inPlayer = 0;
+    // The slash titles in the player, and on the list where 'Work/Life' fits on a line of its own.
+    runs.push({ w: 320, h: 640, text: 2, played: [TITLES[8], TITLES[10]] });
+    for (const w of [393, 400, 412]) for (const text of [1.7, 1.8, 1.9, 2]) runs.push({ w, h: 640, text, list: true, whole: true });
+    const split = [], over = [], missed = [], whole = [];
+    let words = 0, hyphenated = 0, possessive = 0, inPlayer = 0, slashed = 0, slashedInPlayer = 0;
     const one = async r => {
       const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, { seed: { storage: { 'ac-settings': C.PHONE, 'ac-meditations': [...MEDS, ...C.MEDITATIONS] } } });
       await c.page.addInitScript(AF.init, AF.css);
@@ -1814,8 +1822,10 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
           if (b.shown.includes('-|')) hyphenated++;
           if (/['’]s/.test(b.shown) && b.shown.includes('-|')) possessive++;
           if (screen !== 'Meditate') inPlayer++;
+          if (b.slash) { slashed++; if (screen !== 'Meditate') slashedInPlayer++; }
           if (b.bare) split.push(`${where}, ${screen}: '${b.shown}' (a line ${b.line}px)`);
-          if (b.fits) over.push(`${where}, ${screen}: '${b.shown}' hyphenated, but it fits on a line (${b.line}px)`);
+          if (b.fits) over.push(`${where}, ${screen}: '${b.shown}' ${b.slash ? 'broken after its /' : 'hyphenated'}, but it fits on a line (${b.line}px)`);
+          if (r.whole && /\/\|/.test(b.shown)) whole.push(`${where}, ${screen}: '${b.shown}' (a line ${b.line}px)`);
         }
       };
       try {
@@ -1829,10 +1839,11 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
           if (shown < MEDS.length + C.MEDITATIONS.length) missed.push(`${where}: ${shown} titles on the list`);
           judge('Meditate', await page.evaluate(breaks, '.saved-med .exercise-card-title'));
           if (r.w === 320 && r.text === 1.8) await page.locator('.saved-med').first().screenshot({ path: `${OUT}/t15-possessive-320-180.png` });
+          if (r.w === 320 && r.text === 2) await page.locator('.saved-med', { hasText: 'Mind/' }).screenshot({ path: `${OUT}/t15-slash-320-200.png` });
         }
         for (const t of r.played || []) {
-          // The row by its title as written (the title shown may have soft hyphens in it).
-          const i = await page.locator('.saved-med-main').evaluateAll((rows, t) => rows.findIndex(e => e.textContent.replace(/\u00AD/g, '').includes(t)), t);
+          // The row by its title as written (the title shown may have soft hyphens and breaks after a '/' in it).
+          const i = await page.locator('.saved-med-main').evaluateAll((rows, t) => rows.findIndex(e => e.textContent.replace(/[\u00AD\u200B]/g, '').includes(t)), t);
           await s.tap(page.locator('.saved-med-main').nth(i), t);
           await page.locator('.player-title').waitFor();
           await s.wait(300);
@@ -1851,27 +1862,39 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     };
     let next = 0;
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
-    check("the person's own meditation titles with 's (\"Tomorrow's\", 'Yesterday’s'), on the Meditate list at 320-393 wide and 150-200% text and in the player's title at 320x640, 360x780 (150-200%) and 412x915 (200%), in Android's fonts: no word split without a hyphen ('Tomorrow'|s', 'Disappointmen|t')",
-      split.length === 0 && missed.length === 0 && possessive >= 20 && inPlayer >= 20, [`${words} words broken, ${hyphenated} with a hyphen, ${possessive} with 's, ${inPlayer} in the player`, ...missed.slice(0, 2), ...split.slice(0, 5)].join('; '));
-    check('… and a word that fits on a line of its own is not hyphenated there', over.length === 0, over.slice(0, 4).join('; '));
+    check("the person's own meditation titles with 's (\"Tomorrow's\", 'Yesterday’s') or a slash ('Before/After', 'Mind/Body', 'Work/Life'), on the Meditate list at 320-412 wide and 150-200% text and in the player's title at 320x640, 360x780 (150-200%) and 412x915 (200%), in Android's fonts: no word split without a hyphen ('Tomorrow'|s', 'Disappointmen|t', 'Before/Afte|r', 'Mind/Bod|y'); a pair with a slash wider than its line breaks after the '/'",
+      split.length === 0 && missed.length === 0 && possessive >= 20 && inPlayer >= 20 && slashed >= 20 && slashedInPlayer >= 1,
+      [`${words} words broken, ${hyphenated} with a hyphen, ${possessive} with 's, ${slashed} after a '/' (${slashedInPlayer} in the player), ${inPlayer} in the player`, ...missed.slice(0, 2), ...split.slice(0, 5)].join('; '));
+    check('… and a word that fits on a line of its own is not hyphenated or broken after its / there', over.length === 0, over.slice(0, 4).join('; '));
+    check("… and at 393-412 wide (170-200%), where 'Work/Life' fits on a line of its own, it is not broken at the '/'", whole.length === 0, whole.slice(0, 4).join('; '));
   }
 
   // ── Meditate's 'Anything to include or leave out?' (with an API key saved) wraps and grows, as the
   //    exercises' short answers do: one line tall at normal text size as the text field it was, its
   //    example whole, a long note whole on as many lines as it takes, nothing out of sight sideways,
   //    at 320, 360 and 412 wide and 100%, 130% and 200% text, in Android's fonts and the test
-  //    browser's, and where the browser cannot size a field to its words (sized by script). The note is
-  //    kept as written when the app is opened again; Enter puts the keyboard away and a pasted line
-  //    break becomes a space.
+  //    browser's, and where the browser cannot size a field to its words (sized by script). The first
+  //    letter typed into it (with keys, as a person types), and taking it out again, change neither its
+  //    height nor where what is under it is (at 170% and 200% on 320 and 360 wide phones its example
+  //    takes two lines, and the letter one). The note is kept as written when the app is opened again;
+  //    Enter puts the keyboard away and a pasted line break becomes a space.
   {
     const C = require('../layout/capture.cjs');
     const AF = require('./android-fonts.cjs');
     const NOTE = 'no counting breaths; mention the sea and the sound of rain on a window, and no bells at the end';
     const runs = [];
     for (const [w, h] of [[320, 640], [360, 640], [412, 915]]) for (const text of [1, 1.3, 2]) for (const android of [true, false]) runs.push({ w, h, text, android });
-    runs.push({ w: 360, h: 640, text: 2, android: true, script: true }, { w: 320, h: 640, text: 1, android: false, script: true });
+    for (const w of [320, 360]) for (const android of [true, false]) runs.push({ w, h: 640, text: 1.7, android });
+    runs.push({ w: 360, h: 640, text: 2, android: true, script: true }, { w: 320, h: 640, text: 1, android: false, script: true }, { w: 320, h: 640, text: 1.7, android: true, script: true });
     const wrong = [];
-    let grown = 0;
+    let grown = 0, typed = 0, twoLines = 0;
+    // The field's height and top, and the top of the next thing under it.
+    const place = page => page.locator('#med-notes').evaluate(e => {
+      let below = e.nextElementSibling;
+      while (below && !below.getClientRects().length) below = below.nextElementSibling;
+      const round = x => Math.round(x * 100) / 100;
+      return { h: round(e.getBoundingClientRect().height), top: round(e.getBoundingClientRect().top), below: round(below.getBoundingClientRect().top) };
+    });
     const field = page => page.locator('#med-notes').evaluate(e => {
       const r = e.getBoundingClientRect();
       const probe = document.createElement('input');
@@ -1916,6 +1939,23 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         if (empty.tag !== 'TEXTAREA' || empty.hint !== 'done') wrong.push(`${where}: a ${empty.tag} (Enter key '${empty.hint}'), not a field that wraps`);
         if (empty.sideways || empty.cut) wrong.push(`${where}: its example is cut (${empty.sideways ? 'sideways' : 'below'})`);
         if (r.text === 1 && Math.abs(empty.h - empty.one) > 1) wrong.push(`${where}: empty, ${empty.h}px tall, not one line as a text field (${empty.one}px)`);
+        // The first letter, and taking it out again.
+        if (empty.h > empty.one + 4) twoLines++;
+        await page.locator('#med-notes').evaluate(e => e.scrollIntoView({ block: 'center' }));
+        await s.wait(80);
+        const before = await place(page);
+        await page.locator('#med-notes').focus();
+        await page.keyboard.type('n');
+        await s.wait(120);
+        const letter = await place(page);
+        await page.keyboard.press('Backspace');
+        await s.wait(120);
+        const cleared = await place(page);
+        typed++;
+        for (const [what, now] of [['the first letter', letter], ['taking it out again', cleared]]) {
+          if (Math.abs(now.h - before.h) > 0.5 || Math.abs((now.below - now.top) - (before.below - before.top)) > 0.5) wrong.push(`${where}: ${what} made it ${before.h} -> ${now.h}px tall, what is under it moved ${Math.round((now.below - now.top - before.below + before.top) * 100) / 100}px`);
+        }
+        await page.evaluate(() => document.activeElement && document.activeElement.blur());
         await page.locator('#med-notes').fill(NOTE);
         await s.wait(100);
         const full = await field(page);
@@ -1950,8 +1990,8 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     };
     let next = 0;
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
-    check("Meditate's 'Anything to include or leave out?' at 100-200% text on 320-412 wide phones (Android's fonts and the test browser's, and sized by script): one line tall at normal size, its example whole, a long note whole on as many lines as it takes and nothing out of sight sideways, kept as written; Enter adds no line",
-      wrong.length === 0 && grown === runs.length, [`${runs.length} phones, ${grown} grew`, ...wrong.slice(0, 6)].join('; '));
+    check("Meditate's 'Anything to include or leave out?' at 100-200% text on 320-412 wide phones (Android's fonts and the test browser's, and sized by script): one line tall at normal size, its example whole, the first letter typed (and taking it out again) changing neither its height nor what is under it, a long note whole on as many lines as it takes and nothing out of sight sideways, kept as written; Enter adds no line",
+      wrong.length === 0 && grown === runs.length && typed === runs.length && twoLines >= 4, [`${runs.length} phones, ${grown} grew, ${typed} typed in, the example on two lines on ${twoLines}`, ...wrong.slice(0, 6)].join('; '));
   }
 
   // ── The Toolbox's count says how many practices the filter shows: '3 of 14 practices' with a

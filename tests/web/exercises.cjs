@@ -1784,7 +1784,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
   //    Soften and Allow's where and what, Values Compass's intentions, One Small Step's when and where,
   //    5-4-3-2-1 Grounding's things noticed, the thought for a leaf) wrap and grow: each is one line
   //    tall, as the text field it was, at normal text size; its placeholder is whole (on one line in
-  //    Android's fonts on 320-412 wide phones at 200%, the first four); a long answer shows whole, a line
+  //    Android's fonts on 320-412 wide phones at 200%, all but One Small Step's); a long answer shows whole, a line
   //    taller for each line it wraps onto, nothing scrolled out of sight sideways, also where the
   //    browser cannot size a field to its words (sized by script); it is kept, exactly as written, when
   //    the exercise is left and opened again, and shows whole then. Enter never starts a new line: in
@@ -1806,7 +1806,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       'Leaves on a Stream': 'I am going to mess this up and everyone will see I do not know what I am doing',
     };
     // Whose placeholder is on one line at 200% in Android's fonts too (the others wrap there).
-    const SHORT_EXAMPLE = ['Thought Labeling', 'Name the Story', 'Soften and Allow', 'Soften and Allow, describe', 'Values Compass'];
+    const SHORT_EXAMPLE = ['Thought Labeling', 'Name the Story', 'Soften and Allow', 'Soften and Allow, describe', 'Values Compass', '5-4-3-2-1 Grounding', 'Leaves on a Stream'];
     // The field's box against what is in it, and the height of a one-line text field with its class.
     const field = (page, sel) => page.locator(sel).first().evaluate(e => {
       const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
@@ -1968,6 +1968,125 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
     check("the written exercises' short answers (One Small Step's when and where, Grounding's things and the thought for a leaf too), at 100-200% text on 320-412 wide phones, in the test fonts and Android's, and where the field is sized by script: one line tall at normal size as before, the placeholder whole, a long answer whole on as many lines as it takes, kept as written when opened again; Enter adds no line (it notices the thought in Thought Labeling, puts the thought on a leaf, goes on to the next field in Values Compass and Grounding)",
       wrong.length === 0 && grown >= checked * 0.6, [`${checked} fields, ${grown} grew`, ...wrong.slice(0, 6)].join('; '));
+  }
+
+  // ── The first letter typed into an empty answer field changes nothing around it: the field keeps
+  //    its height (at large text on a narrow phone its example can take two lines, and a short answer
+  //    only one), so nothing under it moves, and Grounding's tick and Leaves on a Stream's + stay where
+  //    they are, on the field's first line; nor does taking the letter out again, and the tick and +
+  //    stay put as the answer wraps onto more lines. Every short answer of the written exercises
+  //    (Thought Labeling, Name the Story, both of Soften and Allow's, Values Compass's intentions, One
+  //    Small Step's when and where, three of Grounding's and the thought for a leaf), typed as a person
+  //    types (keys, not filled in), at 320x640 and 360x640 at 100%, 170% and 200% text in Android's
+  //    fonts and the test browser's, and where the field is sized by script.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const LONG = 'The blue mug on my desk with the chipped handle and the tea gone cold';
+    const values = async s => {
+      for (const d of ['Relationships', 'Health']) await s.tap(s.ov().locator('.domain-card', { hasText: d }), d);
+      await s.tap(s.ov().getByRole('button', { name: /^Continue with/ }));
+      await s.wait(150);
+    };
+    // Each exercise, how to reach its fields, and the fields (with the control beside each, if any).
+    const FLOWS = [
+      ['Thought Labeling', null, [['.label-input']]],
+      ['Name the Story', null, [['.label-input']]],
+      ['Soften and Allow', null, [['.label-input']]],
+      ['Soften and Allow', async s => { await s.ov().locator('.label-input').fill('Chest'); await s.tap(s.btn('I found it', s.ov())); await s.wait(150); await s.ov().locator('.label-input').fill(''); await s.wait(100); }, [['.label-input']]],
+      ['Values Compass', values, [['#intention-relationships'], ['#intention-health']]],
+      ['One Small Step', null, [['#oss-when']]],
+      ['5-4-3-2-1 Grounding', null, [['#sense-0-0', '.sense-check'], ['#sense-2-1', '.sense-check'], ['#sense-4-0', '.sense-check']]],
+      ['Leaves on a Stream', null, [['.thought-input', '.thought-add-btn']]],
+    ];
+    const at = (page, sel, ctl) => page.evaluate(({ sel, ctl }) => {
+      const f = document.querySelector(`.exercise-modal ${sel}`);
+      const row = f.parentElement;
+      const c = ctl && row.querySelector(ctl);
+      const r = f.getBoundingClientRect();
+      // What comes after the field's row on the screen (the next row, or the next thing below).
+      let below = row.nextElementSibling || row.parentElement.nextElementSibling;
+      while (below && !below.getClientRects().length) below = below.nextElementSibling;
+      const round = x => Math.round(x * 100) / 100;
+      return { h: round(r.height), top: round(r.top), ctl: c ? round(c.getBoundingClientRect().top) : null, below: below ? round(below.getBoundingClientRect().top) : null };
+    }, { sel, ctl });
+    const runs = [];
+    for (const w of [320, 360]) for (const text of [1, 1.7, 2]) for (const android of [true, false]) runs.push({ w, text, android });
+    runs.push({ w: 320, text: 2, android: true, script: true }, { w: 360, text: 1.7, android: false, script: true });
+    const moved = [];
+    let typed = 0, twoLineExamples = 0, wrapped = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'x', w: r.w, h: 640, text: r.text }, {});
+      if (r.android) await c.page.addInitScript(AF.init, AF.css);
+      if (r.script) {
+        await c.page.addInitScript(() => {
+          const supports = CSS.supports.bind(CSS);
+          CSS.supports = (...a) => (/field-sizing/.test(a.join(' ')) ? false : supports(...a));
+          const add = () => { const st = document.createElement('style'); st.textContent = '.answer-field { field-sizing: fixed !important; }'; document.head.appendChild(st); };
+          if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
+        });
+      }
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${r.w}x640 ${Math.round(r.text * 100)}%${r.android ? ' (Android fonts)' : ''}${r.script ? ' (sized by script)' : ''}`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        let open = null;
+        for (const [title, reach, fields] of FLOWS) {
+          if (open !== title || !reach) {
+            if (open) { await s.tap(s.ov().locator('.back-btn'), 'Close exercise'); await s.wait(300); }
+            await s.openExercise(title);
+            await s.wait(200);
+            open = title;
+          }
+          if (reach) await reach(s);
+          for (const [sel, ctl] of fields) {
+            const name = `${where}, ${title} ${sel}`;
+            const field = s.ov().locator(sel).first();
+            await field.evaluate(e => e.scrollIntoView({ block: 'center' }));
+            await s.wait(80);
+            const empty = await at(page, sel, ctl);
+            // The example on two lines or more: taller than the field with one letter in a copy of it.
+            if (await field.evaluate(e => { const c = e.cloneNode(); c.value = 'a'; c.style.cssText = `position: absolute; visibility: hidden; width: ${e.offsetWidth}px`; e.after(c); const h = c.offsetHeight; c.remove(); return h < e.offsetHeight - 4; })) twoLineExamples++;
+            await field.focus();
+            await page.keyboard.type('a');
+            await s.wait(120);
+            const letter = await at(page, sel, ctl);
+            await page.keyboard.press('Backspace');
+            await s.wait(120);
+            const cleared = await at(page, sel, ctl);
+            typed++;
+            const moves = (a, b) => [
+              Math.abs(a.h - b.h) > 0.5 && `the field ${a.h} -> ${b.h}px tall`,
+              a.ctl !== null && Math.abs((a.ctl - a.top) - (b.ctl - b.top)) > 0.5 && `${ctl} ${Math.round((b.ctl - b.top - a.ctl + a.top) * 100) / 100}px`,
+              a.below !== null && Math.abs((a.below - a.top) - (b.below - b.top)) > 0.5 && `what is below ${Math.round((b.below - b.top - a.below + a.top) * 100) / 100}px`,
+            ].filter(Boolean);
+            const m1 = moves(empty, letter), m2 = moves(empty, cleared);
+            if (m1.length) moved.push(`${name}: the first letter moved ${m1.join(', ')}`);
+            if (m2.length) moved.push(`${name}: taking it out again moved ${m2.join(', ')}`);
+            // A long answer: the field grows, the tick or + stays beside its first line.
+            if (ctl) {
+              await field.fill(LONG);
+              await s.wait(120);
+              const long = await at(page, sel, ctl);
+              if (long.h > empty.h + 4) wrapped++;
+              if (Math.abs((long.ctl - long.top) - (empty.ctl - empty.top)) > 0.5) moved.push(`${name}: a long answer moved ${ctl} ${Math.round((long.ctl - long.top - empty.ctl + empty.top) * 100) / 100}px`);
+              await field.fill('');
+            }
+            await page.evaluate(() => document.activeElement && document.activeElement.blur());
+            if (r.w === 320 && r.text === 2 && r.android && !r.script && sel === '.thought-input') await page.screenshot({ path: `${OUT}/e12-leaves-field-320-200.png` });
+          }
+        }
+      } catch (e) {
+        moved.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("the first letter typed into an empty answer field (every short answer of the written exercises, Grounding's and the thought for a leaf included), and taking it out again, change neither the field's height nor what is below it, nor where Grounding's tick and Leaves on a Stream's + are; they stay beside the first line as an answer wraps (320x640 and 360x640, 100-200% text, Android's fonts and the test browser's, and sized by script)",
+      moved.length === 0 && typed === runs.length * 11 && twoLineExamples >= 8 && wrapped >= runs.length, [`${typed} fields typed in, ${twoLineExamples} with an example on two lines, ${wrapped} long answers wrapped`, ...moved.slice(0, 6)].join('; '));
   }
 
   // ── No answer field in the written exercises scrolls sideways, with its placeholder or with a long
