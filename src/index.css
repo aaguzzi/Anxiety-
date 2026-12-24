@@ -1,0 +1,3772 @@
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --bg: #F0EDE8;
+  --surface: #FAFAF8;
+  --surface-2: #EDEBE6;
+  --border: rgba(42, 50, 64, 0.10);
+  --border-focus: rgba(42, 50, 64, 0.25);
+  /* The line that says a screen goes on under its pinned bar (SOS): solid, 3.3:1 on the page, and
+     4.5:1 on a dark one, so it reads in a light or a dark theme. */
+  --more-line: #7D838E;
+
+  --text-1: #2A3240;
+  --text-2: #5A6475;
+  /* The quietest grey for words: 4.7:1 on the page, 4.6:1 on --surface-2, 5.3:1 on --surface. */
+  --text-3: #636976;
+
+  /* Category colours: accents for rings, ticks, bars, borders and icons. */
+  --cat-breathing: #5B8FA8;
+  --cat-grounding: #6B9E7A;
+  --cat-defusion: #8B7DB8;
+  --cat-acceptance: #B87A7A;
+  --cat-values: #B8956A;
+  --cat-mindfulness: #7A9EB8;
+  --cat-action: #8BB870;
+
+  /* The same hues, dark enough for words (4.6:1 or more on the page, the cards and a 16% tint of the
+     colour) and for white words on them (5.9:1 or more). Kept in step with `ink` in categoryMeta. */
+  --cat-breathing-ink: #3F6577;
+  --cat-grounding-ink: #456950;
+  --cat-defusion-ink: #65559B;
+  --cat-acceptance-ink: #904D4D;
+  --cat-values-ink: #7A5D3A;
+  --cat-mindfulness-ink: #43657E;
+  --cat-action-ink: #4B6D36;
+
+  /* SOS, and only SOS: the SOS pill, 'Get help', 'Open SOS'. White on it is 5.48:1. */
+  --sos: #965858;
+
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 24px;
+  --radius-full: 999px;
+
+  --shadow-sm: 0 1px 8px rgba(42, 50, 64, 0.06);
+  --shadow: 0 2px 16px rgba(42, 50, 64, 0.10);
+  --shadow-lg: 0 8px 40px rgba(42, 50, 64, 0.18);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-serif: Georgia, 'Times New Roman', serif;
+
+  --transition: 180ms ease;
+}
+
+html, body, #root {
+  height: 100%;
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text-1);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* A word longer than its line (a link, an e-mail address) breaks rather than running out of its
+     box. 'break-word' leaves the boxes' own widths alone; where the person's own words sit in a box
+     sized by its content, the box says 'anywhere' itself (.user-text). */
+  overflow-wrap: break-word;
+}
+
+/* What a field asks for, before anything is typed: as readable as the quietest words (5.3:1). */
+::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+/* The person's own words (notes, steps, intentions, their meditations' requests): an address or a
+   link breaks anywhere, so it stays inside its card at any width and text size. The word-break line
+   is for WebViews older than Chrome 80, which ignore 'anywhere'. */
+.user-text {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ─── App Shell ─────────────────────────────────── */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-width: 430px;
+  margin: 0 auto;
+  position: relative;
+  overflow: hidden;
+  /* The screen's size in lines of its text, for what gives way at large text on a short screen
+     (@container app). */
+  container: app / size;
+}
+
+.screen {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Room for the end of each tab to scroll clear of the bar (which grows with the text size). */
+  padding-bottom: calc(var(--nav-h, 67px) + 24px);
+  /* When the keyboard opens, the phone scrolls the field being typed in into view: this keeps it
+     clear of the bar (should it still be showing) and leaves the room just below the field (its
+     'Save note' or 'Create meditation') in view too. At most 45% of the screen, so a field still fits
+     above it on a short screen at large text. */
+  scroll-padding-bottom: min(calc(var(--nav-h, 67px) + 65px + 1.5em), 45%);
+  -webkit-overflow-scrolling: touch;
+}
+
+/* While a text field on a tab is being typed in (the keyboard is up), the bar and the SOS pill over
+   the tab step aside, so they cannot sit over the field or its button (App.tsx sets kb-open). They
+   come back when the field loses focus or the keyboard is put away. */
+.app.kb-open > .nav,
+.app.kb-open > .sos-fab.sos-on-tab {
+  display: none;
+}
+
+/* Just after SOS closes, a scale under the finger takes no touch (App.tsx sets tap-hold, and holds
+   every other tap but the SOS pill's itself): a range input moves with the touch as it lands. */
+.app.tap-hold input[type=range] {
+  pointer-events: none;
+}
+
+/* ─── Navigation ─────────────────────────────────── */
+.nav {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(250, 250, 248, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid var(--border);
+  display: flex;
+  padding: 8px 0 max(env(safe-area-inset-bottom, 0px), 8px);
+  z-index: 100;
+  /* Its width (the phone's) against its own text size decides how the tabs share it (below). */
+  container-type: inline-size;
+}
+
+.nav-tab {
+  /* At large text (see the @container rule below for other sizes): sized from the label, with the
+     spare width shared out evenly, so the labels keep even gaps instead of running into each other.
+     Only when even that does not fit does 'Check-In' break at its hyphen. */
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 0;
+  text-align: center;
+  line-height: 1.2;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  transition: color var(--transition);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Four equal quarters, the icons evenly spaced, while a quarter has room for the longest label and
+   some space either side: 14em of the bar's own text size is 224px at normal size, 291px at 130%,
+   336px at 150% and 448px at 200%. Past that (large text), the tabs are sized from their labels as
+   above. A WebView without container queries (before Chrome 105) keeps the label-sized tabs. */
+@container (min-width: 14em) {
+  .nav-tab { flex: 1 1 0; min-width: max-content; }
+}
+
+.nav-tab.active { color: var(--cat-defusion-ink); }
+
+.nav-tab svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  stroke-width: 1.8;
+}
+
+/* ─── Cards ──────────────────────────────────────── */
+.card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+/* ─── Exercise Cards ──────────────────────────────── */
+.exercise-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  border: 1.5px solid transparent;
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  -webkit-tap-highlight-color: transparent;
+  /* It is a button: as wide as its list, its words laid out as on a card. */
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.exercise-card:active { transform: scale(0.98); }
+
+.exercise-card-titles,
+.exercise-card-subtitle,
+.exercise-card-desc { display: block; }
+
+.exercise-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.exercise-card-titles { flex: 1; min-width: 0; }
+
+.exercise-card-title {
+  display: block;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-1);
+  line-height: 1.3;
+}
+
+/* A done practice's tick, 6px before its title, and the space after it where a line may break. */
+.exercise-card-tick { margin-right: 6px; }
+.exercise-card-tick-gap { font-size: 0; }
+
+.exercise-card-subtitle {
+  font-size: 13px;
+  color: var(--text-3);
+  font-family: var(--font-serif);
+  font-style: italic;
+  margin-top: 2px;
+}
+
+.exercise-card-desc {
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.exercise-card-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ─── Badges ──────────────────────────────────────── */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* A pale tint of the category's colour with its dark ink (set inline by CategoryBadge): 4.6:1 or
+   more, where white on the colour itself was 2.3-3.7:1. */
+.badge-cat {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.badge-duration {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+.badge-principle {
+  background: transparent;
+  border: 1px solid var(--border-focus);
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+/* ─── Buttons ─────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 24px;
+  border-radius: var(--radius-full);
+  font-size: 16px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: transform var(--transition), opacity var(--transition);
+  -webkit-tap-highlight-color: transparent;
+  /* A label that does not fit wraps onto another line inside its button, instead of running past
+     its edges and widening the screen. Not 'anywhere': that would break short words like 'Skip'. */
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: break-word;
+  font-family: var(--font-sans);
+}
+
+.btn:active { transform: scale(0.97); }
+.btn-full { width: 100%; }
+
+.btn-primary {
+  background: var(--text-1);
+  color: white;
+}
+
+/* Only with a real pointer: on a phone, hover stays on after a tap and fades the button. */
+@media (hover: hover) {
+  .btn-primary:hover { opacity: 0.88; }
+}
+
+.btn-sos {
+  background: var(--sos);
+  color: white;
+}
+
+.btn-secondary {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.btn-outline {
+  background: transparent;
+  border: 1.5px solid var(--border-focus);
+  color: var(--text-1);
+}
+
+/* ─── Exercise Overlay ────────────────────────────── */
+.exercise-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: slideUp 280ms ease forwards;
+}
+
+@keyframes slideUp {
+  from { transform: translateY(24px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
+
+.exercise-overlay-inner {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.exercise-top-bar {
+  display: flex;
+  align-items: center;
+  padding: 16px 20px 8px;
+  gap: 12px;
+}
+
+/* Leaving a screen (back or close, always at top left): a 36px circle to see, in a 48px target to tap.
+   The negative margin keeps the bar laid out as for the 36px circle. A few screens have another
+   round button in the bar, the same size (.bar-btn), at its other end. */
+.back-btn,
+.bar-btn {
+  width: 48px;
+  height: 48px;
+  margin: -6px;
+  padding: 6px;
+  background-clip: content-box;
+  border-radius: 50%;
+  background-color: var(--surface-2);
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.back-btn svg,
+.bar-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.exercise-cat-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+}
+
+.exercise-scroll {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 24px 32px;
+}
+
+.exercise-title {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--text-1);
+  line-height: 1.2;
+  margin-bottom: 6px;
+  /* 'Physiological' at large text is wider than a phone: it breaks rather than widening the screen,
+     with a hyphen where it may (useHyphenated: Blink does not hyphenate a word with a capital letter,
+     even with hyphens: auto). */
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+.exercise-subtitle {
+  font-size: 15px;
+  color: var(--text-3);
+  font-family: var(--font-serif);
+  font-style: italic;
+  margin-bottom: 16px;
+}
+
+.exercise-rationale {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 16px;
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.6;
+  border-left: 3px solid var(--cat-defusion);
+  margin-bottom: 28px;
+}
+
+/* ─── Breathing ───────────────────────────────────── */
+/* Close enough together that 'Begin' is on the first screen of a small phone, under the circle,
+   so the screen does not change shape when the exercise starts. */
+/* At large text on a short screen the exercise sets --scene-gap, --scene-top and --ring-zoom so
+   that Begin, and then Pause and Stop, are on the first screen (useBreathingLayout). */
+.breathing-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--scene-gap, 20px);
+  padding: var(--scene-top, 8px) 0 24px;
+}
+
+/* A Toolbox exercise's words under the circle: before Begin and once started, one over the other,
+   the other unseen, so both take the room of the taller and the bar under them stays in one place
+   (BreathingWords). What is needed to start sits at the bottom of its room, just above Begin. */
+.breathing-words {
+  display: grid;
+  align-self: stretch;
+}
+.breathing-words > * { grid-area: 1 / 1; }
+.breathing-words-room { visibility: hidden; pointer-events: none; }
+.breathing-ready,
+.breathing-running {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--scene-gap, 20px);
+}
+.breathing-ready > .breathing-need { margin-top: auto; }
+/* Unseen, only to say how tall the count and the breath's name are (useBreathingLayout). */
+.breathing-count-probe,
+.breathing-name-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.breathing-name-probe {
+  right: 0;
+  display: flex;
+  justify-content: center;
+  text-align: center;
+}
+/* Where large text needs the room (useBreathingLayout): 'Ready' and what the exercise is wait for
+   Begin (measured where they would be, unseen); and on a short phone at the largest text, the circle
+   waits too, with what is needed to start just under the title (and the bar held at the bottom of
+   the screen, .breathing-end). */
+.breathing-quiet .breathing-ready > :not(.breathing-need) {
+  position: absolute;
+  left: 0;
+  right: 0;
+  visibility: hidden;
+}
+.breathing-compact:not(.is-running) > .breathing-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  visibility: hidden;
+}
+/* Where the bar is held at the bottom of the screen (useBreathingLayout's `foot`), the scene reaches
+   the bottom of the screen as it opens, and, once started, from the circle's top: the ACT card after
+   it only comes up from under the bar when scrolled to. */
+.breathing-scene { min-height: var(--scene-room, 0px); }
+.breathing-compact .breathing-ready > .breathing-need { margin-top: 0; }
+/* And where that is not enough (phones 600px high or less, at the largest text), the breath's name
+   is set smaller (as in SOS), and the subtitle is not shown (still read by a screen reader; its
+   margin kept), so what to do now, the count and what is needed to start stay in view. */
+.exercise-scroll.breathing-bare .exercise-subtitle {
+  height: 0;
+  overflow: hidden;
+}
+.breathing-small .breathing-running .breathing-phase-label,
+.breathing-small .breathing-running .breathing-phase-label-room,
+.breathing-name-probe.is-small .breathing-phase-label,
+.breathing-name-probe.is-small .breathing-phase-label-room { font-size: 20px; }
+
+/* The ring is at most 200px (the circle's largest size plus 40). */
+.breathing-ring-wrap {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  zoom: var(--ring-zoom, 1); /* the circle and ring inside keep their proportions */
+}
+/* The Sigh's circle is at most 128px, its ring 168px. */
+.sigh-ring-wrap { width: 168px; height: 168px; }
+/* The ring, and the count over it where it is in the middle of the circle: the count is outside the
+   ring's zoom, so the zoom does not make it smaller too (see .breathing-stage > .breathing-countdown). */
+.breathing-stage { position: relative; }
+
+.breathing-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  opacity: 0.35;
+}
+
+.breathing-circle {
+  border-radius: 50%;
+  transition: width var(--br-dur, 4s) ease-in-out,
+              height var(--br-dur, 4s) ease-in-out,
+              opacity 0.4s ease;
+}
+
+.breathing-phase {
+  text-align: center;
+}
+
+.breathing-phase-label,
+.breathing-phase-label-room {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-1);
+  display: block;
+  margin-bottom: 4px;
+}
+
+/* The words of every moment of the exercise in one place, as tall as the longest (see Steady). */
+.breathing-steady { display: grid; }
+.breathing-steady > * { grid-area: 1 / 1; }
+.breathing-phase-label-room,
+.breathing-phase-detail-room,
+.breathing-pause-room { visibility: hidden; }
+
+.breathing-countdown {
+  font-size: 52px;
+  font-weight: 200;
+  color: var(--text-1);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+/* Keeps its place between phases and while paused. */
+.breathing-countdown.is-hidden { visibility: hidden; }
+/* In the middle of the circle: in SOS, and in the Toolbox where large text on a short screen leaves
+   no room for it under the words (useBreathingLayout). At large text it is drawn smaller, just enough to
+   stay inside the circle at its smallest in SOS, and inside the ring around it at rest in the
+   Toolbox (--count-fit, from useFitInside): a transform, which the phone's text size does not
+   change. Over the ring, not in it, so the ring's zoom does not shrink it as well. */
+.breathing-stage > .breathing-countdown {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(var(--count-fit, 1));
+  margin: 0;
+  pointer-events: none;
+}
+/* What waits unseen is measured in place, inside the scene. */
+.breathing-scene { position: relative; }
+
+.breathing-phase-detail,
+.breathing-phase-detail-room {
+  font-size: 14px;
+  color: var(--text-2);
+  margin-top: 6px;
+  line-height: 1.5;
+}
+
+.breathing-phase-detail + .breathing-countdown,
+.breathing-phase-detail-box + .breathing-countdown { margin-top: 8px; }
+
+.breathing-cycle-info {
+  font-size: 14px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.breathing-start-btn {
+  min-width: 180px;
+}
+
+/* What the Sigh's breaths are, said just above Begin before it starts. */
+.breathing-ready-words {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* Breathing exercises explain themselves after the circle; not under their closing screen. */
+.completion-screen + .exercise-rationale { display: none; }
+
+/* ─── Grounding 54321 ─────────────────────────────── */
+.sense-block {
+  margin-bottom: 28px;
+}
+
+.sense-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.sense-num {
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--cat-grounding-ink);
+}
+
+.sense-name {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.sense-prompt {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.sense-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The tick at the top, beside the field's first line (button.sense-check), so it stays where it is as
+   what is written wraps onto more lines. */
+.sense-input-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.sense-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border-focus);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition);
+}
+
+.sense-check.done {
+  background: var(--cat-grounding);
+  border-color: var(--cat-grounding);
+}
+
+.sense-check.done::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  border: 2px solid white;
+  border-top: none;
+  border-left: none;
+  transform: rotate(45deg) translateY(-1px);
+}
+
+/* min-width 0: a text field would otherwise keep about 20 characters' width, which grows with the
+   text size, and push the row (and the screen) wider than the phone. */
+.sense-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+  background: var(--surface);
+  color: var(--text-1);
+  outline: none;
+  font-family: var(--font-sans);
+  transition: border-color var(--transition);
+}
+
+/* Its words in the middle of its 44px at normal text size, as when it was a text field (a textarea
+   puts them at the top of its box): the room above and below them is what their line (1lh) leaves. */
+.sense-input { padding-block: max(10px, calc((44px - 3px - 1lh) / 2)); }
+
+.sense-input:focus { border-color: var(--cat-grounding); }
+.sense-input.filled {
+  background: rgba(107, 158, 122, 0.07);
+  border-color: transparent;
+}
+
+/* ─── Leaves on Stream ────────────────────────────── */
+/* Tall enough for a leaf of five lines of its words at any text size (the leaf's 12px words and
+   1.3 line height are set here, so 1lh is one of its lines; 38px: the leaf's padding and room
+   above and below it). A longer thought makes the stream taller (LeavesOnStream). */
+.stream-wrap {
+  position: relative;
+  height: 140px;
+  height: max(140px, calc(5lh + 38px));
+  font-size: 12px;
+  line-height: 1.3;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(91, 143, 168, 0.06) 0%,
+    rgba(91, 143, 168, 0.14) 100%
+  );
+  margin: 20px 0;
+}
+
+.stream-line {
+  position: absolute;
+  bottom: 44px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(91, 143, 168, 0.3), transparent);
+}
+
+.stream-line-2 {
+  position: absolute;
+  bottom: 32px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(91, 143, 168, 0.2), transparent);
+}
+
+/* The person's thought in full, wrapping onto more lines rather than cut short. One width from
+   start to end (max-content, at most 85% of the stream), so it does not re-wrap as it drifts.
+   --p (0 to 1) places it from the top to the bottom of the stream, always inside it. */
+.leaf {
+  position: absolute;
+  top: calc(var(--p, 0.5) * 100%);
+  transform: translateY(calc(var(--p, 0.5) * -100%));
+  background: var(--cat-grounding-ink); /* white words on it: 6.2:1 */
+  border-radius: 60% 0 60% 0 / 1.6em 0 1.6em 0; /* a leaf's corners however many lines it has */
+  padding: 7px 14px;
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: white;
+  text-align: center;
+  width: max-content;
+  max-width: 85%;
+  overflow-wrap: anywhere;
+  animation: leafFloat var(--leaf-dur, 8s) ease-in-out forwards;
+  pointer-events: none;
+}
+
+@keyframes leafFloat {
+  0%   { left: -220px; opacity: 0; transform: translateY(calc(var(--p, 0.5) * -100%)) rotate(-3deg); }
+  8%   { opacity: 1; }
+  50%  { transform: translateY(calc(var(--p, 0.5) * -100% - 3px)) rotate(3deg); }
+  92%  { opacity: 1; }
+  100% { left: calc(100% + 20px); opacity: 0; transform: translateY(calc(var(--p, 0.5) * -100%)) rotate(-2deg); }
+}
+
+/* The field and + centred on each other while the field is one line tall, and + beside its first line
+   as the thought wraps onto more, so + stays where it is. The field's one line is 1lh of its words
+   and 27px of padding and border; + is 48px (its 1lh is of the field's words too: .thought-add-btn). */
+.thought-input-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.thought-input {
+  flex: 1;
+  min-width: 0;
+  margin-top: max(0px, calc((48px - 27px - 1lh) / 2));
+  padding: 12px 16px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+  background: var(--surface);
+  color: var(--text-1);
+  outline: none;
+  font-family: var(--font-sans);
+  transition: border-color var(--transition);
+}
+
+.thought-input:focus { border-color: var(--cat-defusion); }
+
+/* Placing a leaf is the exercise's main action, so it has the main button's colour. */
+.thought-add-btn {
+  width: 48px;
+  height: 48px;
+  margin-top: max(0px, calc((1lh + 27px - 48px) / 2));
+  border-radius: var(--radius-sm);
+  background: var(--text-1);
+  border: none;
+  color: white;
+  font-family: var(--font-sans);
+  font-size: 15px; /* as the field's words, for its 1lh; the + itself is bigger */
+  line-height: normal;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.thought-add-btn > span { font-size: 22px; }
+
+/* ─── Thought Labeling ────────────────────────────── */
+.label-input-group {
+  margin-bottom: 24px;
+}
+
+.label-input {
+  width: 100%;
+  padding: 14px 16px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 16px;
+  background: var(--surface);
+  color: var(--text-1);
+  outline: none;
+  font-family: var(--font-sans);
+  transition: border-color var(--transition);
+}
+
+.label-input:focus { border-color: var(--cat-defusion); }
+
+.label-transform {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.label-box {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  border-left: 4px solid var(--cat-defusion);
+}
+
+.label-box-tag {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--cat-defusion-ink);
+  margin-bottom: 6px;
+}
+
+.label-box-text {
+  font-size: 16px;
+  color: var(--text-1);
+  line-height: 1.5;
+  font-family: var(--font-serif);
+  font-style: italic;
+}
+
+.label-box-text em {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+/* ─── Step-based ────── ───────────────────────────── */
+.step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 28px;
+}
+
+.step-row {
+  display: flex;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+  transition: opacity var(--transition);
+}
+
+.step-row:last-child { border-bottom: none; }
+
+/* Steps still to come are quieter (grey), but readable: 4.6:1 or more, where fading the whole row to
+   40% left them at 1.6-2.2:1. */
+.step-row.inactive .step-title { color: var(--text-3); font-weight: 600; }
+
+.step-num {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-3);
+  flex-shrink: 0;
+  transition: all var(--transition);
+}
+
+.step-num.current {
+  background: var(--text-1);
+  color: white;
+}
+
+.step-num.done {
+  background: var(--cat-grounding);
+  color: white;
+}
+
+.step-body { flex: 1; }
+
+.step-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-1);
+  margin-bottom: 4px;
+}
+
+.step-desc {
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+/* Each step's question, above its box, so it stays in view once the person writes. */
+.step-prompt {
+  display: block;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.5;
+}
+
+.step-reflection {
+  margin-top: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  color: var(--text-1);
+  background: var(--surface);
+  resize: none;
+  outline: none;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  /* Three lines (of 1.5em) and its padding and border, so it grows with the phone's text size. */
+  min-height: calc(4.5em + 27px);
+  transition: border-color var(--transition);
+}
+
+.step-prompt + .step-reflection { margin-top: 8px; }
+
+.step-reflection:focus { border-color: var(--cat-acceptance); }
+
+/* ─── Values Compass ──────────────────────────────── */
+/* Two columns that stay inside the screen at any text size: a long name breaks instead. */
+.values-domains {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.domain-card {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: var(--text-1);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 16px 14px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: all var(--transition);
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.domain-card:active { transform: scale(0.97); }
+
+.domain-card.selected {
+  border-color: var(--cat-values);
+  background: rgba(184, 149, 106, 0.07);
+}
+
+.domain-emoji {
+  font-size: 26px;
+  display: block;
+  margin-bottom: 6px;
+}
+
+.domain-name {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-1);
+  /* A word wider than the card at large text breaks with a hyphen where it may (useHyphenated), and
+     elsewhere only where a part of it is still wider. */
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+.values-intentions {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.intention-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.intention-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.intention-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  color: var(--text-1);
+  background: var(--surface);
+  outline: none;
+  font-family: var(--font-sans);
+  transition: border-color var(--transition);
+}
+
+.intention-input:focus { border-color: var(--cat-values); }
+
+/* ─── Observer Self / Meditation ─────────────────── */
+.meditation-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 0 0;
+}
+/* The slide's words, the dots, and Continue with Back beside it (56px under the dots, as it always
+   was; StepBar). The words and the dots are the room every slide takes (.meditation-words), which
+   the held bar is never over as a slide opens. */
+.meditation-slide,
+.meditation-words {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* It floats up to 8px above its place (--float-up: so a screen never opens with it cut by its top,
+   MainAction). */
+.meditation-icon {
+  font-size: 52px;
+  margin-bottom: 24px;
+  animation: gentleFloat 4s ease-in-out infinite;
+  --float-up: 8px;
+}
+
+@keyframes gentleFloat {
+  0%, 100% { transform: translateY(0); }
+  50%       { transform: translateY(-8px); }
+}
+
+.meditation-text {
+  font-size: 18px;
+  font-family: var(--font-serif);
+  color: var(--text-1);
+  line-height: 1.8;
+  text-align: center;
+  animation: fadeIn 800ms ease forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.meditation-progress {
+  display: flex;
+  gap: 6px;
+  margin-top: 28px;
+}
+
+/* The words of every step of an exercise in one place, as tall as the longest (unseen copies hold
+   the room), so the step's buttons under them stay where they are from the first step to the last.
+   Each step's words start at the top of the room, where the last step's did, and are as tall as
+   they are, so where they end can be told (the step's Continue is never over them as the step
+   opens: MainAction). */
+.steady-words { display: grid; width: 100%; }
+.steady-words > * { grid-area: 1 / 1; }
+.steady-words-now { align-self: start; }
+.steady-words-room { visibility: hidden; animation: none; }
+/* A button's label that changes on the last step, as tall as the longest it has (StepBar). */
+.steady-label { display: inline-grid; place-items: center; }
+.steady-label > * { grid-area: 1 / 1; }
+
+/* The Brief Body Scan's progress, '1 of 7', and the region: its name, and what to notice there (36px
+   above Continue, with the bar's 8px). */
+.body-scan-progress { display: flex; gap: 6px; margin-bottom: 28px; }
+.body-scan-count {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--cat-grounding-ink);
+  margin-bottom: 10px;
+}
+.body-scan-words { margin-bottom: 28px; }
+.body-scan-area {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-1);
+  margin-bottom: 20px;
+}
+.body-scan-prompt {
+  font-size: 17px;
+  font-family: var(--font-serif);
+  color: var(--text-1);
+  line-height: 1.8;
+}
+.body-scan-prompt-now { animation: fadeIn 600ms ease forwards; }
+
+/* On a short phone (660px high or less: a 640px one, or less where its system bars take some), what
+   comes before a step's words gives some of its room, so the longest step's words are whole above
+   Continue as each step opens at the top of the exercise, its title in view, as it always was
+   (MainAction), and The Observer Self's dots are in view under them on a 640px phone. On one 610px
+   high or less (568-600px), a little more: a smaller picture, and the Body Scan's progress, '1 of
+   7' and the region's name closer together. Where even that is not enough (320 wide), the step
+   still opens there, its words going on under Continue, with a line saying so. */
+@container app (max-height: 660px) {
+  .meditation-scene { padding-top: 4px; }
+  .meditation-icon { line-height: 1.2; margin-bottom: 12px; }
+  .meditation-progress { margin-top: 16px; }
+}
+@container app (max-height: 610px) {
+  .meditation-scene { padding-top: 0; }
+  .meditation-icon { font-size: 40px; }
+  .body-scan-progress { margin-bottom: 10px; }
+  .body-scan-count { margin-bottom: 4px; }
+  .body-scan-area { margin-bottom: 8px; }
+}
+
+.meditation-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-focus);
+  transition: all var(--transition);
+}
+
+.meditation-dot.active {
+  background: var(--cat-mindfulness);
+  width: 18px;
+  border-radius: var(--radius-full);
+}
+
+/* ─── Present Moment ──────────────────────────────── */
+.anchor-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-bottom: 28px;
+}
+
+.anchor-q {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.anchor-q-label {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.anchor-q-sub {
+  font-size: 13px;
+  color: var(--text-3);
+  margin-bottom: 4px;
+}
+
+.anchor-textarea {
+  padding: 12px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+  color: var(--text-1);
+  background: var(--surface);
+  resize: none;
+  outline: none;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  min-height: calc(4.5em + 27px); /* three lines, growing with the text size */
+  transition: border-color var(--transition);
+}
+
+.anchor-textarea:focus { border-color: var(--cat-mindfulness); }
+
+/* ─── One Small Step ──────────────────────────────── */
+.step-form {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin-bottom: 28px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form-label {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.form-hint {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.form-required {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* What a main button is waiting for, said right under it while it is disabled. */
+.btn-need {
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.5;
+  text-align: center;
+  margin-top: 8px;
+}
+
+/* Stepping back within an exercise: a quiet text button, centred under the step's main button.
+   (The round button at the top always leaves the exercise.) */
+.step-back {
+  display: flex;
+  margin: 12px auto 0;
+}
+
+/* An exercise left part way and opened again carries on where it was, and says so, just above it,
+   with a quiet way to start it afresh. */
+.draft-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  margin: -12px 0 16px;
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.draft-note p { flex: 1 1 10em; margin: 0; }
+.draft-note .btn { min-height: 44px; padding: 10px 16px; margin-right: -16px; }
+
+.form-textarea {
+  padding: 12px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+  color: var(--text-1);
+  background: var(--surface);
+  resize: none;
+  outline: none;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  min-height: calc(4.5em + 27px); /* three lines, growing with the text size */
+  transition: border-color var(--transition);
+}
+
+.form-textarea:focus { border-color: var(--cat-action); }
+
+.form-input {
+  padding: 12px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+  color: var(--text-1);
+  background: var(--surface);
+  outline: none;
+  font-family: var(--font-sans);
+  transition: border-color var(--transition);
+}
+
+.form-input:focus { border-color: var(--cat-action); }
+
+/* A short written answer (AnswerField: an exercise's thought, story or intention, One Small Step's
+   when and where, what Grounding notices, the thought for a leaf, a meditation's notes): one line
+   tall, as the text field it looks like is, and taller by a line for each line its words or its
+   placeholder wrap onto, so all of it shows at any text size and width, nothing out of sight
+   sideways; never shorter than with nothing written, so the first letter does not shrink it (its
+   least height is set by AnswerField). Where the browser cannot size it (field-sizing), the field
+   does it itself. */
+.answer-field {
+  display: block;
+  width: 100%;
+  line-height: normal;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+}
+
+/* ─── Questionnaire ───────────────────────────────── */
+.checkin-wrap {
+  padding: 10px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* The top row of each step (with its progress) and of the results: the band the SOS pill floats over
+   (.sos-fab: 10px from the top, 48px tall, 16px from the right), whose right end an invisible copy of
+   the pill keeps free, so the pill is never on a step's words or buttons where the step opens, at any
+   text size. The question starts 64px down. Each step's row starts with Back (.checkin-back). */
+.checkin-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+/* Stepping back a question: '← Back', a quiet word at the start of the row, its word where the
+   question's words start (its target 8px into the side), in view as every question opens at any text
+   size. One line, no taller than the row's 48px at any text size. Unseen on the level step, where it
+   keeps its room (CheckIn.tsx). */
+.checkin-back {
+  flex: none;
+  min-height: 48px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: transform var(--transition); /* not its opacity: shown, it is shown at once */
+}
+.checkin-back[aria-hidden] { visibility: hidden; }
+/* Where the row is too narrow for the progress to keep 64px beside '← Back' and the pill's room (the
+   narrowest phones at large text), Back is its word alone. ('← Back' takes 3.25em and 8px, the pill's
+   room 1.7em and 24px, the gaps 32px; em here is the row's, the size Back's word is set in.) */
+.checkin-top { container-type: inline-size; }
+@container (max-width: calc(4.95em + 128px)) {
+  .checkin-back-arrow { display: none; }
+}
+.checkin-sos-space {
+  min-height: 48px;
+  margin-right: -8px; /* the page's sides are 24px; the pill sits 16px from the edge */
+}
+
+.progress-bar {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+}
+
+.progress-seg {
+  height: 4px;
+  flex: 1;
+  border-radius: var(--radius-full);
+  background: var(--border);
+  transition: background 300ms ease;
+}
+
+.progress-seg.done { background: var(--cat-defusion); }
+
+.q-text {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--text-1);
+  line-height: 1.2;
+  font-family: var(--font-serif);
+  margin-bottom: 6px;
+}
+
+.q-sub {
+  font-size: 15px;
+  color: var(--text-3);
+  margin-bottom: 28px;
+}
+
+.options-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* A picture and the words beside it. At large text the card's sides and the gap narrow (18px and
+   14px up to about 140% text, 10px at 200%), so the words keep more of the line; where even so the
+   longest word would not fit beside the picture, the words go under it, at the card's full width
+   (flex-wrap: the words never get narrower than their longest word, .option-text). Font size 16px:
+   the words' size, for the em here. */
+.option-btn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px clamp(8px, calc(26px - 0.5em), 14px);
+  padding: 16px clamp(10px, calc(34px - 0.75em), 18px);
+  font-size: 16px;
+  background: var(--surface);
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: all var(--transition);
+  -webkit-tap-highlight-color: transparent;
+  font-family: var(--font-sans);
+}
+
+.option-btn:active { transform: scale(0.99); }
+
+.option-btn.selected {
+  border-color: var(--cat-defusion);
+  background: rgba(139, 125, 184, 0.07);
+}
+
+.option-emoji {
+  font-size: 24px;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+/* The words take the rest of the line, but never less than their longest word (min-width: auto), so
+   at large text on a narrow screen a word like 'uncomfortable' or 'Overwhelmed' moves the words under
+   the picture rather than being split or running out of the card. Never wider than the card: a word
+   wider than the whole card (not seen down to 300 wide at 200% text) breaks inside it
+   (overflow-wrap: break-word). No hyphenation: it would split words that fit whole on the next line. */
+.option-text {
+  flex: 1 1 0;
+  max-width: 100%;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+
+/* ─── Results ─────────────────────────────────────── */
+.results-wrap {
+  padding: 10px 24px 32px; /* its top row (.checkin-top) keeps the SOS pill's corner free */
+}
+/* After a hard check-in there is no top row: the card with Open SOS and Call 988 starts 40px down,
+   the SOS pill (10-58px) on its top-right corner, over its border and padding and clear of its words
+   (which start 61px down), so that Open SOS and Call 988 are on the first screen above the tab bar. */
+.results-wrap.results-distress { padding-top: 40px; }
+
+.results-hero {
+  text-align: center;
+  margin-bottom: 36px;
+}
+
+.results-icon {
+  font-size: 52px;
+  display: block;
+  margin-bottom: 16px;
+}
+
+.results-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--text-1);
+  font-family: var(--font-serif);
+  margin-bottom: 8px;
+}
+
+.results-sub {
+  font-size: 15px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.results-exercises {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.results-retake {
+  text-align: center;
+  margin-top: 8px;
+}
+
+/* ─── Home ────────────────────────────────────────── */
+.home-hero {
+  padding: 52px 24px 24px;
+}
+
+/* The top-right corner of Home, Meditate and Toolbox: room for the SOS pill floating over it
+   (.sos-fab: 10px from the top, 48px tall, 16px from the right) and, on Home, Settings just before
+   it. Floated and pulled up from the 52px where the tab's first line starts to the pill's 10px, so
+   that first line (Home's time of day, Meditate's or Toolbox's title, each floated left in turn)
+   stays where it is, beside the corner, where it fits whole on one line there, and otherwise goes
+   under the corner whole (6px lower, at 58px) rather than breaking short of it. */
+.tab-corner {
+  float: right;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  margin: -42px -8px 0 12px; /* the tabs' sides are 24px; the pill sits 16px from the edge */
+}
+
+.home-time-label {
+  float: left; /* beside the corner or under it, whole (.tab-corner); the greeting clears it */
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+  margin-bottom: 6px;
+}
+
+.home-greeting {
+  clear: left;
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--text-1);
+  font-family: var(--font-serif);
+  line-height: 1.15;
+  margin-bottom: 8px;
+  /* 'decompress.' and 'presence.' at large text are wider than a narrow phone: they break with a
+     hyphen ('decom-press.'), not anywhere ('decomp|ress.', 'presence|.'). Blink hyphenates neither
+     a word that fits whole on the greeting's last line nor one with a capital. */
+  hyphens: auto;
+}
+
+.home-tagline {
+  font-size: 16px;
+  color: var(--text-2);
+}
+
+.streak-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.streak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(184, 149, 106, 0.12);
+  color: var(--cat-values-ink);
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.quote-block {
+  margin: 0 24px 24px;
+  padding: 18px 20px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border-left: 3px solid var(--cat-defusion);
+}
+
+.quote-text {
+  font-size: 15px;
+  color: var(--text-2);
+  line-height: 1.7;
+  font-family: var(--font-serif);
+  font-style: italic;
+}
+
+.quote-source {
+  font-size: 12px;
+  color: var(--text-3);
+  margin-top: 6px;
+}
+
+.featured-card {
+  /* A button the width of the page's cards. */
+  display: block;
+  width: calc(100% - 48px);
+  border: none;
+  font: inherit;
+  text-align: left;
+  margin: 0 24px 24px;
+  padding: 22px 20px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, #2A3240 0%, #3D5068 100%);
+  color: white;
+  cursor: pointer;
+  transition: transform var(--transition);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.featured-card:active { transform: scale(0.98); }
+
+.featured-badge,
+.featured-title,
+.featured-sub { display: block; }
+
+.featured-badge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  opacity: 0.75; /* 5.5:1 on the card; 0.55 was 3.8:1 */
+  margin-bottom: 8px;
+}
+
+.featured-title {
+  font-size: 22px;
+  font-weight: 800;
+  margin-bottom: 6px;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+.featured-sub {
+  font-size: 14px;
+  opacity: 0.65;
+  margin-bottom: 18px;
+  font-family: var(--font-serif);
+  font-style: italic;
+}
+
+.featured-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255,255,255,0.14);
+  border: 1px solid rgba(255,255,255,0.22);
+  color: white;
+  padding: 8px 16px;
+  border-radius: var(--radius-full);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  border-width: 1px;
+  border-style: solid;
+}
+
+.home-section {
+  padding: 0 24px;
+  margin-bottom: 32px;
+}
+
+.home-section-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-1);
+  margin-bottom: 14px;
+}
+
+.quick-exercises {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ─── Toolbox ─────────────────────────────────────── */
+.toolbox-header {
+  padding: 52px 24px 16px;
+}
+
+/* Two levels of headings, kept apart on purpose:
+   - a tab (Home, Check-In, Meditate, Toolbox) has a serif headline (.home-greeting, .q-text,
+     .results-title, .toolbox-title) and its sections are headed in 20px dark sans (.home-section-title);
+   - a screen opened from a tab (an exercise, Settings, Check-in history, Voice & sounds, Welcome) has a
+     sans title (.exercise-title) and small uppercase group labels (.section-label). */
+.toolbox-title {
+  float: left; /* beside the corner or under it, whole (.tab-corner); the line under it clears it */
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--text-1);
+  font-family: var(--font-serif);
+  margin-bottom: 4px;
+}
+
+/* The count, over an unseen copy of the All text in the same place (Toolbox.tsx): as tall as the
+   taller of the two, so the line never changes height when a filter is tapped. */
+.toolbox-sub {
+  clear: left;
+  display: grid;
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+.toolbox-sub > * { grid-area: 1 / 1; }
+
+.toolbox-sub-room { visibility: hidden; }
+
+.filter-scroll {
+  display: flex;
+  gap: 8px;
+  padding: 8px 24px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.filter-scroll::-webkit-scrollbar { display: none; }
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: var(--radius-full);
+  font-size: 13px;
+  font-weight: 600;
+  border: 1.5px solid var(--border);
+  cursor: pointer;
+  white-space: nowrap;
+  background: var(--surface);
+  color: var(--text-2);
+  transition: all var(--transition);
+  -webkit-tap-highlight-color: transparent;
+  font-family: var(--font-sans);
+}
+
+.filter-chip.active {
+  background: var(--text-1);
+  color: white;
+  border-color: var(--text-1);
+}
+
+.toolbox-list {
+  padding: 0 24px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ─── Completion ──────────────────────────────────── */
+.completion-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 32px 48px;
+  text-align: center;
+  gap: 16px;
+}
+
+.completion-icon {
+  font-size: 56px;
+  display: block;
+  animation: popIn 400ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+@keyframes popIn {
+  from { transform: scale(0.5); opacity: 0; }
+  to   { transform: scale(1);   opacity: 1; }
+}
+
+.completion-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--text-1);
+  font-family: var(--font-serif);
+}
+
+.completion-msg {
+  font-size: 16px;
+  color: var(--text-2);
+  line-height: 1.6;
+  max-width: 300px;
+  min-width: 0;
+}
+
+/* ─── Helpers ─────────────────────────────────────── */
+.section-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+  margin-bottom: 12px;
+}
+
+.divider {
+  height: 1px;
+  background: var(--border);
+  margin: 20px 0;
+}
+
+.mt-4  { margin-top: 16px; }
+.mt-6  { margin-top: 24px; }
+.mt-8  { margin-top: 32px; }
+.mb-4  { margin-bottom: 16px; }
+.mb-6  { margin-bottom: 24px; }
+.w-full { width: 100%; }
+
+.tag {
+  display: inline-flex;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+/* ─── SOS ─────────────────────────────────────────── */
+/* The SOS button, on every screen but SOS itself (App.tsx): a pill in the top-right corner, centred
+   on the 60px top bars of the screens over the tabs and 48px tall to tap. Every screen's top row
+   keeps the corner free with an invisible copy of it (.sos-space, below): change the two together. */
+.sos-fab {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  z-index: 150;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full);
+  border: none;
+  background: var(--sos);
+  color: white;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  font-family: var(--font-sans);
+}
+
+.sos-fab:active { transform: scale(0.95); }
+
+.sos-skip { min-height: 48px; margin-top: 8px; padding: 12px 16px; font-size: 15px; }
+
+/* A step's main button, on a band of the page colour: in place under the step's words, or, when the
+   words run past the bottom of the screen, held there above the 988 footer with the words scrolling
+   under it (SOSFlow's mainBar). */
+.sos-main-bar {
+  --bar-fade: 16px;
+  position: sticky;
+  bottom: -24px; /* flush with the bottom of the scrolling area, over its 24px padding */
+  z-index: 1;
+  align-self: stretch;
+  margin-top: var(--bar-fade);
+  padding: 8px 0;
+  background: var(--bg);
+}
+/* The words it covers fade into it, so they read as going on under it rather than as ended. Within
+   the gap above it when nothing is under it. */
+.sos-main-bar::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: var(--bar-fade);
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
+  pointer-events: none;
+}
+
+.sos-main-bar + .sos-skip { margin-top: 0; }
+.sos-main-bar > .sos-skip { margin-top: 0; }
+/* The breathing step's bar: 911 for what breathing cannot help, then 'Skip breathing', the way on,
+   both held in view like a main button at any text size. */
+.sos-main-bar.sos-skip-bar { --bar-fade: 12px; padding-top: 0; }
+/* Where the step goes on under the bar (or below the screen) in words that cannot be read there, a
+   line along the bar's top says so (SOSFlow's useMoreBelow), whether or not a line of words is cut by
+   it, with a small down arrow just past its right end, so it reads as 'more below' and not as a
+   divider. The arrow is in the margin beside the step's words, its tip level with the line: no step's
+   words go past the bar's ends, so it is never drawn over a word. They take no room, so nothing moves
+   when they come and go, and the arrow is not read out or tapped. */
+.sos-more .sos-main-bar { box-shadow: inset 0 1px 0 var(--more-line); }
+.sos-more .sos-main-bar::after {
+  content: '';
+  position: absolute;
+  right: -17px; /* its middle 12px past the bar's end (the middle of the scroll area's 24px margin) */
+  bottom: calc(100% + 2px);
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid var(--more-line);
+  border-bottom: 2px solid var(--more-line);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+/* 'Chest pain, trouble breathing, or not safe? Call 911': a quiet line, not a button, under the
+   breathing and 8px above 'Skip breathing', so a thumb that lands a little high on Skip does not open
+   the dialler. A 48px target (distress path), only as wide as its words. */
+.sos-911 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 48px;
+  margin: 0 auto 8px;
+  padding: 4px 8px;
+  font-size: 13px;
+  line-height: 1.25;
+  color: var(--text-2);
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
+}
+.sos-911-call {
+  font-weight: 700;
+  color: var(--text-1);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.sos-done .sos-main-bar { display: flex; justify-content: center; }
+.sos-done .sos-main-bar .btn { width: auto; }
+
+.sos-heading {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--text-1);
+  font-family: var(--font-serif);
+  line-height: 1.25;
+  margin-bottom: 8px;
+}
+
+.sos-sub {
+  font-size: 15px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.sos-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: 12px;
+}
+
+.sos-step-num {
+  font-size: 72px;
+  font-weight: 800;
+  line-height: 1;
+  color: #4E7F5C; /* the grounding green, dark enough to read (3.98:1) */
+  margin-bottom: 16px;
+}
+
+.sos-lines { margin-top: 20px; }
+
+/* The five grounding prompts share one place, as tall as the longest, so Next does not move. */
+.sos-prompts { display: grid; width: 100%; }
+.sos-prompts > * { grid-area: 1 / 1; }
+.sos-prompt-room { visibility: hidden; }
+
+.sos-line {
+  font-size: 18px;
+  font-family: var(--font-serif);
+  color: var(--text-1);
+  line-height: 1.7;
+  margin-bottom: 16px;
+  animation: fadeIn 600ms ease both;
+}
+
+.sos-line:nth-child(2) { animation-delay: 400ms; }
+.sos-line:nth-child(3) { animation-delay: 800ms; }
+.sos-line:nth-child(4) { animation-delay: 1200ms; }
+
+.sos-footer-link {
+  display: block;
+  text-align: center;
+  margin-top: 32px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.support-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.support-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 48px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1.5px solid var(--border);
+  text-decoration: none;
+  box-shadow: var(--shadow-sm);
+  overflow-wrap: break-word;
+  transition: transform var(--transition);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.support-btn:active { transform: scale(0.98); }
+
+.support-btn.support-urgent { border-color: var(--sos); }
+
+/* A phone or message icon in front of the title marks it as a call (or text) to make. */
+.support-title .crisis-icon {
+  width: 1em;
+  height: 1em;
+  margin-right: 0.5em;
+  vertical-align: -0.12em;
+}
+
+.support-urgent .support-title .crisis-icon { color: var(--sos); }
+
+.crisis-icon { flex-shrink: 0; }
+
+/* 'Call 988' and 'Text 988' as buttons (check-in results, the error screen). */
+.crisis-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.crisis-actions .btn { min-height: 48px; }
+
+.error-reach {
+  width: 100%;
+  max-width: 320px;
+  margin-top: 32px;
+}
+
+.error-reach .sos-footer-link { margin-top: 0; }
+
+.support-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.support-detail {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.caption-text {
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 1.5;
+}
+
+/* ─── Settings ────────────────────────────────────── */
+/* In Home's top-right corner (.tab-corner), just before the SOS pill. */
+.settings-btn {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: var(--surface-2);
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.settings-section { margin-bottom: 24px; }
+
+.settings-card { padding: 16px 18px; }
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+}
+
+/* At large text the time goes under its label rather than past the card's edge. */
+.settings-row-wrap { flex-wrap: wrap; row-gap: 8px; }
+
+.settings-row + .settings-row { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 16px; }
+
+.settings-row-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.settings-row-sub {
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.55;
+  margin-top: 2px;
+}
+
+.settings-row-sub a { color: var(--text-1); font-weight: 700; }
+
+/* Settings > Trusted contact: under the field, 'Will dial' and the number as written, or, when the
+   field is not one phone number, what to change. Both wrap inside the card at any width and text
+   size, a long run of digits too. */
+.contact-dial { overflow-wrap: anywhere; }
+.contact-warn {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--cat-values-ink);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+.contact-dial:focus { outline: none; }
+/* Under the warning, 'Keep only <the number found>' (one, or two stacked): a secondary button, not the
+   navy main action, 44px tall or more. Its label wraps at spaces: each group of the number is kept
+   whole on its line ('555-0199', not '555-' and '0199'), and only a group too long for a line of
+   its own breaks, after a '-' or else anywhere, rather than run out of the card. */
+.contact-keep {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.contact-keep .btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  font-size: 15px;
+}
+.contact-keep-number { overflow-wrap: anywhere; }
+.contact-keep-group { display: inline-block; max-width: 100%; }
+
+/* A 50x30 track to see (drawn by ::before) in a button 44px tall to tap. */
+.switch {
+  position: relative;
+  width: 50px;
+  height: 44px;
+  flex-shrink: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: 7px 0;
+  border-radius: var(--radius-full);
+  background: var(--border-focus);
+  transition: background var(--transition);
+}
+
+.switch.on::before { background: var(--cat-grounding); }
+.switch:disabled { opacity: 0.6; }
+
+.switch-knob {
+  position: absolute;
+  top: 10px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--transition);
+}
+
+.switch.on .switch-knob { transform: translateX(20px); }
+
+.time-input {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+  font-family: var(--font-sans);
+  color: var(--text-1);
+  background: var(--surface);
+}
+
+/* A card-wide button (the daily-habit nudge) or a card with its own link (the update notice). Its
+   pill moves under the words when large text leaves no room beside them. */
+.reminder-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  width: calc(100% - 48px);
+  margin: 0 24px 24px;
+  padding: 16px 18px;
+  border: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.reminder-prompt-icon { font-size: 24px; }
+.reminder-prompt-body { flex: 1 1 7em; min-width: 0; }
+.reminder-prompt-title,
+.reminder-prompt-sub { display: block; }
+.reminder-prompt-title { font-size: 15px; font-weight: 700; color: var(--text-1); }
+.reminder-prompt-sub { font-size: 13px; color: var(--text-2); }
+
+.reminder-prompt-cta {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-1);
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+}
+
+.update-card { cursor: default; }
+
+/* The update notice's link: a pill 44px tall to tap. */
+.update-card a.reminder-prompt-cta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 16px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* ─── Check-in intensity ──────────────────────────── */
+.intensity-display {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 12px 0 24px;
+}
+
+.intensity-num {
+  font-size: 72px;
+  font-weight: 200;
+  line-height: 1;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.intensity-word {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-2);
+  margin-top: 6px;
+}
+
+.intensity-slider {
+  width: 100%;
+  accent-color: var(--cat-defusion);
+  height: 44px;
+}
+
+.intensity-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-3);
+  margin-top: 4px;
+}
+
+/* ─── Week chart ──────────────────────────────────── */
+.week-card { padding: 18px 18px 8px; }
+
+.week-empty {
+  text-align: center;
+  padding: 8px 4px 14px;
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+/* Under the chart when the week has practice but no check-ins: set apart from the chart's legend. */
+.week-no-checkins {
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* The chosen day, said in words, between the arrows that choose it (48px targets: a seventh of the
+   chart is narrower than a finger at phone widths, so the bars are not buttons). */
+.week-caption-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: -8px -10px 8px;
+}
+
+.week-caption {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  min-height: 20px;
+  text-align: center;
+}
+
+.week-step {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.week-step svg { width: 20px; height: 20px; }
+.week-step:disabled { opacity: 0.3; cursor: default; }
+
+.week-plot {
+  position: relative;
+  height: 120px;
+  margin-left: 22px;
+}
+
+.week-gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--border);
+}
+
+.week-gridline.week-baseline { border-top: 1px solid var(--border-focus); }
+
+.week-gridline span {
+  position: absolute;
+  left: -22px;
+  top: -8px;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.week-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 2px;
+}
+
+.week-slot {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 6px;
+}
+
+.week-slot.selected { background: rgba(122, 106, 174, 0.08); }
+
+.week-bar {
+  display: block;
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: #7A6AAE;
+  opacity: 0.55;
+  transition: opacity var(--transition), height 300ms ease;
+}
+
+.week-slot.selected .week-bar { opacity: 1; }
+
+.week-labels {
+  display: flex;
+  gap: 2px;
+  margin-left: 22px;
+  margin-top: 6px;
+}
+
+.week-label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.week-label.selected { color: var(--text-1); font-weight: 700; }
+
+.week-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.week-dot.on { background: var(--cat-grounding); }
+
+.week-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 14px 0 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.week-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+
+.legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #7A6AAE;
+}
+
+/* ─── History ─────────────────────────────────────── */
+/* Check-ins by month, newest first, each month headed by its name, which stays at the top while its
+   check-ins scroll under it, and a summary line that scrolls away with them (so at large text the part
+   that stays is one short line). HistoryView draws 60 at a time ('Show older'), and 'Go to a month'
+   at the top reaches an older month at once. */
+.history-jump { margin-bottom: 20px; }
+
+/* 'Go to a month' in the top bar, once the picker has scrolled away: at the other end from the back
+   arrow, just before the room kept for the SOS pill. */
+.history-to-picker { margin-left: auto; }
+.history-to-picker + .history-sos-space { margin-left: 0; }
+/* Only as wide as the pill: one line no taller than the bar's 36px buttons at any text size. */
+.history-sos-space { line-height: 1; }
+
+.history-jump select {
+  min-height: 48px;
+  color: var(--text-1);
+}
+
+.history-month + .history-month { margin-top: 20px; }
+
+.history-month-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 8px 0 4px;
+  background: var(--bg);
+}
+
+/* Focused (for screen readers) after 'Go to a month'; it is not a control, so no ring. */
+.history-month-title:focus { outline: none; }
+
+.history-month-summary {
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-item {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.history-date { font-size: 15px; font-weight: 700; color: var(--text-1); }
+.history-time { font-size: 13px; color: var(--text-3); }
+
+.history-level {
+  font-size: 28px;
+  font-weight: 300;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-level span { font-size: 14px; color: var(--text-3); }
+
+.history-feeling { font-size: 14px; color: var(--text-2); }
+
+.history-note {
+  font-size: 14px;
+  color: var(--text-1);
+  line-height: 1.55;
+  font-family: var(--font-serif);
+  font-style: italic;
+  border-left: 3px solid var(--border-focus);
+  padding-left: 12px;
+}
+
+/* ─── Red-team fixes ──────────────────────────────── */
+a.btn { text-decoration: none; }
+
+.btn:disabled,
+.btn[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.sos-fab { z-index: 250; }
+
+/* The SOS flow has no SOS pill over it and keeps its 988 button in a footer below the scroll.
+   (.sos-main-bar's bottom offset matches this padding.) */
+.sos-overlay .exercise-scroll { padding-bottom: 24px; }
+
+.exercise-scroll { --scroll-end: 110px; padding-bottom: var(--scroll-end); }
+
+/* 5-4-3-2-1's tick: a 30px circle to see (drawn by ::before) in a 48px button to tap. The negative
+   margin keeps the row laid out as for the 30px circle, clear of the field beside it. The circle is
+   centred on the field's first line: a line of the field is 1lh of its 15px words (the button's
+   words are set the same, for its 1lh), and the field one line tall is that and 23px of padding and
+   border, but at least 44px (.sense-input); -2px where 1lh is not known (as at normal text size). */
+button.sense-check {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  margin: -9px;
+  margin-top: -2px;
+  margin-top: calc((max(44px, 1lh + 23px) - 30px) / 2 - 9px);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: normal;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button.sense-check::before {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--border-focus);
+  transition: background var(--transition), border-color var(--transition);
+}
+
+button.sense-check.done { background: transparent; }
+button.sense-check.done::after { position: relative; } /* the tick, over the filled circle */
+button.sense-check.done::before { background: var(--cat-grounding); border-color: var(--cat-grounding); }
+
+.sos-label { color: var(--sos); }
+
+/* 'Get help' alone in the top-right corner, a full-size target. */
+.sos-help-btn {
+  margin-left: auto;
+  min-height: 48px;
+  padding: 12px 20px;
+  font-size: 15px;
+  background: var(--sos);
+  color: white;
+}
+
+/* The breathing circle sits right under the heading, closer together than in the Toolbox, so the
+   circle and what to do are on the first screen of a small phone above 911 and 'Skip breathing',
+   and the circle and the breath's name are even at large text. The ring is as big as it gets
+   (128 + 40), less where large text on a short phone needs the room (SOSFlow's useBreatheRoom). */
+.sos-overlay .breathing-scene { gap: 8px; padding: 0; }
+.sos-overlay .breathing-ring-wrap { width: 168px; height: 168px; }
+.sos-overlay .breathing-cycle-info { color: var(--text-2); }
+/* The breath's name, centred, may reach 12px into the side gutters, so 'Top-up inhale' keeps to one
+   line at large text on a 360-wide phone. Its lines and the heading's are set close (the same at
+   every text size), with the room the usual spacing would leave around them as padding, which large
+   text on a short screen takes back (below). */
+.sos-overlay .breathing-phase-label-box { margin-inline: -12px; padding-block: 4.8px; }
+.sos-overlay .breathing-phase-label,
+.sos-overlay .breathing-phase-label-room { line-height: 1.1; }
+/* What the sigh is, the guide's first sentence, on lines of its own above the rest, so where the bar
+   cuts the guide at large text it cuts between sentences. */
+.sos-howto { display: block; }
+.sos-overlay .sos-breathe-heading { line-height: 1.15; padding-block: 1.3px; }
+/* The count is in the middle of the circle, so nothing under it moves when it comes and goes (see
+   .breathing-ring-wrap > .breathing-countdown). */
+
+/* 988 is pinned under every SOS step, in reach of the thumb, whatever the step and text size. */
+.sos-footer {
+  flex-shrink: 0;
+  padding: 8px 24px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  container-type: inline-size;
+}
+
+/* 'Call 988 · talk to someone now' only where it fits on one line (15.4em of words and icon, and
+   the button's 43px of padding and border, with room to spare for a wider font); otherwise just
+   'Call 988', so the footer is always one line and takes as little as it can from the step. */
+@container (max-width: calc(43px + 16em)) {
+  .sos-footer-more { display: none; }
+}
+
+/* Large text, measured as the height of the SOS screen in lines of text: what each step needs (its
+   words and its own buttons) has the room, and the spacing around it gives way first.
+   36em: 640px high from about 111% text, 800px from about 140%. */
+.sos-overlay .exercise-overlay-inner { container: sos / size; }
+@container sos (max-height: 36em) {
+  .sos-overlay .exercise-top-bar { padding-top: 8px; padding-bottom: 4px; }
+  .sos-overlay .breathing-scene { gap: 4px; }
+  /* No room around the heading's and the breath's lines, and buttons as tall as a target needs
+     (48px) and no taller, so the circle and the breath's name stay above 911 and 'Skip breathing' on
+     a short phone even at 200%. The ring keeps room above the circle (and the heading room under
+     its letters where the ring needs it: .sos-head-room, below). */
+  .sos-overlay .sos-heading { margin-bottom: 4px; }
+  .sos-overlay .sos-breathe-heading { padding-block: 0; margin-bottom: 0; }
+  .sos-overlay .breathing-phase-label-box { padding-block: 0; }
+  .sos-overlay .sos-help-btn,
+  .sos-overlay .sos-skip { padding-top: 6px; padding-bottom: 6px; }
+  .sos-footer .sos-footer-btn { padding-top: 4px; padding-bottom: 4px; }
+  .sos-overlay .sos-911 { padding-top: 0; padding-bottom: 0; }
+  .sos-footer { padding-top: 4px; padding-bottom: 8px; }
+  .sos-overlay .sos-center { padding-top: 4px; }
+  .sos-overlay .sos-lines { margin-top: 8px; }
+  .sos-overlay .sos-line { margin-bottom: 8px; }
+  .sos-overlay .sos-main-bar { --bar-fade: 12px; padding-top: 4px; }
+  .sos-overlay .sos-skip-bar { padding-top: 0; }
+  .sos-overlay .sos-options { margin-top: 12px; gap: 8px; }
+  .sos-overlay .sos-options .option-btn { padding: 10px 14px; }
+  .sos-overlay .sos-done { padding: 4px 16px 16px; gap: 8px; }
+  .sos-overlay .support-list { margin-top: 12px; }
+}
+/* Under the breathing step's close-set heading, room for the tails of its 'g' and 'p' (a serif's
+   descent reaches past such a line: Android's by about 0.07em), only where the ring at its largest,
+   which fills the circle's room, would otherwise come within that of their ink (SOSFlow's
+   useBreatheRoom, for each size of the heading). Elsewhere nothing under the heading moves for it. */
+.sos-overlay .sos-head-room .sos-breathe-heading { padding-bottom: 0.1em; }
+/* 28em: 640px high from about 143% text. The big grounding number is said in its prompt ('Notice 4
+   things...'), the options' pictures repeat their words, the wave over 'You rode the wave' is a
+   picture of it, and the line under 'You don't have to do this alone' is encouragement: they make
+   way for the step's own words and buttons and the first call. */
+@container sos (max-height: 28em) {
+  .sos-overlay .sos-step-num,
+  .sos-overlay .sos-options .option-emoji,
+  .sos-overlay .sos-done .completion-icon,
+  .sos-overlay .sos-support-sub { display: none; }
+}
+/* At large text on a short phone, where the breathing circle would otherwise give up more than a
+   little of its room (SOSFlow's useBreatheRoom), the breathing step's heading (still the largest
+   words on it) and the breath's name (one line even at 200% on a 320-wide phone) are set smaller, and
+   'Skip breathing' sits a little closer to 988, so the breath's name and what the sigh is stay on the
+   first screen above 911 and 'Skip breathing'. Where even that leaves no room for what the sigh is
+   (a 570-620px-high phone at 175-200%), the heading is set smaller again (.sos-tighter: 28px at
+   200%), and the breath's name, what to do now, is the largest; and where Android's serif keeps that
+   on two lines on a 320- or 340-wide phone, smaller once more (.sos-tightest: 24px at 200%, one line). */
+.sos-tight .sos-breathe-heading { font-size: 20px; }
+.sos-tight .breathing-phase-label,
+.sos-tight .breathing-phase-label-room { font-size: 20px; }
+.sos-tight .sos-skip-bar { padding-bottom: 4px; }
+.sos-tighter .sos-breathe-heading { font-size: 14px; }
+.sos-tightest .sos-breathe-heading { font-size: 12px; }
+
+.sos-footer-btn {
+  min-height: 48px;
+  padding: 8px 20px;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.sos-footer-btn .crisis-icon {
+  width: 1.2em;
+  height: 1.2em;
+  margin-right: 0.45em;
+  vertical-align: -0.25em;
+}
+
+.distress-card {
+  padding: 20px;
+  margin-bottom: 28px;
+  border: 1.5px solid var(--sos);
+}
+
+.distress-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-1);
+  margin-bottom: 6px;
+}
+
+.distress-text {
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.55;
+  margin-bottom: 16px;
+}
+
+/* At large text on a short screen (under 23 lines of text tall: 640px high from about 175% text,
+   736px at 200%), the line under the heading makes way, so Open SOS and Call 988 are whole on the
+   first screen above the tab bar, down to 300 wide; the three buttons say what it says. */
+@container app (max-height: 23em) {
+  .distress-text { display: none; }
+}
+
+.welcome-overlay { z-index: 300; }
+
+/* The welcome screen has the SOS pill like every other screen: above the sheet, in the corner its
+   empty top bar keeps free, so the words never scroll under it. */
+.sos-fab.sos-over-welcome { z-index: 301; }
+.welcome-top-bar { flex-shrink: 0; min-height: 60px; }
+
+.welcome-scroll { padding-top: 0; }
+
+.welcome-icon {
+  font-size: 44px;
+  display: block;
+  margin-bottom: 12px;
+}
+
+.welcome-text {
+  font-size: 16px;
+  color: var(--text-2);
+  line-height: 1.65;
+  margin: 12px 0;
+}
+
+.welcome-text strong { color: var(--text-1); }
+
+.welcome-crisis { padding: 16px; margin: 20px 0; }
+
+.welcome-crisis .support-btn { margin-top: 10px; box-shadow: none; }
+
+.welcome-crisis-title {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--sos);
+}
+
+.welcome-sos {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--radius-full);
+  background: var(--sos);
+  color: white;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.hold-option {
+  text-align: center;
+  max-width: 320px;
+}
+
+.hold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.hold-option .caption-text { color: var(--text-2); }
+
+.hold-toggle input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--cat-breathing);
+}
+
+.breathing-controls {
+  display: flex;
+  gap: 12px;
+}
+
+/* Begin, and then Pause and Stop in its place, never go below the screen: where large text pushes
+   them down, they stay at its bottom edge (over the words, which scroll under them) until scrolled
+   to. Everything above Pause and Stop keeps one size for the whole exercise, so they stay in one
+   place. */
+.exercise-modal .breathing-controls {
+  position: sticky;
+  /* The scroll area's sticky edge is inside its bottom padding; this puts them at its very bottom. */
+  bottom: calc(-1 * var(--scroll-end));
+  z-index: 1;
+  align-self: stretch;
+  justify-content: center;
+  margin: -4px -24px -12px;
+  padding: 4px 24px 12px;
+  background: var(--bg);
+}
+/* What scrolls under them fades into them, rather than being cut across, within the gap above them
+   (from the words' bottom edge where the exercise lays them out). The exercise keeps its words clear
+   of the bar and this fade wherever it puts them (useBreathingLayout). */
+.exercise-modal .breathing-controls::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: calc(var(--scene-gap, 20px) - 4px);
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
+  pointer-events: none;
+}
+
+/* Wherever the page scrolls (useBreathingLayout's `foot`), the bar is at the very end of the page,
+   after the ACT card (BreathingBar), and held at the bottom of the screen at every scroll position,
+   so Begin, Pause and Stop never move. Its padding is what its bar reaches over (as under the
+   words). While the exercise is on its page, the scroll area keeps no room at its end
+   (.breathing-page): the page ends with the bar, at the bottom of the screen, or, where nothing
+   scrolls, with the ACT card (and its margin), with nothing more to scroll to. */
+.exercise-scroll.breathing-page { --scroll-end: 0px; }
+.exercise-page-end { display: contents; }
+.breathing-end {
+  position: sticky;
+  bottom: calc(-1 * var(--scroll-end));
+  z-index: 1;
+  padding: 4px 0 12px;
+}
+.exercise-modal .breathing-end > .breathing-controls { position: relative; bottom: auto; }
+
+/* Pause is as wide as Resume (PauseButton), so Stop keeps its place beside it. Begin is as wide as
+   it always was. */
+.breathing-controls .btn { min-width: 120px; }
+.breathing-controls .breathing-start-btn { min-width: 180px; }
+
+/* The scroll area keeps its height free at its bottom for what is focused (useBottomBar); a bar's own
+   controls, in view in it, take that room back, so focusing them does not scroll. */
+.exercise-modal .breathing-controls :is(button, input) { scroll-margin-bottom: calc(-1 * var(--bar-room, 0px)); }
+
+/* ─── A screen's main action (MainAction.tsx) ─────── */
+/* Welcome's 'Get started', the check-in's Continue, an end screen's Finish, The Observer Self's and
+   the Brief Body Scan's Continue and Back: in their place under the words, as they always were,
+   where that is on the first screen. Where it is below it (data-pin), held at the bottom of the
+   screen in a bar of the page colour, but never higher than just under the words before it (the bar
+   cannot leave .main-action, which is moved up to start there). Nothing about its size changes, so
+   its place in the page is the same either way. */
+/* Moved up over the words, it takes none of their taps: only its bar does. */
+.main-action { align-self: stretch; pointer-events: none; }
+.main-action > .main-action-bar { pointer-events: auto; }
+.main-action-room { flex-shrink: 0; }
+.main-action[data-pin] > .main-action-bar {
+  position: sticky;
+  /* The scroll area's sticky edge is inside its bottom padding: this is its very bottom (above a
+     tab's bar, the tab's own). */
+  bottom: var(--action-bottom, 0px);
+  z-index: 1;
+  background: var(--bg);
+}
+.exercise-scroll { --floor: 0px; --action-bottom: calc(-1 * var(--scroll-end)); }
+/* A tab: the bottom 67px or so are under the tab bar (--floor), and its padding is that and 24px: the
+   bar sits on the tab bar. */
+.screen { --floor: var(--nav-h, 67px); --action-bottom: -24px; }
+.player-end { --floor: 0px; --action-bottom: 0px; }
+/* Held, it keeps 12px under its buttons (taking no room in the page, so held or not, nothing moves). */
+.main-action > .main-action-bar { padding-bottom: 12px; margin-bottom: -12px; }
+/* Its own buttons, in view in it, take back the room the scroll area keeps for it, so focusing them
+   does not scroll. */
+.main-action[data-pin] .main-action-bar :is(button, a) { scroll-margin-bottom: calc(-1 * var(--action-room, 0px)); }
+
+/* The down arrow that says a screen goes on (below, or under a held bar): as large as half the
+   text's height (10px at least, 16px at most, so it grows with the text size but stays in the
+   margin), its middle 12px from the screen's edge, in the scroll area's 24px margin, where no words
+   go. The same on a Toolbox breathing exercise's bar (.breathing-controls). */
+.main-action,
+.breathing-controls {
+  --arrow: clamp(10px, 0.5em, 16px);
+  --arrow-line: max(2px, 0.1em);
+}
+
+/* On a screen with steps it holds its place over the steps' words, which open in view above it.
+   Where they go on under it, a line along its top, with the down arrow at its right end, says so
+   (data-more="under"), and what it cuts fades into it: from the last line whole above it (--fade,
+   MainAction), at most a line and a half, so no line that can be read is washed out; and not to
+   solid, so a ghost of the line it cuts still shows that the words go on. A Toolbox breathing
+   exercise's bar, held at the bottom of the screen before Begin, says the same while the ACT card
+   is wholly under it (BreathingBar): the same line and arrow, over its own fade, which nothing is
+   under. */
+.main-action[data-more="under"] > .main-action-bar::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: min(var(--fade, 16px), max(16px, 1.5em));
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), rgba(240, 237, 232, 0.75)); /* --bg, clear to 3/4 */
+  pointer-events: none;
+}
+.main-action[data-more="under"] > .main-action-bar,
+.exercise-modal .breathing-controls[data-more="under"] { box-shadow: inset 0 1px 0 var(--more-line); }
+.main-action[data-more="under"] > .main-action-bar::after,
+.exercise-modal .breathing-controls[data-more="under"]::after {
+  content: '';
+  position: absolute;
+  right: calc(12px - var(--arrow) / 2);
+  /* Its point 1px above the line (turned, it reaches 0.21 of its size below its box). */
+  bottom: calc(100% + 1px + 0.21 * var(--arrow));
+  width: var(--arrow);
+  height: var(--arrow);
+  border-right: var(--arrow-line) solid var(--more-line);
+  border-bottom: var(--arrow-line) solid var(--more-line);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+/* While a button of the bar is not whole on the screen, below it or under the tab bar: the bottom of
+   the screen fades, with the down arrow at its right end, so a screen whose words happen to end there
+   does not look finished. The fade reaches up no further than the last line, picture, box or button
+   whole on the screen (--fade, MainAction): it covers only what the screen's edge already cuts, never
+   a line that can be read; and not to solid, so a ghost of what it cuts (a line, the check-in's
+   number, the top of a button) still shows that the screen goes on. Only over the main button's cut
+   label (data-solid, all that shows of it) is it solid after its first 25px, so the label is not
+   seen cut through. The arrow is in the margin beside the words (in the 24px or wider margin every
+   one of these screens has), where no words go: 9px above the screen's edge, or, where the fade is
+   short, in its middle, down to its point 1px above the edge. Placed against the screen (the
+   overlay, or the app above the tab bar), not the page; takes no room and no taps, and is not read
+   out. */
+.more-below { display: none; }
+.main-action[data-more="below"] > .more-below {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--floor, 0px);
+  height: var(--fade, 36px);
+  z-index: 2;
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), rgba(240, 237, 232, 0.75)); /* --bg, clear to 3/4 */
+  pointer-events: none;
+}
+.main-action[data-more="below"][data-solid] > .more-below {
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg) min(70%, 25px)); /* --bg */
+}
+.main-action[data-more="below"] > .more-below::after {
+  content: '';
+  position: absolute;
+  right: calc(12px - var(--arrow) / 2);
+  bottom: clamp(calc(1px + 0.21 * var(--arrow)), calc(var(--fade, 36px) / 2 - var(--arrow) / 2), 9px);
+  width: var(--arrow);
+  height: var(--arrow);
+  border-right: var(--arrow-line) solid var(--more-line);
+  border-bottom: var(--arrow-line) solid var(--more-line);
+  transform: rotate(45deg);
+}
+/* Where the fade is shorter than the arrow (data-short: the last line whole on the screen ends at its
+   edge), the arrow would reach up beside that line and end it like a caret on its last word: a line
+   runs across the bottom of the screen instead, as along a held bar's top, and the arrow ends it,
+   its point 1px above it. */
+.main-action[data-more="below"][data-short] > .more-below {
+  min-height: 1px;
+  box-shadow: inset 0 -1px 0 var(--more-line);
+}
+.main-action[data-more="below"][data-short] > .more-below::after { bottom: calc(2px + 0.21 * var(--arrow)); }
+
+/* The Observer Self's and the Brief Body Scan's Continue, with Back beside it on its left (from the
+   second step; its room is kept on the first, so Continue does not move): one row, one button tall,
+   across the screen, so the words that scroll under it are hidden whole, not beside it. Where the
+   row is narrower than Back's word and the longest label need at the text size, Back is its arrow
+   alone (named 'Back' all the same). */
+.step-action > .main-action-bar {
+  margin: 0 -24px -12px;
+  padding: 8px 24px 12px;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  container-type: inline-size;
+}
+.step-action .step-back {
+  flex: none;
+  min-width: 48px;
+  margin: 0;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.step-action .btn-primary { flex: 1; min-width: 0; padding-left: 16px; padding-right: 16px; }
+/* Back's word ('← Back' is 3.85em with its 8px gap), the 8px between them, and the longest label
+   ('Complete', 4.66em in the test browser's sans, 4.33em in Roboto; 4.75em kept) with the buttons'
+   48px of padding. */
+@container (max-width: calc(8.6em + 56px)) {
+  .step-action .step-back-word { display: none; }
+}
+.step-back[aria-hidden] { visibility: hidden; }
+
+/* An end screen's Finish with 'Play again' or 'Go again': side by side, centred, Finish first, where
+   both labels fit on one line each across the screen's width inside its margins (out to the scroll
+   area's 24px, past the end screen's own 32px); where they do not, one under the other, centred, 16px
+   apart, as they always were. So at large text the bar is one button tall wherever it can be. */
+.completion-actions > .main-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 16px 8px;
+  margin-left: -32px;
+  margin-right: -32px;
+}
+/* (The player's end has no margin of its own: 24px from the screen's edges there too.) */
+.player-end .completion-actions > .main-action-bar { margin-left: -8px; margin-right: -8px; }
+
+/* Deleting is set apart by its form (red outline and text), not a filled red that would sit next to
+   the SOS colour. */
+.danger-text { color: #A04848; }
+.danger-border { border-color: #A04848; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .breathing-circle, .breathing-ring { transition: none !important; }
+  .leaf {
+    animation: none !important;
+    opacity: 1;
+    left: 50%;
+    transform: translate(-50%, calc(var(--p, 0.5) * -100%));
+  }
+}
+
+/* ─── Custom meditations ──────────────────────────── */
+
+.mt-2 { margin-top: 8px; }
+.text-center { text-align: center; }
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.chip {
+  min-height: 44px; /* a target to tap, however short its label */
+  padding: 8px 14px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chip.selected {
+  background: var(--text-1);
+  border-color: var(--text-1);
+  color: white;
+}
+
+.chip:disabled { opacity: 0.5; }
+
+.form-error {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(160, 72, 72, 0.08);
+  color: #A04848;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.key-row {
+  display: flex;
+  gap: 8px;
+}
+
+.key-row .form-input { flex: 1; min-width: 0; }
+.key-toggle { padding: 10px 16px; font-size: 14px; }
+
+.voice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.voice-actions .btn { padding: 10px 18px; font-size: 14px; }
+
+/* A meditation's row: its play button (title and words) and its delete X. While deleting is being
+   confirmed, Delete and Keep take their own line under the words, so the title keeps its width. */
+.saved-med {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 6px 6px 6px 0;
+}
+
+.saved-med-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 8px 12px 16px;
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.saved-med-play {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--cat-mindfulness);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.saved-med-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* What the person asked for: up to three lines, all of it after 'Show more'. */
+.saved-med-prompt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.saved-med-prompt.open {
+  display: block;
+  -webkit-line-clamp: none;
+  overflow: visible;
+}
+
+/* Under the words, lined up with them (the play circle is 40px, after a 16px edge and a 14px gap). */
+.saved-med-more {
+  flex-basis: 100%;
+  min-height: 44px;
+  padding: 0 16px 0 70px;
+  border: none;
+  background: none;
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-1);
+  text-decoration: underline;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.saved-med-remove {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.saved-med-confirm {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 0 0 2px 16px;
+}
+.saved-med-confirm .btn { min-height: 44px; padding: 8px 14px; font-size: 14px; }
+
+.player-overlay { z-index: 210; }
+
+/* The finish and voice-error screens: below the ✕, a column that scrolls when large text makes
+   it taller than the screen, and centres it when it fits. */
+.player-end {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+}
+.player-end > .completion-screen { flex: 1 0 auto; padding-top: 8px; }
+.player-end .btn { max-width: 100%; white-space: normal; }
+
+/* The words' own scrolling area, between the top bar and the controls. Positioned, so that what is
+   in it is placed against it (offsetTop) when a line is scrolled into view. */
+.player-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none; /* the player places each line itself */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 28px 0; /* the bottom space is the sounds' own */
+  text-align: center;
+}
+
+/* Nothing in the column gives up its height (the seek bar kept being squashed to its 6px track):
+   when it all doesn't fit, the column scrolls. */
+.player-body > * { flex-shrink: 0; }
+
+.player-title {
+  max-width: 100%;
+  font-size: 22px;
+  font-weight: 800;
+  font-family: var(--font-serif);
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+/* 104px at the normal text size, smaller as the phone's text size grows (56px at 200%), so that
+   larger words get the room. */
+.player-orb {
+  width: clamp(56px, calc(152px - 3em), 104px);
+  height: clamp(56px, calc(152px - 3em), 104px);
+  margin: clamp(10px, calc(46px - 1.5em), 22px) 0 clamp(10px, calc(44px - 1.5em), 20px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #A9C3D6, var(--cat-mindfulness));
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+
+/* On a short screen (most phones with their bars), a smaller orb leaves room above the controls for
+   the words and the first rows of background sounds. */
+@media (max-height: 700px) {
+  .player-orb {
+    width: clamp(56px, calc(120px - 3em), 72px);
+    height: clamp(56px, calc(120px - 3em), 72px);
+    margin: clamp(8px, calc(38px - 1.5em), 14px) 0 clamp(8px, calc(36px - 1.5em), 12px);
+  }
+}
+
+.player-orb.breathing { animation: orbBreath 9s ease-in-out infinite; }
+
+@keyframes orbBreath {
+  0%, 100% { transform: scale(0.88); opacity: 0.45; }
+  45%      { transform: scale(1.08); opacity: 0.7; }
+}
+
+/* Takes the spare height when there is some (the sounds then sit just above the controls), and is
+   never shorter than its words: a line taller than the words' area scrolls in it. */
+.player-caption {
+  flex: 1 0 auto;
+  min-height: 96px;
+  max-width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1.6;
+  font-family: var(--font-serif);
+  color: var(--text-1);
+}
+
+.player-caption span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  /* Not "both": a transform left on the span after the fade lifts it above the controls. */
+  animation: fadeIn 700ms ease backwards;
+}
+.player-status { color: var(--text-3); font-style: italic; }
+
+.player-progress {
+  width: 100%;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.player-progress-fill {
+  height: 100%;
+  background: var(--cat-mindfulness);
+  transition: width 600ms ease;
+}
+
+/* Seek bar, clock and buttons: a footer below the words' area, outside its scrolling, so Pause and
+   the buttons beside it are in one place for every line at every text size (nothing below them
+   changes; what changes above them, the clock, only moves the seek bar). */
+.player-transport {
+  position: relative;
+  flex-shrink: 0;
+  padding: 4px 28px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--bg);
+}
+
+/* The line on screen goes on below the words' area: the words fade into the controls, with a
+   chevron pointing on down (the player then moves the line up as it is spoken, and it can be
+   scrolled). Neither takes taps. */
+.player-transport.line::before,
+.player-transport.below::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 40px;
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
+  pointer-events: none;
+}
+/* Only the sounds are further down: a softer fade, over the row of sounds the words' area cuts at its
+   bottom and nothing whole above it (--fade, MeditationPlayer), a line and a half at most, and only
+   to 3/4, so a ghost of the sounds it is over still shows that they go on; with the down arrow at its
+   right end, in the area's 28px margin, where no sound goes, as large as half the text's height (as
+   on Welcome and the check-in: .more-below), its middle in the fade, or, where the fade is short,
+   down to its point 1px above the controls. */
+.player-transport { --arrow: clamp(10px, 0.5em, 16px); --arrow-line: max(2px, 0.1em); }
+.player-transport.below::before {
+  height: var(--fade, 0px);
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), rgba(240, 237, 232, 0.75)); /* --bg, clear to 3/4 */
+}
+.player-transport.below::after {
+  content: '';
+  position: absolute;
+  right: calc(14px - var(--arrow) / 2);
+  bottom: calc(100% + clamp(calc(1px + 0.21 * var(--arrow)), calc(var(--fade, 0px) / 2 - var(--arrow) / 2), 9px));
+  width: var(--arrow);
+  height: var(--arrow);
+  border-right: var(--arrow-line) solid var(--more-line);
+  border-bottom: var(--arrow-line) solid var(--more-line);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.player-transport.line::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 2px);
+  width: 28px;
+  height: 14px;
+  margin-left: -14px;
+  /* --text-3 */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 14'%3E%3Cpath d='M4 3l10 8 10-8' fill='none' stroke='%23636976' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  pointer-events: none;
+}
+
+.player-time {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.player-controls {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-top: 10px;
+}
+
+.player-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: none;
+  background: var(--surface-2);
+  color: var(--text-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.player-btn-main {
+  width: 76px;
+  height: 76px;
+  background: var(--text-1);
+  color: white;
+}
+
+.player-btn:disabled { opacity: 0.35; }
+
+.voice-pace-btn { margin-top: 14px; padding: 9px 16px; font-size: 14px; }
+
+.voice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.voice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.voice-row.selected {
+  border-color: var(--text-1);
+  background: var(--surface-2);
+}
+
+.voice-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 12px;
+  background: none;
+  border: none;
+  text-align: left;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.voice-name { font-size: 15px; font-weight: 700; color: var(--text-1); }
+.voice-detail { font-size: 12px; color: var(--text-2); line-height: 1.4; }
+
+.voice-listen {
+  flex-shrink: 0;
+  min-height: 44px;
+  margin-right: 8px;
+  padding: 7px 12px;
+  border-radius: var(--radius-full);
+  border: none;
+  background: var(--text-1);
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--font-sans);
+  cursor: pointer;
+}
+
+.voice-listen:disabled { opacity: 0.5; }
+
+.voice-group { margin-top: 16px; }
+.voice-group-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+.voice-group .voice-list { margin-top: 6px; }
+
+.mt-4 { margin-top: 16px; }
+
+.advanced-toggle { margin-top: 14px; padding: 10px 0; font-size: 14px; color: var(--text-2); }
+.advanced-panel { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+span.chip { cursor: default; }
+
+/* ─── Voice & sounds ──────────────────────────────── */
+.voice-panel { z-index: 230; }
+.block { display: block; }
+
+/* Lined up with the cards below it (their 24px gutter). Not width:auto: a button would shrink to its
+   words. No border: a button's default outset border made it look selected. */
+.voice-card {
+  width: calc(100% - 48px);
+  margin: 0 24px 20px;
+  border: none;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  font-family: var(--font-sans);
+  color: var(--text-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.voice-card-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.voice-group + .voice-group { margin-top: 16px; }
+.voice-group:first-child { margin-top: 0; }
+.voice-group:first-child .voice-list { margin-top: 0; }
+
+.slider-row { margin-top: 18px; }
+.slider-row:first-child { margin-top: 0; }
+.slider-row + .settings-row-sub { margin-top: 2px; }
+
+.slider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.slider-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.slider {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 44px; /* the track is 6px; this is the height to touch */
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: rgba(42, 50, 64, 0.16);
+}
+
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -9px;
+  border-radius: 50%;
+  border: 3px solid var(--surface);
+  background: var(--text-1);
+  box-shadow: var(--shadow-sm);
+}
+
+.slider::-moz-range-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: rgba(42, 50, 64, 0.16);
+}
+
+.slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 3px solid var(--surface);
+  background: var(--text-1);
+}
+
+.slider:disabled { opacity: 0.4; }
+
+.sound-list { margin-top: 12px; }
+
+.sound-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.sound-row .settings-row + .slider-row { margin-top: 8px; }
+.sound-row .slider-head { font-size: 13px; font-weight: 600; color: var(--text-2); }
+
+/* Sits beside the close button: the SOS button owns the top-right corner. */
+.player-voice-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px clamp(8px, calc(21px - 0.5em), 14px); /* 14px; narrower sides as the text grows */
+  text-align: left;
+  border-radius: 22px; /* a pill at one line, not an oval when large text wraps the label */
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 700;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.player-voice-btn svg { flex-shrink: 0; }
+
+/* Where 'Voice & sounds' would not fit on one line between the close button and the SOS pill (about
+   150px of buttons, gaps and padding and 8em of words: under 320 wide at normal text, 360 at 130%),
+   it is its icon alone, a 44px circle (its name is still read out: aria-label), so the bar stays one
+   line and the words below keep the room. */
+.player-overlay .exercise-top-bar { container: player-bar / inline-size; }
+@container player-bar (width < calc(150px + 8em)) {
+  .player-voice-btn {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .player-voice-btn > span { display: none; }
+  .player-voice-btn svg { width: 18px; height: 18px; }
+}
+
+/* An invisible copy of the SOS pill, at the right end of a top row the pill floats over
+   (.sos-fab: right 16px, padding 0 16px, 13px heavy label; keep the two in step). Being the same
+   text in the same font, it is as wide as the pill at every text size, so what shares the row (the
+   player's voice button, the check-in progress, Home's Settings, a tab's title) makes way rather
+   than running under the pill. */
+.sos-space {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 16px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  visibility: hidden;
+}
+.player-sos-space {
+  margin-left: auto;
+  margin-right: -4px; /* the bar's padding is 20px; the pill sits 16px from the edge */
+}
+
+.player-voice {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.player-seek { height: 44px; }
+
+.player-restart {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: none;
+  background: none;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.player-restart:disabled { opacity: 0.4; }
+
+.player-resumed {
+  margin: -4px 0 4px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.player-resumed button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  vertical-align: middle;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--font-sans);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.player-sounds {
+  width: 100%;
+  margin-top: 6px;
+  padding-bottom: 16px;
+}
+
+.player-sounds-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+
+/* Every sound in view, wrapping onto more rows on narrow screens and with large text: one that is
+   playing is never hidden off the side. */
+.player-sounds-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.player-sounds-row .chip { min-height: 44px; max-width: 100%; overflow-wrap: anywhere; }
