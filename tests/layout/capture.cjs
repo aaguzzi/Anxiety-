@@ -58,8 +58,12 @@ const PHONE = {
 };
 const KEY = 'sk-ant-api03-layout-test';
 const CONTACT = { contactName: 'Alexandra Montgomery-Fitzgerald', contactPhone: '+1 (416) 555-0199 ext. 2041' };
-// A contact saved with a note after the number: not dialled, and Settings says what to change.
+// A contact saved with a note after the number: not dialled, and Settings says what to change (with
+// keypad letters, it offers no number to keep).
 const CONTACT_NOTE = { contactName: 'Alexandra Montgomery-Fitzgerald', contactPhone: '1-800-273-TALK ask for Dr Montgomery' };
+// With a note, Settings offers the number on a button ('Keep only …'); with two numbers, two buttons.
+const CONTACT_KEEP = { contactName: 'Alexandra Montgomery-Fitzgerald', contactPhone: '+44 20 7946 0958 (mobile, evenings)' };
+const CONTACT_TWO = { contactName: 'Alexandra Montgomery-Fitzgerald', contactPhone: '+44 20 7946 0958 or +1 (416) 555-0199 ext. 2041' };
 const LONG_TITLE = 'A Gentle Practice for the Night Before a Very Difficult Conversation with My Manager About My Workload';
 const WORD_TITLE = 'Unwinding-after-an-extraordinarily-overwhelming-Wednesday';
 const LONG_PROMPT = 'I keep replaying the conversation I need to have with my manager tomorrow morning about how much work I have been given since my colleague left. ' +
@@ -1394,11 +1398,19 @@ scene('settings', { fields: true, seed: { update: true, storage: withKey({ ...CO
   await s.page.locator('.delete-confirm').waitFor();
   await s.shot('settings-delete-confirm', { focus: '.delete-confirm' });
 });
-scene('settings-contact-fix', { seed: { storage: withKey({ ...CONTACT_NOTE }) } }, async s => {
+scene('settings-contact-fix', { fields: true, seed: { storage: withKey({ ...CONTACT_KEEP }) } }, async s => {
   await s.load();
   await openSettings(s);
-  await s.page.locator('#contact-warn').scrollIntoViewIfNeeded();
-  await s.shot('settings-contact-fix', { focus: '#contact-warn' });
+  await s.page.locator('.contact-keep').scrollIntoViewIfNeeded();
+  await s.shot('settings-contact-fix', { focus: '.contact-keep' });
+  await s.field('settings-contact-fix', s.page.getByPlaceholder('Phone number'), 'contact-phone');
+});
+scene('settings-contact-two', { fields: true, seed: { storage: withKey({ ...CONTACT_TWO }) } }, async s => {
+  await s.load();
+  await openSettings(s);
+  await s.page.locator('.contact-keep').scrollIntoViewIfNeeded();
+  await s.shot('settings-contact-two', { focus: '.contact-keep' });
+  await s.field('settings-contact-two', s.page.getByPlaceholder('Phone number'), 'contact-phone');
 });
 scene('settings-from-key', {}, async s => {
   await s.load();
