@@ -2939,6 +2939,15 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   border-bottom: var(--arrow-line) solid var(--more-line);
   transform: rotate(45deg);
 }
+/* Where the fade is shorter than the arrow (data-short: the last line whole on the screen ends at its
+   edge), the arrow would reach up beside that line and end it like a caret on its last word: a line
+   runs across the bottom of the screen instead, as along a held bar's top, and the arrow ends it,
+   its point 1px above it. */
+.main-action[data-more="below"][data-short] > .more-below {
+  min-height: 1px;
+  box-shadow: inset 0 -1px 0 var(--more-line);
+}
+.main-action[data-more="below"][data-short] > .more-below::after { bottom: calc(2px + 0.21 * var(--arrow)); }
 
 /* The Observer Self's and the Brief Body Scan's Continue, with Back beside it on its left (from the
    second step; its room is kept on the first, so Continue does not move): one row, one button tall,
@@ -3297,8 +3306,29 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg)); /* --bg, clear to solid */
   pointer-events: none;
 }
-/* Only the sounds are further down: a softer edge, so what is cut there looks meant. */
-.player-transport.below::before { height: 20px; }
+/* Only the sounds are further down: a softer fade, over the row of sounds the words' area cuts at its
+   bottom and nothing whole above it (--fade, MeditationPlayer), a line and a half at most, and only
+   to 3/4, so a ghost of the sounds it is over still shows that they go on; with the down arrow at its
+   right end, in the area's 28px margin, where no sound goes, as large as half the text's height (as
+   on Welcome and the check-in: .more-below), its middle in the fade, or, where the fade is short,
+   down to its point 1px above the controls. */
+.player-transport { --arrow: clamp(10px, 0.5em, 16px); --arrow-line: max(2px, 0.1em); }
+.player-transport.below::before {
+  height: var(--fade, 0px);
+  background: linear-gradient(to bottom, rgba(240, 237, 232, 0), rgba(240, 237, 232, 0.75)); /* --bg, clear to 3/4 */
+}
+.player-transport.below::after {
+  content: '';
+  position: absolute;
+  right: calc(14px - var(--arrow) / 2);
+  bottom: calc(100% + clamp(calc(1px + 0.21 * var(--arrow)), calc(var(--fade, 0px) / 2 - var(--arrow) / 2), 9px));
+  width: var(--arrow);
+  height: var(--arrow);
+  border-right: var(--arrow-line) solid var(--more-line);
+  border-bottom: var(--arrow-line) solid var(--more-line);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
 .player-transport.line::after {
   content: '';
   position: absolute;

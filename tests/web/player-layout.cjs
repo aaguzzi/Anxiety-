@@ -8,8 +8,10 @@ const { chromium } = require('playwright');
 // the top bar stays one line at large text ('Voice & sounds' as its icon where its name does not fit),
 // and the title (and 'Read by…', and the orb) is never cut through by the top of the words' area: as
 // a meditation opens, from line to line and after 'Play again', each is whole or out of view (on
-// taller phones at 130-200% too); the finish and voice-error screens at 200% say they go on below,
-// and hold Finish and Play again at the bottom once their words have ended.
+// taller phones at 130-200% too); where only the background sounds are below the words' area, a soft
+// fade over the row it cuts, with a down arrow in the right-hand margin; the finish and voice-error
+// screens at 200% say they go on below, and hold Finish and Play again at the bottom once their words
+// have ended.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -460,6 +462,119 @@ const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
     check("360-412 wide, 640-915 high, at 130%, 150% and 200% text (and a long title of the person's own): the title is never cut through its letters, nor 'Read by…' or the orb, from line to line",
       wrong.length === 0 && seen > 300, `${seen} lines seen; ${wrong.slice(0, 4).join(' | ')}`);
+  }
+
+  // ── Only the background sounds below the words' area: the soft fade above the controls is over the
+  //    row of sounds the area's bottom cuts through its letters (from that row's top, a line and a half
+  //    at most) and over nothing whole on the screen besides, and fades only to 3/4, so a ghost of the
+  //    sounds shows; with the down arrow at its right end, in the area's right-hand margin (28px), as
+  //    large as half the text's height (10-16px), on no letter. Where no sound is below (only the
+  //    room under the last row), no fade and no arrow. Line after line of two meditations, 320-412
+  //    wide at 100-200% text, with the layout capture's text size, in the test fonts and in
+  //    Android's (android-fonts.cjs).
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const look = page => page.evaluate(() => {
+      const body = document.querySelector('.player-body'), tr = document.querySelector('.player-transport');
+      const b = body.getBoundingClientRect(), top = b.top + body.clientTop, bottom = top + body.clientHeight;
+      const state = tr.classList.contains('line') ? 'line' : tr.classList.contains('below') ? 'below' : '';
+      const af = getComputedStyle(tr, '::after');
+      // (The lowest of the sounds, their heading included, against the area's bottom: below it by
+      // more than 1px, or not.)
+      const lowest = Math.max(...[...body.querySelectorAll('.player-sounds-label, .player-sounds .chip')].map(e => e.getBoundingClientRect().bottom));
+      if (state === '') return { state, out: [...(af.content !== 'none' ? ['an arrow with nothing below'] : []), ...(lowest > bottom + 1 ? [`a sound below the words' area (${Math.round(lowest - bottom)}px) with no sign of it`] : [])] };
+      if (state !== 'below') return { state, out: [] };
+      const out = [];
+      if (lowest <= bottom + 1) out.push(`the sounds are said to go on below, though they are all whole above its bottom (${Math.round(lowest - bottom)}px)`);
+      const r1 = v => Math.round(v);
+      // Each line of words in the area, with its letters as drawn (the font's outline sizes, in a
+      // canvas in the same font).
+      const ctx = document.createElement('canvas').getContext('2d'), rg = document.createRange(), lines = [];
+      for (let n, w = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); (n = w.nextNode());) {
+        const t = n.textContent.trim(), cs = getComputedStyle(n.parentElement);
+        if (!t || cs.visibility !== 'visible') continue;
+        ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const f = ctx.measureText(cs.textTransform === 'uppercase' ? t.toUpperCase() : t);
+        rg.selectNodeContents(n);
+        for (const r of rg.getClientRects()) {
+          if (r.width <= 0) continue;
+          const u = r.height / (f.fontBoundingBoxAscent + f.fontBoundingBoxDescent), base = r.top + f.fontBoundingBoxAscent * u;
+          lines.push({ text: t.slice(0, 20), el: n.parentElement, left: r.left, right: r.right, l0: base - f.actualBoundingBoxAscent * u, l1: base + f.actualBoundingBoxDescent * u });
+        }
+      }
+      const bf = getComputedStyle(tr, '::before'), fade = parseFloat(bf.height) || 0, em = parseFloat(getComputedStyle(tr).fontSize);
+      const end = (bf.backgroundImage.match(/rgba?\([^)]*\)/g) || []).pop() || '';
+      if (!/,\s*0\.75\)$/.test(end)) out.push(`the fade ends ${end}, not 3/4 of the page colour`);
+      if (fade > 1.5 * em + 1) out.push(`the fade is ${fade}px, more than a line and a half (${1.5 * em}px)`);
+      // The row the bottom cuts (a row of sounds, or their heading), and whether through letters.
+      const row = [...body.querySelectorAll('.player-sounds-label, .player-sounds .chip')].filter(e => { const r = e.getBoundingClientRect(); return r.top < bottom - 0.5 && r.bottom > bottom + 0.5; });
+      const sliced = lines.filter(l => row.some(e => e.contains(l.el)) && l.l0 < bottom - 0.5 && l.l1 > bottom + 0.5);
+      if (sliced.length) {
+        const rowTop = Math.min(...row.map(e => e.getBoundingClientRect().top));
+        if (bottom - fade > Math.max(rowTop, bottom - 1.5 * em) + 1) out.push(`'${sliced[0].text}' is cut through its letters and the fade (${fade}px) is not over its row (from ${r1(bottom - rowTop)}px up)`);
+      }
+      for (const l of lines) {
+        if (row.some(e => e.contains(l.el)) || l.l0 < top - 0.5 || l.l1 > bottom + 0.5) continue;
+        if (l.l1 > bottom - fade + 0.5) out.push(`the fade (${fade}px) is over the letters of '${l.text}', whole on the screen`);
+      }
+      // The arrow: its turned box, and the V drawn of it.
+      const t = tr.getBoundingClientRect(), w = parseFloat(af.width), h = parseFloat(af.height), right = parseFloat(af.right), bot = parseFloat(af.bottom);
+      if (af.content === 'none') out.push('no arrow');
+      else {
+        const grow = (Math.SQRT2 - 1) * w / 2, mid = t.bottom - bot - h / 2;
+        const a = { left: t.right - right - w - grow, right: t.right - right + grow, top: mid - parseFloat(af.borderRightWidth), bottom: mid + Math.SQRT1_2 * h };
+        const size = Math.min(16, Math.max(10, 0.5 * em));
+        if (Math.abs(w - size) > 0.5) out.push(`the arrow is ${w}px, not ${size}px`);
+        if (a.left < b.right - 28 || a.right > b.right) out.push(`the arrow is out of the right-hand margin (${r1(a.left - b.right)} to ${r1(a.right - b.right)})`);
+        if (a.bottom > bottom + 0.5 || a.top < bottom - fade - 9 - size) out.push(`the arrow (${r1(a.top - bottom)} to ${r1(a.bottom - bottom)}) is not at the bottom of the words' area`);
+        for (const l of lines) if (l.right > a.left && l.left < a.right && l.l1 > a.top && l.l0 < a.bottom) out.push(`the arrow is on '${l.text}'`);
+      }
+      return { state, out, sliced: sliced.length > 0, fade };
+    });
+    const runs = [];
+    for (const [w, h, k] of [[320, 640, 1.3], [360, 640, 1.3], [412, 915, 2], [360, 640, 2], [360, 640, 1], [320, 568, 1], [393, 851, 1.5], [393, 786, 1.5], [320, 690, 1.5], [412, 915, 1.7]]) {
+      for (const android of [false, true]) runs.push({ w, h, k, android });
+    }
+    const wrong = [];
+    let below = 0, sliced = 0, seen = 0, none = 0;
+    const one = async r => {
+      const c = await C.openScene(browser, { id: 'p', w: r.w, h: r.h, text: r.k }, {});
+      if (r.android) await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${r.w}x${r.h}, ${Math.round(r.k * 100)}%${r.android ? ' (Android fonts)' : ''}`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tab('Meditate');
+        await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+        for (const med of ['Panic, Right Now', 'Before a Hard Moment']) {
+          await s.tap(page.locator('.saved-med-main', { hasText: med }), med);
+          await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+          for (let i = 0; i < 8; i++) {
+            await page.waitForTimeout(i ? 150 : 400);
+            const m = await look(page);
+            seen++;
+            if (m.state === 'below') below++;
+            if (m.state === '') none++;
+            if (m.sliced) sliced++;
+            if (m.out.length) wrong.push(`${where}, ${med}, line ${i + 1}: ${m.out.slice(0, 2).join('; ')}`);
+            if (r.w === 412 && r.k === 2 && !r.android && med === 'Panic, Right Now' && i === 0) await page.screenshot({ path: `${OUT}/p12-sounds-below-412-200.png` });
+            await s.tap(s.btn('Next line'));
+          }
+          await s.tap(page.getByRole('button', { name: 'Close meditation' }));
+          await page.locator('.player-overlay').waitFor({ state: 'detached' });
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
+    check("320-412 wide at 100-200% text, line after line: where only the background sounds are below the words' area, the soft fade is over the row its bottom cuts through its letters (a line and a half at most) and over nothing whole besides, only to 3/4, with the down arrow (10-16px) at its right end, in the right-hand margin, on no letter; where no sound is below, neither",
+      wrong.length === 0 && below >= 40 && sliced >= 10 && none >= 5, `${seen} lines seen, ${below} with only the sounds below, ${sliced} with a row cut through its letters, ${none} with nothing below; ${wrong.slice(0, 4).join(' | ')}`);
   }
 
   // ── The finish and voice-error screens at 200% on 360x640: Finish (or 'Choose another voice') is

@@ -1,5 +1,5 @@
 import { createContext, ReactNode, RefObject, useContext, useId, useLayoutEffect, useRef } from 'react';
-import MainAction, { cleanStops } from '../MainAction';
+import MainAction from '../MainAction';
 
 /**
  * Reaching the end of an exercise counts it as practised, whatever the person taps next ('Finish',
@@ -33,30 +33,25 @@ function offsetInScroll(el: HTMLElement | null) {
 
 /**
  * An exercise's closing screen. It opens at its own top (the icon and the heading first), not
- * wherever the exercise above it had been scrolled to (where the page ends before its top can
- * reach the top of the screen, as far as the page goes, where that cuts through no line of words
- * and no picture above it, at most the edge of a card under its last line, the exercise's ACT card;
- * or else as near that as it can be with nothing above it, the exercise's title, subtitle or ACT
- * card, cut through at the top), and it counts the practice. Its buttons (`actions`: Finish, and
- * 'Go again' where there is one) are in their place under its words, side by side where both labels
- * fit, or, where large text puts them below the screen, held at its bottom once the words are clear
- * of them, with a sign that the screen goes on until then (MainAction).
+ * wherever the exercise above it had been scrolled to; where the page ends before its top can reach
+ * the top of the screen, as near it as nothing above it (the exercise's title, subtitle or ACT card)
+ * is cut through at the top, or, only where its buttons are not whole on the first screen there, as
+ * far as the page goes, where at most the padding and border of a card under its last line are cut
+ * (MainAction's `opens`). It counts the practice. Its buttons (`actions`: Finish, and 'Go again'
+ * where there is one) are in their place under its words, side by side where both labels fit, or,
+ * where large text puts them below the screen, held at its bottom once the words are clear of them,
+ * with a sign that the screen goes on until then (MainAction).
  */
 export default function CompletionScreen({ children, actions, gap = 24 }: { children: ReactNode; actions: ReactNode; gap?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const reachedEnd = useReachedEnd();
   useLayoutEffect(() => {
-    const o = offsetInScroll(ref.current);
-    if (o) {
-      const to = Math.round(o.sc.scrollTop + o.below), max = Math.floor(o.sc.scrollHeight - o.sc.clientHeight);
-      o.sc.scrollTop = to <= max ? to : cleanStops(o.sc, ref.current!, null, true).clean(max) ? max : cleanStops(o.sc, ref.current!).before(max);
-    }
     reachedEnd();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="completion-screen" ref={ref}>
       {children}
-      <MainAction className="completion-actions" gap={gap} from={ref}>{actions}</MainAction>
+      <MainAction className="completion-actions" gap={gap} from={ref} opens>{actions}</MainAction>
     </div>
   );
 }

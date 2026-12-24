@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Meditation, Settings, VoiceBench } from '../types';
-import MainAction from './MainAction';
+import MainAction, { lastWhole, letters } from './MainAction';
 import {
   BackgroundSession, chooseEngine, fallbackEngine, keepScreenAwake, SessionState, VoiceEngine, voiceSettingsKey,
 } from '../lib/voice';
@@ -44,7 +44,8 @@ export default function MeditationPlayer({
   const [scrub, setScrub] = useState<number | null>(null);
   const [, setTick] = useState(0);
   // What is below the words' area, out of view: the rest of the line on screen ('line': a fade and
-  // a chevron above the controls say so), or only the sounds ('below': a softer fade).
+  // a chevron above the controls say so), or only the sounds ('below': a softer fade over the row
+  // of sounds its bottom cuts, with a down arrow at its right end).
   const [below, setBelow] = useState<'line' | 'below' | ''>('');
   const speed = settings.speechSpeed;
   const pauseScale = settings.pauseScale;
@@ -78,6 +79,7 @@ export default function MeditationPlayer({
   const captionRef = useRef<HTMLDivElement>(null);
   const resumedRef = useRef<HTMLDivElement>(null);
   const soundsRef = useRef<HTMLDivElement>(null);
+  const transportRef = useRef<HTMLDivElement>(null);
   // The listener has scrolled the words themselves (or touched them) since the line began, and
   // whether that took them on past the line, down to the sounds.
   const userScrolledRef = useRef(false);
@@ -456,6 +458,36 @@ export default function MeditationPlayer({
   const busy = status === 'preparing';
 
   /**
+   * What is below the words' area (`bottom`, where its bottom is or is about to be, in the words'
+   * own place, like `end`, where the line ends): the rest of the line on screen, or only the sounds
+   * (a row of them, or their heading; not the empty room under the last row). Where it is only the
+   * sounds, the soft fade over them reaches up from the area's bottom over the row its bottom cuts
+   * from that row's top, where the bottom cuts through letters in it; where it cuts only the pills
+   * under whole letters, from the last thing whole above it (those letters), so nothing that can be
+   * read is washed out. A line and a half at most, and only so far, so a ghost of the sounds still
+   * shows that they go on (--fade, on the controls).
+   */
+  function showBelow(end: number, bottom: number) {
+    const body = bodyRef.current, transport = transportRef.current;
+    const b = body?.getBoundingClientRect(), top = b && body ? b.top + body.clientTop : 0;
+    const sounds = body ? Array.from(body.querySelectorAll('.player-sounds-label, .player-sounds .chip')) : [];
+    const last = body ? Math.max(0, ...sounds.map(e => e.getBoundingClientRect().bottom - top + body.scrollTop)) : 0;
+    const what = end > bottom + 1 ? 'line' : last > bottom + 1 ? 'below' : '';
+    setBelow(what);
+    if (!body || !transport) return;
+    if (what === 'below') {
+      const edge = top + body.clientHeight;
+      const across = (r: { top: number; bottom: number }) => r.top < edge - 0.5 && r.bottom > edge + 0.5;
+      const cut = sounds.filter(e => across(e.getBoundingClientRect()));
+      const from = cut.some(e => across(letters(e))) ? Math.min(...cut.map(e => e.getBoundingClientRect().top)) : lastWhole(body, edge, top);
+      const most = 1.5 * parseFloat(getComputedStyle(transport).fontSize);
+      transport.style.setProperty('--fade', `${Math.max(0, Math.floor(Math.min(edge - from, most)))}px`);
+    } else {
+      transport.style.removeProperty('--fade');
+    }
+  }
+
+  /**
    * Keeps the words in view in their own area above the controls (which never move). A new line
    * opens with its start in view (the "picking up where you left off" note above it, when shown),
    * the title making way if needed: what is above the line (the title, 'Read by…', the orb) is
@@ -550,7 +582,7 @@ export default function MeditationPlayer({
       }
       aimRef.current = target;
     }
-    setBelow(end > target + room + 1 ? 'line' : body.scrollHeight - padRef.current > target + room + 1 ? 'below' : '');
+    showBelow(end, target + room);
   }
 
   // After every change on screen (a new line, the clock moving on through it, the note going).
@@ -571,7 +603,7 @@ export default function MeditationPlayer({
       if (!text) return;
       const bottom = body.scrollTop + body.clientHeight;
       const end = text.offsetTop + text.offsetHeight;
-      setBelow(end > bottom + 1 ? 'line' : body.scrollHeight - padRef.current > bottom + 1 ? 'below' : '');
+      showBelow(end, bottom);
       const sounds = soundsRef.current;
       if (userScrolledRef.current && sounds) atSoundsRef.current = end <= bottom && sounds.offsetTop < bottom - 24;
     };
@@ -721,7 +753,7 @@ export default function MeditationPlayer({
 
         {/* Seek bar, clock and buttons: a fixed footer, so Pause is in one place for every line.
             While the line goes on below the words' area, a fade above it says so. */}
-        <div className={`player-transport ${below}`.trim()}>
+        <div className={`player-transport ${below}`.trim()} ref={transportRef}>
           <input
             type="range"
             className="slider player-seek"

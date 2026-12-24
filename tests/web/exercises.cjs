@@ -1067,7 +1067,12 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     }
     // Where the Body Scan's Continue once took two lines: 300-340 wide at 160-200%.
     for (const [w, h, text] of [[300, 600, 1.6], [300, 600, 1.9], [340, 620, 1.9], [320, 568, 2]]) runs.push({ title: 'Brief Body Scan', w, h, text, android: true });
-    const moved = [], unseen = [], covered = [], first = [], cut = [], crept = [], asItWas = [], tall = [], twoLines = [];
+    // Where a step once opened at the top with a whole line of its words under Continue (115-150%).
+    for (const title of ['The Observer Self', 'Brief Body Scan']) {
+      for (const [w, h, text] of [[360, 640, 1.15], [320, 640, 1.15], [360, 752, 1.3], [393, 851, 1.5]]) runs.push({ title, w, h, text, android: true, lines: true });
+    }
+    const moved = [], unseen = [], covered = [], first = [], cut = [], crept = [], asItWas = [], tall = [], twoLines = [], lineUnder = [];
+    let large = 0;
     let held = 0, under = 0;
     const one = async r => {
       const c = await C.openScene(browser, { id: 'x', w: r.w, h: r.h, text: r.text }, {});
@@ -1117,6 +1122,41 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
               for (const l of rg.getClientRects()) if (l.width > 0) { w.top = Math.min(w.top, l.top); w.bottom = Math.max(w.bottom, l.bottom); }
             }
             const isHeld = wrap.hasAttribute('data-pin');
+            // How much of the step's own words is under the bar, and how many of their lines are
+            // wholly under it, against how tall a line of them is.
+            const tops = new Map();
+            for (let n, t2 = document.createTreeWalker(now, NodeFilter.SHOW_TEXT); (n = t2.nextNode());) {
+              if (!n.textContent.trim()) continue;
+              rg.selectNodeContents(n);
+              for (const l of rg.getClientRects()) if (l.width > 0) tops.set(Math.round(l.top), Math.max(l.bottom, tops.get(Math.round(l.top)) || -Infinity));
+            }
+            const lastLine = [...now.querySelectorAll('*')].filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())).pop() || now;
+            const lineH = parseFloat(getComputedStyle(lastLine).lineHeight);
+            const linesUnder = [...tops.keys()].filter(t => t >= br.top - 0.5).length;
+            // Whether the screen could be scrolled on by `by` or more, no further than the words'
+            // start at its top (`wordsTop`) and as far as the page goes, to a place where nothing
+            // above the steps' room is cut through at the top: a line of words, a picture or a box
+            // drawn with a background, a border or a shadow.
+            const clearable = (by, wordsTop) => {
+              const roomEl = now.closest('.meditation-words') || now.closest('.steady-words'), rTop = roomEl.getBoundingClientRect().top;
+              const at = q => q - v.top + sc.scrollTop, spans = [];
+              for (const e of sc.querySelectorAll('*')) {
+                const q = e.getBoundingClientRect(), cs = getComputedStyle(e);
+                if (e.contains(roomEl) || q.top >= rTop - 0.5 || cs.visibility !== 'visible') continue;
+                const up = parseFloat(cs.getPropertyValue('--float-up')) || 0;
+                if (/^(IMG|svg|BUTTON|INPUT|PROGRESS)$/.test(e.tagName) || cs.backgroundImage !== 'none' || cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0 || cs.boxShadow !== 'none') {
+                  if (q.height > 0) spans.push([at(q.top) - up, at(q.bottom)]);
+                }
+                for (const n of e.childNodes) {
+                  if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+                  rg.selectNodeContents(n);
+                  for (const l of rg.getClientRects()) if (l.width > 0) spans.push([at(l.top) - up, at(l.bottom)]);
+                }
+              }
+              const from = sc.scrollTop + by, to = Math.min(sc.scrollHeight - sc.clientHeight, at(wordsTop));
+              return [from, ...spans.map(x => x[1])].map(Math.ceil).filter(p => p >= from - 0.5 && p <= to + 0.5)
+                .some(p => spans.every(([a, b]) => !(a < p - 0.5 && b > p + 0.5)));
+            };
             // Anything cut through at the top of the screen: a line's letters (the middle 70% of its
             // box; the picture with the 8px it floats up), or a box drawn with a background.
             const cuts = [];
@@ -1157,6 +1197,10 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
               clear: !isHeld || w.bottom <= br.top + 0.5 || (w.top >= v.top - 0.5 && wrap.dataset.more === 'under'),
               words: `${Math.round(w.top - v.top)}-${Math.round(w.bottom - v.top)} under a bar at ${Math.round(br.top - v.top)}`,
               scrolled: Math.round(sc.scrollTop), cuts, titleWhole: title.top >= v.top - 0.5, dotsSeen,
+              underBy: isHeld ? Math.max(0, w.bottom - br.top) : 0, linesUnder: isHeld ? linesUnder : 0, lineH,
+              // (Whether the step's words fit above the bar held at the bottom at all, and whether a
+              // place further down would show them so, with nothing above them cut through at the top.)
+              fits: w.bottom - w.top <= v.bottom - v.top - bar.offsetHeight + 0.5, canClear: isHeld && clearable(Math.max(0, w.bottom - br.top), w.top),
             };
           }));
           await tap(main);
@@ -1183,6 +1227,16 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
             asItWas.push(`${where}: scrolled ${places.join(', ')}${steps[0].dotsSeen === null ? '' : `, dots seen ${steps.map(x => x.dotsSeen ? 1 : 0).join('')}`}`);
           }
         }
+        // Above the normal text size, never a whole line of the step's words under the bar as it
+        // opens, nor half a line or more, where they fit above it and the screen could be scrolled to
+        // show them so without cutting through what is above them (where not, they start on the
+        // screen and say they go on under it: above); at the normal size, the end of its last line or
+        // so, 48px at most, as it always was.
+        const over = x => x.fits && x.canClear && (x.linesUnder > 0 || x.underBy >= 0.5 * x.lineH);
+        if (r.text > 1.05) {
+          if (steps.some(x => x.fits && (x.canClear || !x.underBy))) large++;
+          if (steps.some(over)) lineUnder.push(`${where}: ${steps.map((x, i) => over(x) ? `step ${i + 1} ${x.linesUnder} lines, ${Math.round(x.underBy)}px of a ${Math.round(x.lineH)}px line under the bar (scrolled ${x.scrolled})` : null).filter(Boolean).join(', ')}`);
+        } else if (steps.some(x => x.fits && x.canClear && x.underBy > 48.5)) lineUnder.push(`${where}: ${steps.map(x => Math.round(x.underBy)).join(', ')}px under the bar`);
         if (steps[0].held) held++;
         if (steps.some(x => x.under)) under++;
       } catch (e) {
@@ -1200,6 +1254,8 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     check("… with Back's room kept on the first step, unseen and out of reach", first.length === 0, first.slice(0, 4).join('; '));
     check('… and as each step opens, its words are whole above them, or go on under them from their start on the screen and say so', covered.length === 0 && under >= 4, `${under} with words going on under; ${covered.slice(0, 3).join('; ')}`);
     check('… nothing cut through at the top of the screen as a step opens (title, subtitle, ACT line, picture, progress)', cut.length === 0, cut.slice(0, 3).join(' | '));
+    check("… and above the normal text size (115-200%, Android's fonts included: The Observer Self at 320x640 and 360x640 115% and 360x752 130%, the Body Scan at 360x640 115% and 393x851 150%), no line of a step's words under the bar as it opens, and less than half a line, where the screen can show them whole above it with nothing cut through at its top; at 100%, 48px at most",
+      lineUnder.length === 0 && large >= 30, `${large} runs above 100% where a step's words fit above the bar; ${lineUnder.slice(0, 4).join(' | ')}`);
     check('… each step opening where the last one left it or, once, where the room of the longest is: at most two places, never back up', crept.length === 0, crept.slice(0, 4).join(' | '));
     check("… at 100% as they always were, in the test fonts and in Android's: every step at the top with the title whole on every phone from 320x568 up (The Observer Self's dots in view on 360-wide phones 640px high and taller)",
       asItWas.length === 0, asItWas.slice(0, 4).join(' | '));
