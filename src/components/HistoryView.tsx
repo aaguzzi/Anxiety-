@@ -99,6 +99,22 @@ export default function HistoryView({ checkins, onClose }: Props) {
     pickerRef.current?.focus({ preventScroll: true });
   }
 
+  // The last 'Show older' goes once it has drawn the oldest check-ins: focus goes to the first of them
+  // (or to its month's heading, where it starts a month), not back to the page's start, and the
+  // history stays where it is.
+  const [focusFrom, setFocusFrom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (focusFrom === null) return;
+    const item = scrollRef.current?.querySelectorAll<HTMLElement>('.history-item')[focusFrom];
+    const starts = item && !item.previousElementSibling;
+    (starts ? item.closest('section')?.querySelector<HTMLElement>('.history-month-title') : item)?.focus({ preventScroll: true });
+    setFocusFrom(null);
+  }, [focusFrom]);
+  function showOlder() {
+    if (older <= PAGE) setFocusFrom(limit);
+    setLimit(l => l + PAGE);
+  }
+
   return (
     <div className="exercise-overlay">
       <div className="exercise-overlay-inner">
@@ -157,7 +173,7 @@ export default function HistoryView({ checkins, onClose }: Props) {
                 {items.map(c => {
                   const d = new Date(c.at);
                   return (
-                    <div key={c.id} className="card history-item">
+                    <div key={c.id} className="card history-item" tabIndex={-1}>
                       <div className="history-top">
                         <div>
                           <div className="history-date">
@@ -187,7 +203,7 @@ export default function HistoryView({ checkins, onClose }: Props) {
           ))}
 
           {older > 0 && (
-            <button className="btn btn-secondary w-full mt-4" onClick={() => setLimit(l => l + PAGE)}>
+            <button className="btn btn-secondary w-full mt-4" onClick={showOlder}>
               Show older check-ins ({older} more)
             </button>
           )}

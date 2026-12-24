@@ -7,6 +7,7 @@ import { dialKeep, dialProblem, readDial, showDial } from '../lib/phone';
 import MeditationSettings from './MeditationSettings';
 import { AppUpdate } from '../lib/update';
 import { APP_VERSION_NAME } from '../version';
+import { useTapHold } from '../lib/taps';
 
 export const PRIVACY_URL = 'https://d2l5gmsioco5hq.cloudfront.net/privacy.html';
 
@@ -57,6 +58,9 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
   useEffect(() => {
     if (kept) (dialRef.current ?? phoneRef.current)?.focus();
   }, [kept]);
+  // The warning and 'Keep only …' give way to the one line of 'Will dial', and what is below comes up
+  // under the finger (Crisis support's 'Call 988'): a quick second tap there is not taken.
+  const tapHold = useTapHold();
 
   return (
     <div className="exercise-overlay">
@@ -68,7 +72,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
             </svg>
           </button>
         </div>
-        <div className="exercise-scroll">
+        <div className="exercise-scroll" {...tapHold.hold}>
           <div className="exercise-title mb-6">Settings</div>
 
           <div className="settings-section">
@@ -152,7 +156,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
                       key={k.value}
                       type="button"
                       className="btn btn-outline w-full"
-                      onClick={() => { onChange(prev => ({ ...prev, contactPhone: k.value })); setKept(n => n + 1); }}
+                      onClick={e => { tapHold.moved(e); onChange(prev => ({ ...prev, contactPhone: k.value })); setKept(n => n + 1); }}
                     >
                       <span>
                         {k.verb}{' '}

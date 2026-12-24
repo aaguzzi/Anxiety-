@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -17,7 +17,7 @@ import CheckIn, { CheckinDraft } from './components/CheckIn';
 import Toolbox from './components/Toolbox';
 import ExerciseModal from './components/ExerciseModal';
 import SOSFlow from './components/SOSFlow';
-import { SECOND_TAP_MS, tapTime } from './lib/taps';
+import { NEAR_PX, NO_TAP, SECOND_TAP_MS, STEP_AGAIN_MS, TapAt, tapTime } from './lib/taps';
 import SettingsView from './components/SettingsView';
 import HistoryView from './components/HistoryView';
 import WelcomeSheet from './components/WelcomeSheet';
@@ -96,6 +96,20 @@ export default function App() {
     setOverlay('sos');
   }, []);
   useEffect(() => () => window.clearTimeout(tapHoldTimer.current), []);
+  // In the same way, a finger's tap that opens or closes a screen over the tabs (an exercise, the
+  // player, Voice & sounds, Settings, the history; Welcome's 'Get started') brings that screen's
+  // controls, or the tab's beneath, under the finger, where a quick second tap would take one the
+  // person never saw: the voice 'Automatic' under the Voice & sounds card, a meditation's 'Start from
+  // the beginning' under its play button, another practice's card under an exercise's round close
+  // button or its Finish, Home's featured practice under 'Get started'. So within STEP_AGAIN_MS and
+  // NEAR_PX of that tap, the next finger's tap is not taken either (a tap taken elsewhere first ends
+  // this). SOS keeps its own rules (SOSFlow), and the SOS pill is never held.
+  const fingerTap = useRef<TapAt | null>(null);
+  const changedAt = useRef<TapAt>(NO_TAP);
+  const layer = `${settings.onboarded}|${overlay}|${activeExercise?.id ?? ''}|${activeMeditation?.id ?? ''}`;
+  useLayoutEffect(() => {
+    if (fingerTap.current) changedAt.current = fingerTap.current;
+  }, [layer]);
   const holdSecondTap = (e: React.PointerEvent | React.MouseEvent) => {
     const t = tapTime(e);
     if (e.type === 'pointerdown') touchAt.current = t;
@@ -103,7 +117,18 @@ export default function App() {
     // or a screen reader's click has none of its own).
     const began = e.type !== 'pointerdown' && t - touchAt.current < 1000 ? touchAt.current : t;
     const soon = (at: number) => at > sosClosedAt.current && at - sosClosedAt.current < SECOND_TAP_MS;
-    if (!soon(t) && !soon(began)) return;
+    const c = changedAt.current;
+    const there = (e.type === 'pointerdown' || e.detail > 0) && began - c.t < STEP_AGAIN_MS && Math.hypot(e.clientX - c.x, e.clientY - c.y) < NEAR_PX;
+    if (!soon(t) && !soon(began) && !there) {
+      // A finger's tap taken: the person has gone on, and only what this tap changes, it changes
+      // under the finger (until React has drawn it).
+      if (e.type === 'click' && e.detail > 0) {
+        changedAt.current = NO_TAP;
+        const tap = fingerTap.current = { x: e.clientX, y: e.clientY, t };
+        window.setTimeout(() => { if (fingerTap.current === tap) fingerTap.current = null; }, 0);
+      }
+      return;
+    }
     if (e.target instanceof Element && e.target.closest('.sos-fab, .sos-overlay')) return;
     e.preventDefault();
     e.stopPropagation();

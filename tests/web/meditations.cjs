@@ -144,6 +144,9 @@ const SCRIPT = 'Here is your script:\n**TITLE: Settling After Work**\nLine one h
   await page.locator('.voice-panel .back-btn').click();
   await caption('Welcome.').waitFor({ timeout: 5000 });
   check('back from Voice & sounds it tries the voice again, from the line that failed', (await spoken())[0] === 'Welcome.', JSON.stringify(await spoken()));
+  // The player's close button is where Voice & sounds' back arrow was: a tap there just after it is
+  // taken for a second tap of that one (App), so a person sees the player again first.
+  await page.waitForTimeout(500);
   await page.getByRole('button', { name: 'Close meditation' }).click();
   await page.evaluate(() => { window.__ttsFails = true; });
   await page.getByText('Arriving Here').click();

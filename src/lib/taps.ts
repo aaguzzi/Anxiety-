@@ -1,3 +1,5 @@
+import { useMemo, useRef } from 'react';
+
 /** When a tap was made (its event's time, on performance.now()'s clock), not when it is handled: the
     phone can be busy a while just after a screen changes. */
 export const tapTime = (e: { timeStamp: number }) => (e.timeStamp > 0 && e.timeStamp <= performance.now() ? e.timeStamp : performance.now());
@@ -41,3 +43,32 @@ export const tapAt = (e: Click): TapAt => (e.detail > 0 ? { x: e.clientX, y: e.c
 /** Whether a click is a finger's second tap where `first` was, within `ms` of it. */
 export const secondTap = (e: Click, first: TapAt, ms: number) =>
   e.detail > 0 && tapTime(e) - first.t < ms && Math.hypot(e.clientX - first.x, e.clientY - first.y) < NEAR_PX;
+
+/**
+ * A screen's hold on a finger's quick second tap where its first tap took away or moved what was under
+ * the finger and left another control there: Meditate's delete X (its play button comes there), Keep
+ * and Delete (the next meditation's, or 'Show all'), 'Show all' and 'Show more'; Settings' 'Keep only
+ * …' (Crisis support's 'Call 988' comes up under it); the breathing bar's Begin and Stop (Pause, Begin).
+ * Within STEP_AGAIN_MS and NEAR_PX of such a tap (`moved`), the next finger's tap on the screen (`hold`,
+ * its capture-phase handlers) is not taken: neither its click nor its mousedown, which would take
+ * focus from where it has gone (Keep). Every other tap is taken at once (and one taken elsewhere ends
+ * the hold), and a keyboard's or a screen reader's click is never held.
+ */
+export function useTapHold(ms = STEP_AGAIN_MS) {
+  const at = useRef<TapAt>(NO_TAP);
+  return useMemo(() => {
+    const held = (e: Click & { type: string; preventDefault(): void; stopPropagation(): void }) => {
+      if (secondTap(e, at.current, ms)) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (e.type === 'click' && e.detail > 0) {
+        // A tap taken elsewhere: the person has gone on.
+        at.current = NO_TAP;
+      }
+    };
+    return {
+      moved: (e: Click) => { at.current = tapAt(e); },
+      hold: { onMouseDownCapture: held, onClickCapture: held },
+    };
+  }, [ms]);
+}

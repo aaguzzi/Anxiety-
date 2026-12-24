@@ -2512,8 +2512,9 @@ html, body, #root {
   background: var(--bg);
 }
 
-/* Focused (for screen readers) after 'Go to a month'; it is not a control, so no ring. */
-.history-month-title:focus { outline: none; }
+/* Focused (for screen readers) after 'Go to a month', and like a check-in after the last 'Show
+   older'; neither is a control, so no ring. */
+.history-month-title:focus, .history-item:focus { outline: none; }
 
 .history-month-summary {
   margin-bottom: 10px;
@@ -3232,6 +3233,9 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   align-items: center;
   justify-content: center;
 }
+/* While Delete and Keep show, the X keeps its room, unseen: the play button keeps its width, and a
+   second tap where the X was lands on nothing. */
+.saved-med-remove[aria-hidden] { visibility: hidden; }
 
 .saved-med-confirm {
   display: flex;

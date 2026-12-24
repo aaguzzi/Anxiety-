@@ -141,6 +141,8 @@ const SCRIPT = 'TITLE: Evening Unwind\n' + Array.from({ length: 8 }, (_, i) => `
   await page.locator('.player-caption span:not(.player-status)').first().waitFor({ timeout: 5000 });
   check('reopening picks up where you left off', (await page.locator('.player-caption').textContent()) === pausedAt, `${pausedAt} / was ${leftAt}`);
   await page.screenshot({ path: `${OUT}/v05-player-resumed.png` });
+  // (It comes where the meditation was tapped: a tap there within STEP_AGAIN_MS of that one is held.)
+  await page.waitForTimeout(500);
   await page.getByRole('button', { name: 'Start from the beginning' }).click();
   await page.waitForTimeout(700);
   check('can start from the beginning instead', (await page.locator('.player-caption').textContent()) === first && await page.locator('.player-resumed').count() === 0);

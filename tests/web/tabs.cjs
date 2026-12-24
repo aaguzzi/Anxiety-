@@ -27,7 +27,14 @@ const fs = require('fs');
 // - SOS on the four tabs: the same pill in the same top-right corner, on none of a tab's words or
 //   controls as it opens at 100-200% text and 320-412 wide, and the tabs' first lines where they were
 //   at normal size; a quick second tap on 'Close SOS' over a scrolled tab opens nothing;
-// - Meditate: 'Show fewer' and 'Show less' leave their button where it was;
+// - Meditate: 'Show fewer' and 'Show less' leave their button where it was; a saved meditation's
+//   delete X tapped twice quickly (real touchscreen taps) opens no player: Delete and Keep show, focus
+//   on Keep, and Keep, Delete and its play button just after Keep each work at once;
+// - a quick second tap where a first one has just changed the screen under the finger takes nothing:
+//   Meditate's Keep, Delete, 'Show all' and 'Show more'; the Voice & sounds card, a meditation's play
+//   button where it was left, 'Add API key', an exercise's round close button, Welcome's 'Get
+//   started'; Settings' 'Keep only …' (no 'Call 988'); Box Breathing's Begin and Stop; a tap there
+//   later is taken;
 // - Home: the featured practice before the update notice, whose link is only 'Update'; a week with
 //   no check-ins says so and offers one, and still shows the week's practice; the day is chosen with
 //   48px arrows, not the narrow bars;
@@ -41,7 +48,9 @@ const fs = require('fs');
 // - the tab bar: four equal tabs at normal and 130% text;
 // - Check-in history: by month, with a summary, 60 at a time; at 200% the part that stays at the top
 //   is one short line; 'Go to a month' reaches an older month at once, and once the picker has
-//   scrolled away, the same in the top bar brings it back;
+//   scrolled away, the same in the top bar brings it back; after the last 'Show older check-ins'
+//   (touch or keyboard), focus is on the first check-in it drew (or its month's heading), not lost,
+//   and the history stays where it was;
 // - words readable (4.5:1), targets big enough, every control a button, every field named.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
@@ -291,17 +300,23 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     check('the three newest show, then Show all', await yours.locator('.saved-med').count() === 3 && await yours.locator('.saved-med').first().getByText('Before a Difficult Conversation').isVisible());
     const at = await page.evaluate(() => { const t = [...document.querySelectorAll('.home-section-title')].find(t => t.textContent === 'Your meditations'); return Math.round(t.getBoundingClientRect().top + document.querySelector('.screen').scrollTop); });
     check("'Your meditations' is within about a screen and a half of the top (it was 4.7 screens down)", at < 960, at);
+    // Each control is scrolled to the same place before it is clicked, where Meditate holds a quick
+    // second tap after one that moved what was under the finger (useTapHold): a person's pause first.
+    const read = () => page.waitForTimeout(500);
     await yours.getByRole('button', { name: 'Show all 12' }).click();
     check('Show all shows every one', await yours.locator('.saved-med').count() === 12);
+    await read();
     await yours.getByRole('button', { name: 'Show fewer' }).click();
 
     const first = yours.locator('.saved-med').first();
     const lines = () => first.locator('.saved-med-prompt').evaluate(e => ({ lines: Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)), hidden: e.scrollHeight - e.clientHeight }));
     const l1 = await lines();
     check('a long request shows three lines, and Show more', l1.lines === 3 && l1.hidden > 0 && await first.getByRole('button', { name: 'Show more' }).isVisible(), l1);
+    await read();
     await first.getByRole('button', { name: 'Show more' }).click();
     const l2 = await lines();
     check('Show more shows all of it', l2.hidden <= 1 && l2.lines > 3 && await first.getByRole('button', { name: 'Show less' }).isVisible(), l2);
+    await read();
     await first.getByRole('button', { name: 'Show less' }).click();
 
     const cut = async () => page.evaluate(() => [...document.querySelectorAll('.saved-med')].filter(c => !c.querySelector('.saved-med-remove') && !c.querySelector('.saved-med-confirm'))
@@ -310,6 +325,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     await zoom(page, 2);
     check('… and at 200% text', (await cut()).length === 0, await cut());
     await zoom(page, 1.3);
+    await read();
     await first.getByRole('button', { name: /^Delete/ }).click();
     const c = await page.evaluate(() => {
       const row = document.querySelector('.saved-med:has(.saved-med-confirm)');
@@ -1383,25 +1399,284 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     // Brought to a spot on the screen by scrolling, the way a finger would, then tapped there.
     const placeAt = (loc, y) => loc.evaluate((el, y) => { const sc = el.closest('.screen'); sc.scrollTop += el.getBoundingClientRect().top - y; }, y);
     const topOf = loc => loc.evaluate(el => Math.round(el.getBoundingClientRect().top));
+    // A person's pause between taps (Meditate holds a quick second tap where one moved what was under
+    // the finger, and these are brought to where the last one was).
+    const read = () => page.waitForTimeout(500);
     await yours.getByRole('button', { name: 'Show all 12' }).tap();
     await zoom(page, k);
     const toggle = yours.locator('button[aria-expanded]').last();
     await placeAt(toggle, 300);
     const before = await topOf(toggle);
+    await read();
     await toggle.tap();
     const after = await topOf(toggle);
     const third = await yours.locator('.saved-med').nth(2).evaluate(e => Math.round(e.getBoundingClientRect().bottom));
     check(`${k * 100}% text: 'Show fewer' leaves its button where it was, the three newest just above it`,
       Math.abs(after - before) <= 2 && await toggle.textContent() === 'Show all 12' && third <= after && third > 0, { before, after, third });
     const first = yours.locator('.saved-med').first();
+    await read();
     await first.getByRole('button', { name: 'Show more' }).tap();
     const less = first.getByRole('button', { name: 'Show less' });
     await placeAt(less, 200);
     const b2 = await topOf(less);
+    await read();
     await less.tap();
     const a2 = await topOf(first.getByRole('button', { name: 'Show more' }));
     check(`${k * 100}% text: 'Show less' leaves its button where it was`, Math.abs(a2 - b2) <= 2, { before: b2, after: a2 });
     await page.close();
+  }
+
+  // ── Meditate: a saved meditation's delete X tapped twice quickly (real touchscreen taps 150, 300
+  //    and 500ms apart, at 360x640 at 100% and 200%, 320x640 at 130% and 412x915 at 200%, in Android's
+  //    fonts) opens no player: the X keeps its room while Delete and Keep show, unseen, so the play
+  //    button stays as wide as it was and the second tap lands on nothing (and is held). Delete and
+  //    Keep show, with focus on Keep. Then Keep (focus back on the X), a deliberate tap on the play
+  //    button 700ms after Keep (it plays) and Delete (the meditation goes; focus on the play button of
+  //    the one now in its place) each work at once.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    let doubles = 0;
+    const center = b => [b.x + b.width / 2, b.y + b.height / 2];
+    const jobs = [[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 2]].flatMap(([w, h, text]) => [150, 300, 500].map(gap => async () => {
+      const c = await C.openScene(browser, { id: 'm', w, h, text }, { seed: { storage: { 'ac-settings': C.PHONE, 'ac-meditations': C.MEDITATIONS } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x${h}, ${Math.round(text * 100)}%, ${gap}ms`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tab('Meditate');
+        await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+        await page.evaluate(() => { window.__clicks = []; addEventListener('click', e => window.__clicks.push(e.timeStamp), true); });
+        const card = page.locator('.saved-med').filter({ hasText: 'Settling After Work' });
+        // The third of them, a third of the way down the screen.
+        await card.evaluate(el => { el.closest('.screen').scrollTop += el.getBoundingClientRect().top - innerHeight / 3; });
+        await page.waitForTimeout(300);
+        const [x, y] = center(await card.locator('.saved-med-remove').boundingBox());
+        await page.evaluate(() => { window.__clicks = []; });
+        const t0 = Date.now();
+        await page.touchscreen.tap(x, y);
+        const rest = gap - (Date.now() - t0);
+        if (rest > 0) await page.waitForTimeout(rest);
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(700);
+        const m = await page.evaluate(() => ({
+          player: document.querySelectorAll('.player-overlay').length,
+          sessions: window.__phone.sessionsStarted,
+          asking: [...document.querySelectorAll('.saved-med')].filter(r => r.querySelector('.saved-med-confirm')).map(r => r.querySelector('.exercise-card-title').textContent.replace(/[\u00AD\u200B]/g, '')),
+          focus: document.activeElement.textContent.trim(),
+          focusInRow: !!document.activeElement.closest('.saved-med')?.textContent.includes('Settling'),
+          apart: window.__clicks.length === 2 ? Math.round(window.__clicks[1] - window.__clicks[0]) : `${window.__clicks.length} clicks`,
+        }));
+        doubles++;
+        if (typeof m.apart !== 'number' || Math.abs(m.apart - gap) > 150) wrong.push(`${where}: the taps came ${m.apart}ms apart`);
+        if (m.player || m.sessions) wrong.push(`${where}: the X twice opened the player (${m.sessions} session)`);
+        if (m.asking.join() !== 'Settling After Work') wrong.push(`${where}: Delete and Keep show for ${JSON.stringify(m.asking)}`);
+        if (m.focus !== 'Keep' || !m.focusInRow) wrong.push(`${where}: focus is on '${m.focus}', not Keep`);
+        if (gap === 500 && !wrong.some(x => x.startsWith(where))) {
+          const [kx, ky] = center(await card.getByRole('button', { name: 'Keep', exact: true }).boundingBox());
+          await page.touchscreen.tap(kx, ky);
+          const keptAt = Date.now();
+          await page.waitForTimeout(100);
+          const k = await page.evaluate(() => ({ asking: document.querySelectorAll('.saved-med-confirm').length, focus: document.activeElement.getAttribute('aria-label') }));
+          if (k.asking || k.focus !== 'Delete Settling After Work') wrong.push(`${where}: after Keep ${JSON.stringify(k)}`);
+          const [px, py] = center(await card.locator('.saved-med-play').boundingBox());
+          await page.waitForTimeout(Math.max(0, 700 - (Date.now() - keptAt)));
+          await page.touchscreen.tap(px, py);
+          await page.waitForTimeout(500);
+          const played = await page.evaluate(() => ({ title: document.querySelector('.player-overlay .player-title')?.textContent.replace(/[\u00AD\u200B]/g, ''), status: window.__phone.session?.status }));
+          if (played.title !== 'Settling After Work' || played.status !== 'playing') wrong.push(`${where}: its play button 700ms after Keep: ${JSON.stringify(played)}`);
+          await page.getByRole('button', { name: 'Close meditation' }).click();
+          await page.waitForTimeout(700);
+          await page.touchscreen.tap(...center(await card.locator('.saved-med-remove').boundingBox()));
+          await page.waitForTimeout(700);
+          await page.touchscreen.tap(...center(await card.getByRole('button', { name: 'Delete', exact: true }).boundingBox()));
+          await page.waitForTimeout(300);
+          const d = await page.evaluate(() => ({
+            left: [...document.querySelectorAll('.home-section')].find(e => e.querySelector('.saved-med-remove'))?.querySelectorAll('.saved-med-remove').length,
+            kept: JSON.parse(localStorage.getItem('ac-meditations')).map(m => m.title),
+            focus: document.activeElement.closest('.saved-med-main')?.querySelector('.exercise-card-title').textContent.replace(/[\u00AD\u200B]/g, ''),
+          }));
+          if (d.kept.includes('Settling After Work') || d.kept.length !== 3 || d.left !== 3 || d.focus !== 'Before Sleep') wrong.push(`${where}: after Delete ${JSON.stringify(d)}`);
+        }
+        if (w === 360 && text === 2 && gap === 300) await page.screenshot({ path: `${OUT}/t16-meditate-delete-twice-360-200.png` });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }));
+    for (let i = 0; i < jobs.length; i += 6) await Promise.all(jobs.slice(i, i + 6).map(j => j()));
+    check(`Meditate: a saved meditation's delete X tapped twice (real touchscreen taps 150, 300 and 500ms apart; ${doubles} double taps at 360x640 100% and 200%, 320x640 130%, 412x915 200%, Android's fonts) opens no player: Delete and Keep show, focus on Keep; Keep (focus back on the X), its play button 700ms after Keep, and Delete (focus on the next one's play button) each work at once`,
+      wrong.length === 0, wrong.join('; '));
+  }
+
+  // ── A quick second tap where the screen has just changed under the finger takes nothing (real
+  //    touchscreen taps 150 and 400ms apart, at 360x640 100% and 412x915 200%, Android's fonts):
+  //    - Meditate: Keep (the next meditation's play button or 'Show all' comes under it), Delete (the
+  //      next meditation's), 'Show all' (the fourth meditation's) and 'Show more' (the request's
+  //      words, its play button): no player opens, nothing else is deleted, the list stays open;
+  //    - an overlay that opens or closes: the Voice & sounds card (the voice 'Automatic' comes under
+  //      it: the voice stays as chosen), a meditation's play button (its 'Start from the beginning':
+  //      it carries on where it was), 'Add API key' (Settings' phone field: no keyboard), an
+  //      exercise's round close button (another practice's card: none opens), Welcome's 'Get started'
+  //      (Home's featured practice or the tab bar);
+  //    - Settings' 'Keep only …' (Crisis support's 'Call 988' comes up under it: not dialled);
+  //    - a Toolbox breathing exercise's Begin (Pause: it is not paused) and Stop (Begin: it does not
+  //      begin again).
+  //    A tap on the same spot 750ms after the first is taken.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const KEEP = { contactName: 'Alex', contactPhone: '+44 20 7946 0958 (mobile, evenings)' };
+    const MEDS = [...C.MEDITATIONS, { ...C.MEDITATIONS[3], id: '1790000000005', title: 'Fifth One', createdAt: '2026-11-08T22:10:00.000Z' }];
+    const wrong = [];
+    let doubles = 0;
+    const center = b => [b.x + b.width / 2, b.y + b.height / 2];
+    const state = page => page.evaluate(() => ({
+      overlays: [...document.querySelectorAll('.exercise-overlay')].map(e => (e.querySelector('.exercise-title, .player-title')?.textContent || e.className).replace(/[\u00AD\u200B]/g, '')),
+      sessions: window.__phone?.sessionsStarted,
+      seeks: window.__phone?.count('NeuralVoice.seekSession'),
+      settings: JSON.parse(localStorage.getItem('ac-settings') || '{}'),
+      meds: JSON.parse(localStorage.getItem('ac-meditations') || '[]').map(m => m.title),
+      rows: document.querySelectorAll('.saved-med-remove').length,
+      asking: document.querySelectorAll('.saved-med-confirm').length,
+      tab: document.querySelector('.nav-tab[aria-current="page"], .nav-tab.active')?.textContent.trim(),
+      focus: document.activeElement.tagName + (document.activeElement.id ? '#' + document.activeElement.id : ''),
+      tel: window.__tel,
+      text: document.body.innerText,
+    }));
+    const toMeditate = async (s, page) => { await s.tab('Meditate'); await s.phone(() => { window.__phone.config.lineMs = 1e8; }); };
+    const atThird = (page, loc) => loc.evaluate(el => { el.closest('.screen, .exercise-scroll').scrollTop += el.getBoundingClientRect().top - innerHeight / 3; });
+    // name, settings, set-up (to the moment before the first tap; returns what to tap), what must hold after
+    const cases = [
+      ['Meditate Keep', {}, async (s, page) => {
+        await toMeditate(s, page);
+        const card = page.locator('.saved-med').filter({ hasText: 'Settling After Work' });
+        await atThird(page, card);
+        await page.waitForTimeout(200);
+        await page.touchscreen.tap(...center(await card.locator('.saved-med-remove').boundingBox()));
+        await page.waitForTimeout(700);
+        return card.getByRole('button', { name: 'Keep', exact: true });
+      }, m => !m.overlays.length && !m.sessions && m.meds.length === 5 && m.rows === 3 && !m.asking],
+      ['Meditate Delete', {}, async (s, page) => {
+        await toMeditate(s, page);
+        const card = page.locator('.saved-med').filter({ hasText: 'Settling After Work' });
+        await atThird(page, card);
+        await page.waitForTimeout(200);
+        await page.touchscreen.tap(...center(await card.locator('.saved-med-remove').boundingBox()));
+        await page.waitForTimeout(700);
+        return card.getByRole('button', { name: 'Delete', exact: true });
+      }, m => !m.overlays.length && !m.sessions && m.meds.length === 4 && !m.meds.includes('Settling After Work') && m.rows === 3 && !m.asking],
+      ['Meditate Show all', {}, async (s, page) => {
+        await toMeditate(s, page);
+        const b = page.getByRole('button', { name: 'Show all 5' });
+        await atThird(page, b);
+        return b;
+      }, m => !m.overlays.length && !m.sessions && m.rows === 5 && /Show fewer/.test(m.text)],
+      ['Meditate Show more', {}, async (s, page) => {
+        await toMeditate(s, page);
+        const b = page.getByRole('button', { name: 'Show more' }).first();
+        await atThird(page, b);
+        return b;
+      }, m => !m.overlays.length && !m.sessions && /Show less/.test(m.text)],
+      ['the Voice & sounds card', {}, async (s, page) => {
+        await toMeditate(s, page);
+        return page.locator('.voice-card');
+      }, m => m.overlays.length === 1 && m.settings.voiceChoice === 'ruth'],
+      ["a meditation's play button, where it was left", {}, async (s, page) => {
+        await toMeditate(s, page);
+        const b = page.locator('.saved-med-main', { hasText: 'Leaves on a Stream' });
+        await atThird(page, b);
+        return b;
+      }, m => m.overlays.length === 1 && m.sessions === 1 && !m.seeks && /Picking up where you left off/.test(m.text)],
+      ["'Add API key'", { anthropicKey: '' }, async (s, page) => {
+        await toMeditate(s, page);
+        const b = page.getByRole('button', { name: 'Add API key' });
+        await b.scrollIntoViewIfNeeded();
+        return b;
+      }, m => m.overlays.join() === 'Settings' && m.focus !== 'INPUT'],
+      ["an exercise's round close button", {}, async (s, page) => {
+        await s.tab('Toolbox');
+        await page.evaluate(() => { document.querySelector('.screen').scrollTop = 300; });
+        await page.waitForTimeout(200);
+        await s.tap(page.locator('.toolbox-list .exercise-card').nth(3));
+        await page.waitForTimeout(700);
+        return page.locator('.exercise-overlay .back-btn');
+      }, m => !m.overlays.length],
+      ["Welcome's 'Get started'", { onboarded: false }, async (s, page) => {
+        const b = page.getByRole('button', { name: 'Get started' });
+        await b.scrollIntoViewIfNeeded();
+        return b;
+      }, m => !m.overlays.length && m.settings.onboarded && m.tab === 'Home'],
+      ["Settings' 'Keep only …'", KEEP, async (s, page) => {
+        await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
+        await page.waitForTimeout(700);
+        await page.evaluate(() => { window.__tel = []; addEventListener('click', e => { const a = e.target.closest('a[href^="tel:"], a[href^="sms:"]'); if (a && !e.defaultPrevented) { window.__tel.push(a.getAttribute('href')); e.preventDefault(); } }); });
+        const b = page.locator('.contact-keep button').first();
+        await atThird(page, b);
+        return b;
+      }, m => m.settings.contactPhone === '+44 20 7946 0958' && m.tel.length === 0],
+      ['Box Breathing: Begin', {}, async (s, page) => {
+        await s.openExercise('Box Breathing');
+        await page.waitForTimeout(700);
+        return page.getByRole('button', { name: 'Begin', exact: true });
+      }, m => /Stop/.test(m.text) && !/Resume/.test(m.text)],
+      ['Box Breathing: Stop', {}, async (s, page) => {
+        await s.openExercise('Box Breathing');
+        await page.waitForTimeout(700);
+        await s.tap(page.getByRole('button', { name: 'Begin', exact: true }));
+        await page.waitForTimeout(1200);
+        return page.getByRole('button', { name: 'Stop', exact: true });
+      }, m => /\bBegin\b/.test(m.text) && !/\bStop\b/.test(m.text)],
+    ];
+    const jobs = cases.flatMap(([name, extra, setUp, ok]) => [[360, 640, 1], [412, 915, 2]].flatMap(([w, h, text]) => [150, 400].map(gap => async () => {
+      const storage = { 'ac-settings': { ...C.PHONE, anthropicKey: 'sk-ant-api03-test', ...extra }, 'ac-meditations': MEDS.map((m, i) => (i === 0 ? { ...m, prompt: LONG_PROMPT } : m)) };
+      const c = await C.openScene(browser, { id: 't', w, h, text }, { seed: { storage, positions: { 'starter-leaves': 6 } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${name}, ${w}x${h}, ${Math.round(text * 100)}%, ${gap}ms`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        const target = await setUp(s, page);
+        await page.waitForTimeout(300);
+        const [x, y] = center(await target.boundingBox());
+        // Every click (as it comes down), and those taken (that come back up to the window).
+        await page.evaluate(() => { window.__clicks = []; window.__taken = 0; addEventListener('click', e => window.__clicks.push(e.timeStamp), true); addEventListener('click', () => window.__taken++); });
+        const t0 = Date.now();
+        await page.touchscreen.tap(x, y);
+        const rest = gap - (Date.now() - t0);
+        if (rest > 0) await page.waitForTimeout(rest);
+        const under = await page.evaluate(([x, y]) => { const b = document.elementFromPoint(x, y)?.closest('button, a, input, textarea, [role=switch]'); return b ? (b.getAttribute('aria-label') || b.textContent || b.placeholder || b.tagName).trim().replace(/[\u00AD\u200B\s]+/g, ' ').slice(0, 30) : null; }, [x, y]);
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(600);
+        const m = await state(page);
+        const apart = await page.evaluate(() => window.__clicks.length >= 2 ? Math.round(window.__clicks[1] - window.__clicks[0]) : `${window.__clicks.length} clicks`);
+        doubles++;
+        if (typeof apart !== 'number' || Math.abs(apart - gap) > 150) wrong.push(`${where}: the taps came ${typeof apart === 'number' ? `${apart}ms apart` : `as ${apart}`}`);
+        else if (!ok(m)) wrong.push(`${where}: the second tap (on ${under}) was taken: ${JSON.stringify({ ...m, text: undefined })}`);
+        else {
+          // The second is not taken, and a tap there 750ms after the first is.
+          const taken = await page.evaluate(() => window.__taken);
+          if (taken !== 1) wrong.push(`${where}: ${taken} of the two taps taken`);
+          if (gap === 150) {
+            await page.touchscreen.tap(x, y);
+            await page.waitForTimeout(300);
+            if (await page.evaluate(() => window.__taken) !== 2) wrong.push(`${where}: a tap there 750ms after the first (on ${under}) was not taken`);
+          }
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    })));
+    for (let i = 0; i < jobs.length; i += 6) await Promise.all(jobs.slice(i, i + 6).map(j => j()));
+    check(`A quick second tap where the screen has just changed under the finger takes nothing (real touchscreen taps 150 and 400ms apart, ${doubles} double taps, 360x640 100% and 412x915 200%, Android's fonts): Meditate's Keep, Delete, 'Show all' and 'Show more'; the Voice & sounds card, a meditation's play button where it was left, 'Add API key', an exercise's round close button, Welcome's 'Get started'; Settings' 'Keep only …' (no 'Call 988'); Box Breathing's Begin and Stop. Later, the same spot takes the tap`,
+      wrong.length === 0, wrong.join('; '));
   }
 
   // ── Home: the practice first, then the update notice; a week with no check-ins
@@ -1597,6 +1872,80 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     check("history at 100% and 200%: once the month picker has scrolled away, 'Go to a month' (48px, in the top bar opposite the back arrow, clear of SOS) takes it back to the top with the picker focused; not there while the picker is in view; Home keeps its place",
       wrong.length === 0, wrong.join('; '));
   }
+
+  // ── Check-in history: once the last 'Show older check-ins' has drawn the oldest ones and gone, focus
+  //    is on the first of them, or on its month's heading where it starts a month (not on the page's
+  //    start), and the history has not moved. Pressed by touch (real touchscreen taps) and by the
+  //    keyboard's Enter, at 360x640 100% and 200%; with the oldest 60 starting a month, and not.
+  //    Before that, focus stays on the button.
+  {
+    const C = require('../layout/capture.cjs');
+    const hour = 3600e3, minute = 60e3;
+    // 300 check-ins a minute apart in the middle of last month (the oldest 60 go on its section), and
+    // 240 in the last 240 hours with the oldest 60 three months before (their first starts a month).
+    const now = new Date(), midLast = new Date(now.getFullYear(), now.getMonth() - 1, 15, 12).getTime();
+    const mid = Array.from({ length: 300 }, (_, i) => checkin(Date.now() - midLast + i * minute, (i % 10) + 1));
+    const apart = [...Array.from({ length: 240 }, (_, i) => checkin(i * hour + hour, (i % 10) + 1)), ...Array.from({ length: 60 }, (_, i) => checkin(95 * day + i * hour, (i % 10) + 1))];
+    const wrong = [];
+    const kinds = new Set();
+    for (const [w, text] of [[360, 1], [360, 2]]) for (const [seed, many] of [['mid', mid], ['apart', apart]]) for (const how of ['touch', 'Enter']) {
+      const c = await C.openScene(browser, { id: 'h', w, h: 640, text }, { seed: { storage: { 'ac-settings': { onboarded: true }, 'ac-checkins': many } } });
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x640, ${text * 100}%, ${seed}, ${how}`;
+      try {
+        await s.load();
+        await s.btn('View check-in history').scrollIntoViewIfNeeded();
+        await s.tap(s.btn('View check-in history'));
+        await page.locator('.history-item').first().waitFor();
+        await page.waitForTimeout(300);
+        // What is to be focused: the 241st newest, or its month's heading if the 240th is of another month.
+        const expected = await page.evaluate(() => {
+          const all = JSON.parse(localStorage.getItem('ac-checkins')).map(c => new Date(c.at)).sort((a, b) => b - a);
+          const key = d => `${d.getFullYear()}-${d.getMonth()}`;
+          return key(all[239]) === key(all[240]) ? { kind: 'item', at: all[240].getTime() } : { kind: 'heading', id: `month-${key(all[240])}` };
+        });
+        kinds.add(`${seed}:${expected.kind}`);
+        for (let press = 1; press <= 4; press++) {
+          const older = page.getByRole('button', { name: /^Show older check-ins/ });
+          await older.scrollIntoViewIfNeeded();
+          if (how === 'Enter') await older.focus();
+          await page.waitForTimeout(150);
+          const before = await page.evaluate(() => document.querySelector('.exercise-overlay .exercise-scroll').scrollTop);
+          if (how === 'touch') {
+            const b = await older.boundingBox();
+            await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+          } else {
+            await page.keyboard.press('Enter');
+          }
+          await page.waitForTimeout(300);
+          const m = await page.evaluate(() => {
+            const a = document.activeElement, items = [...document.querySelectorAll('.history-item')];
+            return {
+              items: items.length,
+              button: !!document.querySelector('.exercise-scroll > .btn-secondary'),
+              scrollTop: document.querySelector('.exercise-overlay .exercise-scroll').scrollTop,
+              focus: a === document.body ? 'BODY' : a.classList.contains('history-item') ? `item ${items.indexOf(a)}` : a.id || a.textContent.trim().slice(0, 30),
+              heading: a.id,
+            };
+          });
+          if (press < 4) {
+            if (m.items !== 60 * (press + 1) || !m.button || !/^Show older/.test(m.focus)) wrong.push(`${where}, press ${press}: ${JSON.stringify(m)}`);
+            continue;
+          }
+          const right = expected.kind === 'item' ? m.focus === 'item 240' : m.heading === expected.id;
+          if (m.items !== 300 || m.button || !right || Math.abs(m.scrollTop - before) > 1) wrong.push(`${where}, the last press: ${JSON.stringify({ ...m, before, expected })}`);
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    if (!kinds.has('apart:heading') || !kinds.has('mid:item')) wrong.push(`the seeds did not give both cases: ${[...kinds]}`);
+    check("Check-in history: after the last 'Show older check-ins' (by touch and by Enter, 360x640 at 100% and 200%), focus is on the first check-in it drew, or its month's heading where it starts a month, and the history stays where it was; before that, focus stays on the button",
+      wrong.length === 0, wrong.join('; '));
+  }
+
   for (const w of [360, 320]) {
     const many = Array.from({ length: 80 }, (_, i) => checkin(i * day / 2 + 3600e3, (i % 10) + 1));
     const page = await open(browser, { w, storage: { 'ac-checkins': many } }, errors);
@@ -1833,7 +2182,8 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         await page.evaluate(() => document.fonts.ready);
         await s.tab('Meditate');
         await s.tap(page.getByRole('button', { name: /^Show all/ }), 'Show all');
-        await s.wait(250);
+        // (A meditation's play button, scrolled to where 'Show all' was, takes no tap just after it.)
+        await s.wait(500);
         if (r.list) {
           const shown = await page.locator('.saved-med .exercise-card-title').count();
           if (shown < MEDS.length + C.MEDITATIONS.length) missed.push(`${where}: ${shown} titles on the list`);

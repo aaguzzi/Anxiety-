@@ -2,6 +2,7 @@ import { useState, useEffect, useId, useLayoutEffect, useRef, useContext, RefObj
 import { createPortal } from 'react-dom';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { PageEndContext, useBottomBar, useStepStart, useSuspended } from './CompletionScreen';
+import { useTapHold } from '../../lib/taps';
 
 type Phase = 'ready' | 'inhale' | 'hold-in' | 'exhale' | 'hold-out' | 'done';
 
@@ -302,9 +303,20 @@ function useStartScroll(sceneRef: RefObject<HTMLDivElement>, started: boolean, f
 function BreathingBar({ fit, idle, barRef, children }: { fit: BreathingFit; idle: boolean; barRef: RefObject<HTMLDivElement>; children: React.ReactNode }) {
   const pageEnd = useContext(PageEndContext);
   const under = useCardUnder(barRef, fit.foot && idle && !!pageEnd);
+  // Begin turns into Pause and Stop under the finger, and Stop into Begin: a quick second tap there
+  // (a double tap, or a tap again because the words had not yet changed) neither pauses nor stops
+  // what has just begun, nor begins again what has just stopped (useTapHold).
+  const tapHold = useTapHold();
   // The gap above it (and so its fade) as in the scene, wherever it is.
   const bar = (
-    <div className="breathing-controls" ref={barRef} style={squeezed(fit.squeeze)} data-more={under ? 'under' : undefined}>
+    <div
+      className="breathing-controls"
+      ref={barRef}
+      style={squeezed(fit.squeeze)}
+      data-more={under ? 'under' : undefined}
+      {...tapHold.hold}
+      onClick={e => { if ((e.target as Element).closest('.breathing-start-btn, .breathing-stop')) tapHold.moved(e); }}
+    >
       {children}
     </div>
   );
@@ -584,7 +596,7 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
         {started ? (
           <>
             <PauseButton paused={paused} onClick={() => setPaused(p => !p)} />
-            <button className="btn btn-ghost" onClick={stop}>Stop</button>
+            <button className="btn btn-ghost breathing-stop" onClick={stop}>Stop</button>
           </>
         ) : (
           <button className="btn btn-primary breathing-start-btn" onClick={begin}>Begin</button>
@@ -853,7 +865,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
         {running ? (
           <>
             <PauseButton paused={paused} onClick={togglePause} />
-            <button className="btn btn-ghost" onClick={() => { setRunning(false); setPaused(false); }}>Stop</button>
+            <button className="btn btn-ghost breathing-stop" onClick={() => { setRunning(false); setPaused(false); }}>Stop</button>
           </>
         ) : (
           <button className="btn btn-primary breathing-start-btn" onClick={begin}>Begin</button>

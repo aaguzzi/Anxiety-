@@ -127,9 +127,11 @@ const SCRIPT = 'TITLE: Evening Unwind\n' + ['one', 'two', 'three', 'four'].map(w
   check('and it stays alive', await phone(() => !!__phone.session && !__phone.session.ended));
 
   // ── F. "Start from the beginning" pressed in the same window: the late stop must not end the new session
-  await fresh({ 'ac-med-positions': { 'starter-panic': { index: 6, at: Date.now() } } }, { permission: 'prompt', permissionDelay: 700 }); await open();
+  // (It comes where the meditation's play button was tapped: a tap there within STEP_AGAIN_MS of that
+  // one is taken for its second, so the press comes 600ms on, while the phone still asks.)
+  await fresh({ 'ac-med-positions': { 'starter-panic': { index: 6, at: Date.now() } } }, { permission: 'prompt', permissionDelay: 1200 }); await open();
   check('offers to start from the beginning', await page.getByText('Picking up where you left off').isVisible());
-  await wait(150);
+  await wait(600);
   await page.getByRole('button', { name: 'Start from the beginning' }).click();
   await wait(1800);
   let f = await phone(() => ({ live: !!__phone.session && !__phone.session.ended, tag: __phone.session && __phone.session.tag, index: __phone.session && __phone.session.index, starts: __phone.calls.filter(c => c.name === 'NeuralVoice.startSession').map(c => ({ tag: c.options.tag, from: c.options.startIndex })), stops: __phone.calls.filter(c => c.name === 'NeuralVoice.stopSession').map(c => c.options.tag) }));
