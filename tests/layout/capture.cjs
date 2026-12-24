@@ -1193,12 +1193,14 @@ const EXERCISES = [
   }],
   ['body-scan', 'Brief Body Scan', false, async s => {
     await s.shot('ex-body-scan');
+    // Continue takes no tap again just after one (STEP_AGAIN_MS): each step is given a moment.
     await s.tap(s.btn('Begin body scan', s.ov()));
-    for (let i = 0; i < 2; i++) await s.tap(s.btn('Continue', s.ov()));
+    for (let i = 0; i < 2; i++) { await s.wait(500); await s.tap(s.btn('Continue', s.ov())); }
     // The step's count: every region's name is also on the page, unseen, holding the room.
     await s.text('3 of 7');
     await s.shot('ex-body-scan-region');
-    for (let i = 0; i < 4; i++) await s.tap(s.btn('Continue', s.ov()));
+    for (let i = 0; i < 4; i++) { await s.wait(500); await s.tap(s.btn('Continue', s.ov())); }
+    await s.wait(500);
     await s.tap(s.btn('Complete', s.ov()));
     await s.text('Well done.');
     await s.shot('ex-body-scan-done');
@@ -1288,10 +1290,11 @@ const EXERCISES = [
   }],
   ['observer-self', 'The Observer Self', false, async s => {
     await s.shot('ex-observer-self');
-    for (let i = 0; i < 3; i++) await s.tap(s.btn('Continue', s.ov()));
+    for (let i = 0; i < 3; i++) { await s.wait(500); await s.tap(s.btn('Continue', s.ov())); }
     await s.wait(400);
     await s.shot('ex-observer-self-slide4');
-    for (let i = 0; i < 3; i++) await s.tap(s.btn('Continue', s.ov()));
+    for (let i = 0; i < 3; i++) { await s.wait(500); await s.tap(s.btn('Continue', s.ov())); }
+    await s.wait(500);
     await s.tap(s.btn('Complete', s.ov()));
     await s.text('The sky remains.');
     await s.shot('ex-observer-self-done');
@@ -1343,7 +1346,8 @@ scene('sos', {}, async s => {
     // At large text the big number makes way (each prompt says it): wait for it in the page, seen or not.
     await s.page.locator('.sos-step-num', { hasText: String(n) }).waitFor({ state: 'attached' });
     await s.shot(`sos-ground-${n}`);
-    if (n > 1) await s.tap(s.btn('Next', s.ov()));
+    // Next takes no tap again just after one where it was (STEP_AGAIN_MS).
+    if (n > 1) { await s.wait(500); await s.tap(s.btn('Next', s.ov())); }
   }
   await s.tap(s.btn('Skip grounding', s.ov()));
   await s.text('Make room for it');

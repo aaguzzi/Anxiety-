@@ -22,7 +22,8 @@ const fs = require('fs');
 //   there (every other tap on it is taken at once); '← Back' is in the top row, in view as each
 //   question opens (a quick second tap on 'Close SOS' there does not take it, and a quick double tap
 //   on it goes back one question); the phone's Back steps back a question, and from the first to the
-//   level step, before it leaves;
+//   level step, before it leaves; a check-in left part way by the tab bar is kept (the question it
+//   was on, its answers and level) until it is saved or taken again;
 // - SOS on the four tabs: the same pill in the same top-right corner, on none of a tab's words or
 //   controls as it opens at 100-200% text and 320-412 wide, and the tabs' first lines where they were
 //   at normal size; a quick second tap on 'Close SOS' over a scrolled tab opens nothing;
@@ -662,6 +663,127 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       wrong.length === 0, wrong.join('; '));
   }
 
+  // ── Check-in: an unfinished check-in is kept while another tab shows. The level set to 8 and two
+  //    questions answered (real touchscreen taps), then Home, the Toolbox or Meditate tapped in the tab
+  //    bar, then Check-In again: the third question shows, nothing chosen on it, and '← Back' steps to
+  //    the second with its answer marked, then the first with its answer, then the level, still 8; the
+  //    check-in then saved has that level and the first answer. Left just after an answer, before the
+  //    next question has come (220ms), it opens on that next question. Its results are saved and not
+  //    kept: the tab opens on a new check-in after them (level 5), and after 'Take the check-in again'
+  //    too. In Android's fonts.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const Q = ["Right now, I feel…", "What's showing up most?", 'What I need most right now…'];
+    const LEVEL_Q = 'How strong is your anxiety right now?';
+    const wrong = [];
+    const runs = [[360, 640, 1, 'Home'], [360, 640, 2, 'Toolbox'], [412, 915, 2, 'Meditate'], [320, 640, 1.3, 'Home', 'quick']];
+    await Promise.all(runs.map(async ([w, h, text, away, quick]) => {
+      const c = await C.openScene(browser, { id: 'c', w, h, text }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x${h}, ${Math.round(text * 100)}%, by ${away}${quick ? ', left just after an answer' : ''}`;
+      // A real tap on the middle of what is found, scrolled into view first (above the tab bar).
+      const touch = async loc => {
+        await loc.evaluate(el => {
+          const sc = el.closest('.screen'), nav = document.querySelector('.nav');
+          const b = el.getBoundingClientRect(), bottom = nav ? nav.getBoundingClientRect().top : innerHeight;
+          if (sc && b.bottom > bottom) sc.scrollTop += b.bottom - bottom + 8;
+          else if (sc && b.top < 0) sc.scrollTop += b.top - 8;
+        });
+        await page.waitForTimeout(120);
+        const r = await loc.boundingBox();
+        await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+      };
+      const tab = name => touch(page.locator('.nav-tab', { hasText: name }));
+      const at = () => page.evaluate(() => ({
+        step: document.querySelector('.results-wrap') ? 'results' : document.querySelector('.q-text')?.textContent,
+        level: document.querySelector('.intensity-num')?.textContent || null,
+        chosen: [...document.querySelectorAll('.option-btn.selected')].map(o => o.querySelector('.option-text').textContent),
+        tab: document.querySelector('.nav-tab.active')?.textContent.trim(),
+      }));
+      const expect = async (what, want) => {
+        const m = await at();
+        if (Object.entries(want).some(([k, v]) => JSON.stringify(m[k]) !== JSON.stringify(v))) wrong.push(`${where}: ${what}: ${JSON.stringify(m)}`);
+      };
+      const answer = async words => { await page.waitForTimeout(READ_MS); await touch(page.locator('.option-btn', { hasText: words })); };
+      const back = async () => { await page.waitForTimeout(READ_MS); await touch(page.locator('.checkin-back')); await page.waitForTimeout(300); };
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await tab('Check-In');
+        await page.waitForTimeout(READ_MS);
+        await page.locator('.intensity-slider').fill('8');
+        await page.waitForTimeout(200);
+        await touch(s.btn('Continue'));
+        await answer('Caught in anxious thoughts');
+        await page.waitForTimeout(300);
+        if (quick) {
+          // The tab tapped 100ms after the answer, while it shows as chosen (the taps' own times).
+          const t = await page.locator('.nav-tab', { hasText: away }).boundingBox();
+          await page.evaluate(() => { window.__taps = []; addEventListener('click', e => window.__taps.push(e.timeStamp), true); });
+          await answer('Racing or looping thoughts');
+          await page.waitForTimeout(100);
+          await page.touchscreen.tap(t.x + t.width / 2, t.y + t.height / 2);
+          const taps = await page.evaluate(() => window.__taps);
+          if (taps.length !== 2 || taps[1] - taps[0] > 200) wrong.push(`${where}: the tab was not tapped before the next question came: ${JSON.stringify(taps)}`);
+        } else {
+          await answer('Racing or looping thoughts');
+          await page.waitForTimeout(300);
+          await expect('two answers', { step: Q[2], chosen: [] });
+          await page.waitForTimeout(READ_MS);
+          await tab(away);
+        }
+        await page.waitForTimeout(400);
+        await expect(`the ${away} tab`, { tab: away, step: undefined });
+        await tab('Check-In');
+        await page.waitForTimeout(400);
+        await expect('back on Check-In', { tab: 'Check-In', step: Q[2], chosen: [] });
+        await back();
+        await expect("'← Back' on the kept question 3", { step: Q[1], chosen: ['Racing or looping thoughts'] });
+        await back();
+        await expect("'← Back' on question 2", { step: Q[0], chosen: ['Caught in anxious thoughts'] });
+        await back();
+        await expect("'← Back' on question 1", { step: LEVEL_Q, level: '8' });
+        await page.waitForTimeout(READ_MS);
+        await touch(s.btn('Continue'));
+        for (const a of ['Caught in anxious thoughts', 'Racing or looping thoughts', 'To get distance from my thoughts']) { await answer(a); await page.waitForTimeout(300); }
+        await page.getByText("Here's what might help").waitFor();
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ac-checkins') || '[]'));
+        if (saved.length !== 1 || saved[0].level !== 8 || saved[0].feeling !== 'Caught in anxious thoughts') wrong.push(`${where}: saved ${JSON.stringify(saved)}`);
+        await page.waitForTimeout(READ_MS);
+        await tab(away);
+        await page.waitForTimeout(300);
+        await tab('Check-In');
+        await page.waitForTimeout(400);
+        await expect('Check-In again after the results', { step: LEVEL_Q, level: '5' });
+        if (!quick) {
+          // Through to the results again, then 'Take the check-in again', a level set, and away and back.
+          await page.waitForTimeout(READ_MS);
+          await touch(s.btn('Continue'));
+          for (const a of ['Caught in anxious thoughts', 'Racing or looping thoughts', 'To get distance from my thoughts']) { await answer(a); await page.waitForTimeout(300); }
+          await page.getByText("Here's what might help").waitFor();
+          await page.waitForTimeout(READ_MS);
+          await touch(s.btn('Take the check-in again'));
+          await page.waitForTimeout(300);
+          await expect("'Take the check-in again'", { step: LEVEL_Q, level: '5' });
+          await page.waitForTimeout(READ_MS);
+          await tab(away);
+          await page.waitForTimeout(300);
+          await tab('Check-In');
+          await page.waitForTimeout(400);
+          await expect("Check-In again after 'Take the check-in again'", { step: LEVEL_Q, level: '5' });
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }));
+    check("Check-in: left part way by the tab bar (Home, the Toolbox, Meditate; real touchscreen taps at 320-412 wide, 100-200%, Android's fonts), it is kept: back on Check-In the third question shows, and '← Back' steps to the second and the first with their answers marked, and the level is still 8, which is saved; left just after an answer, it opens on the next question; after its results, and after 'Take the check-in again', the tab opens on a new check-in at 5",
+      wrong.length === 0, wrong.join('; '));
+  }
+
   // ── Check-in from Home's 'Do a check-in': a quick second tap there (real touchscreen taps 150-600ms
   //    apart) lands on the level step's scale on a 393x851 phone, and must not set a level; once the
   //    step has been read, the scale takes a tap. In Android's fonts.
@@ -1234,7 +1356,8 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         }
         await page.getByText("Here's what might help").waitFor();
         await s.tap(page.locator('.sos-fab'), 'SOS');
-        for (const b of ['Skip breathing', 'Skip grounding', 'Continue']) { await page.waitForTimeout(300); await s.tap(s.btn(b), b); }
+        // (Where a tap moved SOS on, the next step takes no tap for 450ms: each step is given a moment.)
+        for (const b of ['Skip breathing', 'Skip grounding', 'Continue']) { await page.waitForTimeout(500); await s.tap(s.btn(b), b); }
         await page.getByText('How are you now?').waitFor();
         await page.waitForTimeout(300);
         judge('SOS, How are you now?', await answers(page));

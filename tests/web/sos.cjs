@@ -37,7 +37,13 @@ const path = require('path');
 // touchscreen taps, 80-500ms apart) on the SOS pill does not skip the breathing for 'Get help', nor
 // one on 'Close SOS' close the exercise under it, nor one on 'Done' change anything in the exercise
 // under it or give a text field focus; 700ms apart, each does what it says; and 'Close SOS', 'Call
-// 988' and 'Call 911' take the first tap at once, also with SOS opened again at once. A window made
+// 988' and 'Call 911' take the first tap at once, also with SOS opened again at once. A quick second
+// tap on 'I'm still really struggling' (150-400ms) follows none of the call or text links of 'Get
+// help' that come under it, with a trusted contact and without, while 'Call 988' below and a link
+// away from the answer, tapped 300ms after it, are followed at once; a quick double tap on grounding's
+// Next goes on one prompt (700ms apart, two), and one on 'Skip breathing' or on the Continue of 'Make
+// room for it' one step, at 200% text on short phones where the next step's 'Skip grounding' or 'I'm
+// still really struggling' comes under the finger. A window made
 // narrower while breathing, where only the room under the heading changes, has the 'more below' line
 // as SOS opened at that size has it.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
@@ -120,6 +126,10 @@ const HELP_READY = 650;
 // quick second tap on 'Close SOS' or 'Done' is not meant for what is under it: see below), so a tap
 // meant for that screen comes after.
 const AFTER_CLOSE = 650;
+// A step's buttons take no tap where the tap that moved SOS on to it was made for 450ms (a quick
+// second tap is not meant for what comes there: see the double taps below), so a tap meant for the
+// next step comes after.
+const STEP_READY = 500;
 
 // Letters as drawn, and the 'more below' arrow, in the page.
 // __glyphs(root): each letter of the words shown under root (not those kept unseen for room),
@@ -256,9 +266,10 @@ const sosStep = page => page.evaluate(() => {
       if (n === 5 && k === 2) await page.screenshot({ path: `${OUT}/s02-sos-ground-${w}-200.png` });
       const atTop = await page.evaluate(() => document.querySelector('.sos-overlay .exercise-scroll').scrollTop);
       if (atTop > 0) panned.push(`${n} opened scrolled down by ${atTop}`);
-      if (n > 1) await page.getByRole('button', { name: 'Next', exact: true }).click();
+      if (n > 1) { await page.waitForTimeout(STEP_READY); await page.getByRole('button', { name: 'Next', exact: true }).click(); }
     }
     check(`${pc}: Next stays in one place from grounding 5 to 1`, nextAt.every(y => y !== null && y === nextAt[0]), JSON.stringify(nextAt));
+    await page.waitForTimeout(STEP_READY);
     await page.getByRole('button', { name: 'Skip grounding' }).click();
     await page.getByText('Make room for it').waitFor();
     await zoom(page, k);
@@ -267,12 +278,14 @@ const sosStep = page => page.evaluate(() => {
     if (k === 2) await page.screenshot({ path: `${OUT}/s03-sos-accept-${w}-200.png` });
     if (m.pans > 0 || !m.footerOnScreen) panned.push(`accept: ${JSON.stringify(m)}`);
     if (k === 2) check(`${pc}: grounding and 'Make room' fit the screen, with 988 in reach`, panned.length === 0, panned.join('; '));
+    await page.waitForTimeout(STEP_READY);
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByText('How are you now?').waitFor();
     await zoom(page, k);
     m = await sosStep(page);
     look('how are you now', m);
     check(`${pc}: all three answers to 'How are you now?' are in full view above the 988 footer`, m.options.length === 3 && m.options.every(Boolean), JSON.stringify(m.options));
+    await page.waitForTimeout(STEP_READY);
     await page.locator('.option-btn', { hasText: 'A little calmer' }).click();
     await page.getByText('You rode the wave.').waitFor();
     await page.waitForTimeout(300);
@@ -858,11 +871,14 @@ const sosStep = page => page.evaluate(() => {
       await page.locator('.sos-step-num', { hasText: '5' }).waitFor({ state: 'attached' });
       await page.waitForTimeout(100);
       await step('grounding');
+      await page.waitForTimeout(STEP_READY);
       await ov.getByRole('button', { name: 'Skip grounding' }).click();
       await page.getByText('Make room for it').waitFor();
       await page.waitForTimeout(1900); // its lines come in
       await step('make room');
+      await page.waitForTimeout(STEP_READY);
       await ov.getByRole('button', { name: 'Continue', exact: true }).click();
+      await page.waitForTimeout(STEP_READY);
       await ov.locator('.option-btn', { hasText: 'A little calmer' }).click();
       await page.getByText('You rode the wave.').waitFor();
       await page.waitForTimeout(700);
@@ -1031,7 +1047,7 @@ const sosStep = page => page.evaluate(() => {
           return { step, x: r('.sos-overlay [aria-label="Close SOS"]'), sos: r('.sos-overlay .sos-label') };
         }, step));
       };
-      const tap = name => ov.getByRole('button', { name, exact: true }).click();
+      const tap = async name => { await page.waitForTimeout(STEP_READY); await ov.getByRole('button', { name, exact: true }).click(); };
       await look('breathe');
       await page.waitForTimeout(HELP_READY);
       await tap('Get help');
@@ -1056,13 +1072,18 @@ const sosStep = page => page.evaluate(() => {
       await tap('Continue');
       await page.getByText('How are you now?').waitFor();
       await look('how are you now');
+      await page.waitForTimeout(STEP_READY);
       await ov.locator('.option-btn', { hasText: "I'm still really struggling" }).click();
       await page.getByText("You don't have to do this alone").waitFor();
       await look('get help, struggling');
+      // Where that answer was, 'Get help' takes no tap for 670ms (see the double taps below), and
+      // 'Breathe again', scrolled to, can come there.
+      await page.waitForTimeout(300);
       await tap('Breathe again');
       await tap('Skip breathing');
       await tap('Skip grounding');
       await tap('Continue');
+      await page.waitForTimeout(STEP_READY);
       await ov.locator('.option-btn', { hasText: 'A little calmer' }).click();
       await page.getByText('You rode the wave.').waitFor();
       await look('you rode the wave');
@@ -1408,8 +1429,8 @@ const sosStep = page => page.evaluate(() => {
     const AF = require('./android-fonts.cjs');
     const GAPS = [80, 150, 300, 500, 700];
     const GUARD = 600;
-    const scene = async (w, h, k) => {
-      const c = await C.openScene(browser, { id: 'x', w, h, text: k }, { seed: { storage: { 'ac-settings': C.PHONE } } });
+    const scene = async (w, h, k, settings = C.PHONE) => {
+      const c = await C.openScene(browser, { id: 'x', w, h, text: k }, { seed: { storage: { 'ac-settings': settings } } });
       await c.page.addInitScript(AF.init, AF.css);
       const s = C.sceneApi(c);
       await s.load();
@@ -1427,7 +1448,7 @@ const sosStep = page => page.evaluate(() => {
           const last = window.__clicks[window.__clicks.length - 1];
           if (last) Object.assign(last, { reached: true, held: e.defaultPrevented });
           const b = e.target.closest && e.target.closest('a');
-          if (b && b.matches('a[href^="tel:"]')) e.preventDefault();
+          if (b && b.matches('a[href^="tel:"], a[href^="sms:"]')) e.preventDefault();
         });
       });
       return { c, s, page: c.page, done: async () => { errors.push(...c.errors); await c.context.close(); } };
@@ -1607,6 +1628,152 @@ const sosStep = page => page.evaluate(() => {
     }).map(r => `${pc(r)}: ${r.what}${r.from ? ' from ' + r.from : ''}${r.again ? ', SOS opened again' : ''} ${JSON.stringify(r)}`);
     check("'Close SOS', 'Call 988' and 'Call 911' take the first tap at once, 80ms after SOS opens (still sliding in): SOS closes, back onto the exercise it was opened from, and the calls' links are followed; also when SOS is opened again from the pill 150ms after it closed, which takes that tap at once",
       late.length === 0 && first.length === 20, late.join('; '));
+
+    // 'I'm still really struggling' tapped twice (the second tap on the same point, or 3,4px off), on
+    // 'Get help' as it comes: whatever is then under the finger (Call 988, Text 988, the trusted
+    // contact) is not followed, so neither the dialler nor messages opens unasked. With a trusted
+    // contact and without one. 'Call 988' below, and a link of the list well away from where the
+    // answer was, tapped 300ms after it, are followed at once.
+    const SAM = { ...C.PHONE, contactName: 'Sam', contactPhone: '416-555-0199' };
+    // Through SOS to 'How are you now?' (its own taps, made directly: no finger's tap to hold after).
+    const toHowNow = async (s, page) => {
+      const ov = page.locator('.sos-overlay');
+      await page.locator('.sos-fab').evaluate(e => e.click());
+      await s.text('This feeling will pass.'); await s.wait(HELP_READY);
+      await s.btn('Skip breathing', ov).evaluate(e => e.click()); await s.wait(300);
+      await s.btn('Skip grounding', ov).evaluate(e => e.click());
+      await s.text('Make room for it'); await s.wait(300);
+      await s.btn('Continue', ov).evaluate(e => e.click());
+      await s.text('How are you now?'); await s.wait(700);
+    };
+    const linkAt = (page, x, y) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('a')?.getAttribute('href') || null, [x, y]);
+    const struggleTwice = async ([w, h, k, contact, gap, off]) => {
+      const { s, page, done } = await scene(w, h, k, contact ? SAM : C.PHONE);
+      await toHowNow(s, page);
+      const r = await page.locator('.sos-overlay .option-btn', { hasText: "I'm still really struggling" }).boundingBox();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await page.evaluate(() => { window.__clicks = []; });
+      const t0 = Date.now();
+      await page.touchscreen.tap(x, y);
+      const rest = gap - (Date.now() - t0);
+      if (rest > 0) await page.waitForTimeout(rest);
+      const finger = await linkAt(page, x + off, y + off * 4 / 3);
+      await page.touchscreen.tap(x + off, y + off * 4 / 3);
+      await page.waitForTimeout(400);
+      const m = await state(page);
+      await done();
+      return { w, h, k, contact, gap, finger, ...m, apart: m.clicks.length === 2 ? Math.round(m.clicks[1].at - m.clicks[0].at) : null };
+    };
+    // The answer, then 300ms later a call elsewhere: 'Call 988' below, or the list's link farthest from
+    // where the answer was (and on screen above 'Call 988').
+    const struggleThenCall = async ([w, h, k, contact, what]) => {
+      const { s, page, done } = await scene(w, h, k, contact ? SAM : C.PHONE);
+      await toHowNow(s, page);
+      const r = await page.locator('.sos-overlay .option-btn', { hasText: "I'm still really struggling" }).boundingBox();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await page.evaluate(() => { window.__clicks = []; });
+      const t0 = Date.now();
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(150);
+      const t = await page.evaluate(([what, x, y]) => {
+        const mid = e => { const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, href: e.getAttribute('href') }; };
+        if (what === 'footer') return mid(document.querySelector('.sos-footer a'));
+        const foot = document.querySelector('.sos-footer').getBoundingClientRect().top;
+        const top = document.querySelector('.sos-overlay .exercise-scroll').getBoundingClientRect().top;
+        const all = [...document.querySelectorAll('.sos-overlay .exercise-scroll a')].map(mid).filter(m => m.y > top + 10 && m.y < foot - 10);
+        all.sort((a, b) => Math.hypot(b.x - x, b.y - y) - Math.hypot(a.x - x, a.y - y));
+        return all[0] ? { ...all[0], away: Math.round(Math.hypot(all[0].x - x, all[0].y - y)) } : null;
+      }, [what, x, y]);
+      const rest = 300 - (Date.now() - t0);
+      if (rest > 0) await page.waitForTimeout(rest);
+      if (t) await page.touchscreen.tap(t.x, t.y);
+      await page.waitForTimeout(200);
+      const m = await state(page);
+      await done();
+      return { w, h, k, contact, what, target: t, last: m.clicks[m.clicks.length - 1] || {}, after: m.clicks.length > 1 ? Math.round(m.clicks[m.clicks.length - 1].at - m.clicks[0].at) : null, count: m.clicks.length };
+    };
+    // A quick double tap on what moves SOS on a step: grounding's Next (it stays in one place from 5 to
+    // 1), and, at large text on short phones, 'Skip breathing' (where 'Skip grounding' or Next comes)
+    // and the Continue of 'Make room for it' (where 'I'm still really struggling' comes). One step,
+    // not two; 700ms apart, Next goes on two prompts.
+    const stepNow = page => page.evaluate(() => ({
+      heading: document.querySelector('.sos-overlay .sos-heading')?.textContent || null,
+      num: document.querySelector('.sos-overlay .sos-step-num')?.textContent || null,
+    }));
+    const stepTwice = async ([w, h, k, what, gap]) => {
+      const { s, page, done } = await scene(w, h, k);
+      const ov = page.locator('.sos-overlay');
+      await page.locator('.sos-fab').evaluate(e => e.click());
+      await s.text('This feeling will pass.'); await s.wait(HELP_READY);
+      let b;
+      if (what === 'skip') b = s.btn('Skip breathing', ov);
+      else {
+        await s.btn('Skip breathing', ov).evaluate(e => e.click()); await s.wait(400);
+        if (what === 'next') b = s.btn('Next', ov);
+        else {
+          await s.btn('Skip grounding', ov).evaluate(e => e.click());
+          await s.text('Make room for it'); await s.wait(600);
+          b = s.btn('Continue', ov);
+        }
+      }
+      const r = await b.boundingBox();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await page.evaluate(() => { window.__clicks = []; });
+      const t0 = Date.now();
+      await page.touchscreen.tap(x, y);
+      const rest = gap - (Date.now() - t0);
+      if (rest > 0) await page.waitForTimeout(rest);
+      const finger = await under(page, x, y);
+      const between = await stepNow(page);
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(400);
+      const m = await stepNow(page);
+      const clicks = await page.evaluate(() => window.__clicks);
+      await done();
+      return { w, h, k, what, gap, finger, between, ...m, apart: clicks.length === 2 ? Math.round(clicks[1].at - clicks[0].at) : null };
+    };
+    const STEP_GUARD = 450, STRUGGLE_GUARD = 670;
+    const keptBy = guard => r => r.apart !== null && (r.gap < guard ? r.apart < guard - 10 : r.apart > guard + 10);
+    const again2 = (job, ok) => async () => { let r; for (let i = 0; i < 3 && !(r && ok(r)); i++) r = await job(); return r; };
+    const jobs2 = [
+      ...[[360, 640, 1], [412, 915, 2], [360, 640, 2], [320, 640, 1.3]].flatMap(([w, h, k]) => [true, false].flatMap(contact =>
+        [[150, 0], [400, 0], [250, 3]].map(([gap, off]) => again2(() => struggleTwice([w, h, k, contact, gap, off]).then(r => ({ kind: 'struggle', ...r })), keptBy(STRUGGLE_GUARD))))),
+      ...[[360, 640, 1], [412, 915, 2]].flatMap(([w, h, k]) => [true, false].flatMap(contact => ['footer', 'list']
+        .map(what => () => struggleThenCall([w, h, k, contact, what]).then(r => ({ kind: 'call', ...r }))))),
+      ...[[360, 640, 1], [360, 640, 2], [412, 915, 2], [320, 640, 1.3]].flatMap(([w, h, k]) => [150, 300, 700]
+        .map(gap => again2(() => stepTwice([w, h, k, 'next', gap]).then(r => ({ kind: 'step', ...r })), keptBy(STEP_GUARD)))),
+      ...[[320, 568, 2], [360, 592, 2]].flatMap(([w, h, k]) => ['skip', 'continue'].flatMap(what => [150, 300]
+        .map(gap => again2(() => stepTwice([w, h, k, what, gap]).then(r => ({ kind: 'step', ...r })), keptBy(STEP_GUARD))))),
+    ];
+    const got2 = [];
+    for (let i = 0; i < jobs2.length; i += 8) got2.push(...await Promise.all(jobs2.slice(i, i + 8).map(j => j())));
+    const badStruggle = [];
+    let onLink = 0;
+    for (const r of got2.filter(r => r.kind === 'struggle')) {
+      const where = `${pc(r)}, ${r.contact ? 'a contact' : 'no contact'}, ${r.gap}ms`;
+      if (!keptBy(STRUGGLE_GUARD)(r)) badStruggle.push(`${where}: the taps came ${r.apart}ms apart`);
+      if (r.heading !== "You don't have to do this alone") badStruggle.push(`${where}: 'I'm still really struggling' did not open Get help: '${r.heading}'`);
+      if (/^(tel|sms):/.test(r.finger || '')) onLink++;
+      const out = r.clicks.filter(c => /^(tel|sms):/.test(c.href || '') && c.reached && !c.held);
+      if (out.length) badStruggle.push(`${where}: the second tap (on ${r.finger}) followed ${out.map(c => c.href).join(', ')}`);
+    }
+    check(`'I'm still really struggling' tapped twice 150-400ms apart (real touchscreen taps, the same point or 3,4px off; 360x640, 320x640 and 412x915 at 100-200%, with a trusted contact and without, Android's fonts): Get help opens, and the second tap, on ${onLink} of them on a call or text link, follows none (no dialler, no messages)`,
+      badStruggle.length === 0 && got2.filter(r => r.kind === 'struggle').length === 24 && onLink >= 16, badStruggle.join('; '));
+    const badCall = got2.filter(r => r.kind === 'call').filter(r => !(r.target && r.last.href === r.target.href && r.last.reached && !r.last.held && r.count === 2 && r.after < STRUGGLE_GUARD - 10 && (r.what === 'footer' || r.target.away >= 60)))
+      .map(r => `${pc(r)}, ${r.contact ? 'a contact' : 'no contact'}, ${r.what}: ${JSON.stringify(r)}`);
+    check("… and 'Call 988' below, or a call or text link of 'Get help' 60px or more from where the answer was, tapped 300ms after it, is followed at once", badCall.length === 0 && got2.filter(r => r.kind === 'call').length === 8, badCall.join('; '));
+    const badStep = [];
+    for (const r of got2.filter(r => r.kind === 'step')) {
+      const where = `${pc(r)}, ${r.what}, ${r.gap}ms`;
+      if (!keptBy(STEP_GUARD)(r)) { badStep.push(`${where}: the taps came ${r.apart}ms apart`); continue; }
+      const want = r.what === 'next' ? { heading: null, num: r.gap < STEP_GUARD ? '4' : '3' }
+        : r.what === 'skip' ? { heading: null, num: '5' } : { heading: 'How are you now?', num: null };
+      if (r.heading !== want.heading || r.num !== want.num) badStep.push(`${where}: under the finger at the second tap ${r.finger}, then ${JSON.stringify({ heading: r.heading, num: r.num })}`);
+      if (r.what === 'next' && r.finger !== 'Next') badStep.push(`${where}: under the finger at the second tap: ${r.finger} (this check no longer checks anything)`);
+    }
+    const covered = got2.filter(r => r.kind === 'step' && r.what !== 'next' && r.finger);
+    check(`SOS: grounding's Next tapped twice 150-300ms apart goes on one prompt (5 to 4), 700ms apart two (real touchscreen taps, 320-412 wide, 100-200%, Android's fonts); a quick double tap on 'Skip breathing' or on the Continue of 'Make room for it' (320x568 and 360x592 at 200%, where the second lands on ${[...new Set(covered.map(r => r.finger))].join(', ')}) goes on one step`,
+      badStep.length === 0 && got2.filter(r => r.kind === 'step').length === 20 && covered.length >= 4, badStep.join('; '));
   }
 
   // ── The welcome screen (first run) has the SOS pill too

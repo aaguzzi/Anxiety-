@@ -24,7 +24,9 @@ const { chromium } = require('playwright');
 // appears (so the round button counts it too), and at large text its Finish shows or the screen says
 // it goes on below, then is held at the bottom; The Observer Self's and the Brief Body Scan's
 // Continue and Back stay in one place on the screen from the first step to the last, never over a
-// step's words as it opens; steps can be stepped back through without
+// step's words as it opens, and a quick double tap on that Continue (real touchscreen taps 150-300ms
+// apart), or on 'Begin body scan' where it comes, goes on one step, not two (700ms apart, or from the
+// keyboard, two; '← Back' just after it is taken); steps can be stepped back through without
 // losing what was typed; leaving part way (the round button, drawn as a close X) keeps what was
 // written for the next opening, with 'Start again' on its first screen, until the closing screen is
 // reached, and an answer taken back again is not kept; a button that waits for an answer says what
@@ -932,10 +934,13 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     // Each region opens at its start (its progress and 'N of 7'), or with the region's words from
     // their start on the screen, from the third region on where the one before opened (every region
     // where the room of the longest is: see The Observer Self and the Brief Body Scan below).
+    // Continue takes no tap again just after one, nor just as the first region comes (STEP_AGAIN_MS:
+    // see the double taps below), so each region is given a moment.
     await openExercise(page, 'Brief Body Scan', k);
     await tapAfterScrolling(page, btn(page, 'Begin body scan'));
     let was = null;
     for (let i = 0; i < 6; i++) {
+      await page.waitForTimeout(500);
       await zoom(page, k);
       await tapAfterScrolling(page, btn(page, 'Continue'));
       const step = await place(page, '.exercise-modal .exercise-scroll > :last-child');
@@ -944,6 +949,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       if (step.top < 0 && !(words.top >= 0 && (was === null || Math.abs(now - was) < 1))) hidden.push(`Body Scan region ${i + 2} opened ${-step.top}px below its start (its words at ${words.top}-${words.bottom}, scrolled ${now} after ${was})`);
       was = now;
     }
+    await page.waitForTimeout(500);
     await zoom(page, k);
     await tapAfterScrolling(page, btn(page, 'Complete'));
     await landed('Body Scan');
@@ -1265,6 +1271,122 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       asItWas.length === 0, asItWas.slice(0, 4).join(' | '));
   }
 
+  // ── The Observer Self and the Brief Body Scan: Continue is in one place on every step, so a quick
+  //    double tap on it (real touchscreen taps 150 and 300ms apart, the second 3,4px off) lands on the
+  //    next step's Continue while its words fade in: it goes on one step, not two; 700ms apart, two.
+  //    A quick double tap on 'Begin body scan' where the first step's Continue comes (320x568) begins
+  //    at the first region. '← Back' tapped 150ms after Continue steps back at once, and Continue
+  //    pressed twice from the keyboard goes on two steps (neither is held). In Android's fonts.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const AGAIN = 450;
+    const stepOf = (page, title) => page.evaluate(title => {
+      const o = document.querySelector('.exercise-modal');
+      if (!o) return 'closed';
+      if (o.querySelector('.completion-screen')) return 'end';
+      if (title === 'The Observer Self') return [...o.querySelectorAll('.meditation-dot')].findIndex(d => d.classList.contains('active')) + 1;
+      const n = o.querySelector('.body-scan-count');
+      return n ? parseInt(n.textContent, 10) : 0;
+    }, title);
+    const run = async ([title, w, h, text, how, gap]) => {
+      const c = await C.openScene(browser, { id: 'x', w, h, text }, {});
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const r = { title, w, h, text, how, gap };
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.openExercise(title);
+        await s.wait(700);
+        await page.evaluate(() => { window.__clicks = []; addEventListener('click', e => { if (e.detail) window.__clicks.push(e.timeStamp); }, true); });
+        const main = s.ov().locator('.step-action .btn-primary');
+        // In view (as a person scrolls to it), then the middle of it, or for 'Begin body scan' its foot.
+        const point = async (loc, foot) => {
+          await loc.evaluate(el => {
+            const sc = el.closest('.exercise-scroll'), v = sc.getBoundingClientRect(), b = el.getBoundingClientRect();
+            if (b.bottom > v.bottom) sc.scrollTop += b.bottom - v.bottom + 4;
+          });
+          await s.wait(300);
+          const b = await loc.boundingBox();
+          return [b.x + b.width / 2, foot ? b.y + b.height - 6 : b.y + b.height / 2];
+        };
+        const twice = async (x, y, gap) => {
+          const t0 = Date.now();
+          await page.touchscreen.tap(x, y);
+          const rest = gap - (Date.now() - t0);
+          if (rest > 0) await page.waitForTimeout(rest);
+          // What is under the finger: a button's name, as it shows (not the room kept for 'Complete').
+          r.finger = await page.evaluate(([x, y]) => {
+            const b = document.elementFromPoint(x, y)?.closest('button');
+            if (!b) return null;
+            const shown = [...b.querySelectorAll('.steady-label > span')].find(t => !t.classList.contains('steady-words-room'));
+            return b.getAttribute('aria-label') || (shown || b).textContent.trim();
+          }, [x + 3, y + 4]);
+          await page.touchscreen.tap(x + 3, y + 4);
+          await s.wait(500);
+        };
+        if (how === 'begin') {
+          const [x, y] = await point(s.btn('Begin body scan', s.ov()), true);
+          await twice(x, y, gap);
+          r.after = await stepOf(page, title);
+        } else {
+          if (title === 'Brief Body Scan') { await s.btn('Begin body scan', s.ov()).evaluate(e => e.click()); await s.wait(700); }
+          r.before = await stepOf(page, title);
+          if (how === 'double') {
+            const [x, y] = await point(main);
+            await twice(x, y, gap);
+          } else if (how === 'back') {
+            const [x, y] = await point(main);
+            await page.touchscreen.tap(x, y);
+            await s.wait(150);
+            const b = await s.ov().locator('.step-back').boundingBox();
+            r.finger = 'Back';
+            await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+            await s.wait(500);
+          } else {
+            await main.focus();
+            await page.keyboard.press('Enter');
+            await s.wait(100);
+            await page.keyboard.press('Enter');
+            await s.wait(500);
+          }
+          r.after = await stepOf(page, title);
+        }
+        const clicks = await page.evaluate(() => window.__clicks);
+        r.apart = clicks.length === 2 ? Math.round(clicks[1] - clicks[0]) : null;
+      } catch (e) {
+        r.error = String(e.message).split('\n')[0];
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+      return r;
+    };
+    const SIZES = [[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 2]];
+    const jobs = [];
+    for (const title of ['The Observer Self', 'Brief Body Scan']) {
+      for (const [w, h, text] of SIZES) for (const gap of [150, 300, 700]) jobs.push([title, w, h, text, 'double', gap]);
+      jobs.push([title, 360, 640, 1, 'back'], [title, 360, 640, 1, 'keys']);
+    }
+    for (const gap of [150, 300]) jobs.push(['Brief Body Scan', 320, 568, 1, 'begin', gap]);
+    // The two taps as far apart as meant, on the side of 450ms meant; tried again (twice at most)
+    // where the browser was too slow to keep to it.
+    const kept = r => !r.gap || (r.apart !== null && (r.gap < AGAIN ? r.apart < AGAIN - 10 : r.apart > AGAIN + 10));
+    const got = [];
+    for (let i = 0; i < jobs.length; i += 8) got.push(...await Promise.all(jobs.slice(i, i + 8).map(async j => { let r; for (let k = 0; k < 3 && !(r && !r.error && kept(r)); k++) r = await run(j); return r; })));
+    const wrong = [];
+    for (const r of got) {
+      const where = `${r.title} ${r.w}x${r.h} ${Math.round(r.text * 100)}%, ${r.how}${r.gap ? ' ' + r.gap + 'ms' : ''}`;
+      if (r.error) { wrong.push(`${where}: ${r.error}`); continue; }
+      if (!kept(r)) { wrong.push(`${where}: the taps came ${r.apart}ms apart`); continue; }
+      const want = r.how === 'begin' ? 1 : r.how === 'back' ? r.before : r.how === 'keys' || r.gap > AGAIN ? r.before + 2 : r.before + 1;
+      if (r.after !== want) wrong.push(`${where}: from step ${r.before ?? 'the start'} to ${r.after} (the second tap on ${r.finger})`);
+      if ((r.how === 'double' || r.how === 'begin') && !/^(Continue|Complete)$/.test(r.finger || '')) wrong.push(`${where}: under the finger at the second tap: ${r.finger} (this check no longer checks anything)`);
+    }
+    check("The Observer Self and the Brief Body Scan: Continue tapped twice 150-300ms apart (real touchscreen taps, the second 3,4px off; 320-412 wide, 100-200%, Android's fonts) goes on one step, 700ms apart two; a quick double tap on 'Begin body scan' where Continue comes begins at the first region; '← Back' 150ms after Continue steps back; Continue pressed twice from the keyboard goes on two",
+      wrong.length === 0 && got.length === jobs.length, wrong.join('; '));
+  }
+
   // ── Closing screens at large text (Box Breathing's and the Physiological Sigh's, with Finish and Go
   //    again; The Observer Self's): as one opens at its top, Finish and Go again are whole on the
   //    screen, taking their taps, or the bottom of the screen says it goes on (a fade with a down
@@ -1309,11 +1431,12 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
           await s.ticks({ scale: 60 });
           await s.tap(s.ov().getByRole('button', { name: /^Begin/ }));
         } else {
+          // Each slide given a moment: Continue takes no tap again just after one (STEP_AGAIN_MS).
           for (let i = 0; i < 7; i++) {
+            await s.wait(500);
             const b = s.ov().locator('.step-action .btn-primary');
             await b.evaluate(el => { const sc = el.closest('.exercise-scroll'), v = sc.getBoundingClientRect(), r = el.getBoundingClientRect(); if (r.bottom > v.bottom) sc.scrollTop += r.bottom - v.bottom + 4; });
             await b.tap();
-            await s.wait(150);
           }
         }
         await page.locator('.exercise-modal .completion-screen').waitFor({ timeout: 30000 });
@@ -1403,6 +1526,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
 
     await openExercise(page, 'Brief Body Scan');
     await btn(page, 'Begin body scan').tap();
+    await page.waitForTimeout(500);
     await tapAfterScrolling(page, btn(page, 'Continue'));
     await noteColours(page, 'Body Scan');
     await tapAfterScrolling(page, btn(page, 'Back'));

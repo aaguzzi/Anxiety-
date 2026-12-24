@@ -13,7 +13,7 @@ import { AppUpdate, checkForUpdate } from './lib/update';
 import { DEFAULT_SETUP, generateMeditation, ScriptError } from './lib/meditationScript';
 import Navigation from './components/Navigation';
 import Home from './components/Home';
-import CheckIn from './components/CheckIn';
+import CheckIn, { CheckinDraft } from './components/CheckIn';
 import Toolbox from './components/Toolbox';
 import ExerciseModal from './components/ExerciseModal';
 import SOSFlow from './components/SOSFlow';
@@ -132,6 +132,9 @@ export default function App() {
   // What the tab showing does first with the phone's Back, if anything: the check-in steps back a
   // question (CheckIn), and says so by returning true. Otherwise Back leaves the tab for Home.
   const tabBack = useRef<(() => boolean) | null>(null);
+  // An unfinished check-in, kept while another tab shows: the check-in tab is not kept on the page
+  // meanwhile (its phone's Back and its scrolling are for while it shows), so it starts from this.
+  const checkinDraft = useRef<CheckinDraft | null>(null);
 
   const navRef = useRef({ tab, activeExercise, overlay, activeMeditation });
   navRef.current = { tab, activeExercise, overlay, activeMeditation };
@@ -318,6 +321,7 @@ export default function App() {
             onSaveCheckin={saveCheckin}
             onUpdateNote={updateNote}
             backRef={tabBack}
+            draft={checkinDraft}
           />
         )}
         {tab === 'meditate' && (

@@ -1,11 +1,16 @@
-import { RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MouseEvent, RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PhysiologicalSigh, SIGH_BOX } from './exercises/BreathingExercise';
 import { Settings } from '../types';
 import CrisisLines, { PhoneIcon, SupportLink } from './CrisisLines';
 import { readDial, showDial, telHref } from '../lib/phone';
-import { SECOND_TAP_MS, tapTime } from '../lib/taps';
+import { NO_TAP, SECOND_TAP_MS, STEP_AGAIN_MS, secondTap, tapAt, tapTime } from '../lib/taps';
 
 type Step = 'breathe' | 'ground' | 'accept' | 'after' | 'support' | 'calmer';
+
+// How long the place where 'I'm still really struggling' was tapped takes no second tap on 'Get help'
+// (where Call 988, Text 988 or the trusted contact comes): it would take the person out of the app,
+// to the dialler or to messages, unasked. Up to about 650ms apart, as the check-in's last answer.
+const STRUGGLE_AGAIN_MS = SECOND_TAP_MS + 70;
 
 const GROUND_PROMPTS = [
   { n: 5, text: 'Look around. Silently name 5 things you can see.' },
@@ -302,6 +307,25 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const openedAt = useRef(performance.now());
 
+  // A tap that moves SOS on (a step, or a grounding prompt) brings the next one's buttons and links
+  // under the finger: a quick second tap, as in a panic, or made because the new words had not yet
+  // faded in and nothing seemed to change, would go on two steps (Next past a prompt unread; at large
+  // text on a short phone 'Skip breathing' onto 'Skip grounding', Continue onto 'I'm still really
+  // struggling'), or, after 'I'm still really struggling', open the dialler or messages. So within
+  // NEAR_PX of where the finger's tap that moved on was made, the new step takes no tap until
+  // STEP_AGAIN_MS after it (STRUGGLE_AGAIN_MS on 'Get help'). Every other tap is taken at once;
+  // 'Close SOS', 'Call 988' below and the breathing step's 'Call 911' always are (only the step's own
+  // scroll area holds a tap, and never on that 911). A keyboard's or a screen reader's click is
+  // never held.
+  const moved = useRef({ at: NO_TAP, hold: 0 });
+  const moveOn = (e: MouseEvent, hold = STEP_AGAIN_MS) => { moved.current = { at: tapAt(e), hold }; };
+  const holdSecondTap = (e: MouseEvent) => {
+    const { at, hold } = moved.current;
+    if (!secondTap(e, at, hold) || (e.target as Element).closest('.sos-911')) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   // Each step (and each grounding prompt) starts at its top, not where the last one was scrolled to.
   useEffect(() => {
     scrollRef.current?.scrollTo(0, 0);
@@ -324,7 +348,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
   // Skipping is a step forward, so it sits under the step's own content as a quiet text button,
   // away from 'Get help'.
   const skip = (label: string, to: Step) => (
-    <button className="btn btn-ghost w-full sos-skip" onClick={() => setStep(to)}>{label}</button>
+    <button className="btn btn-ghost w-full sos-skip" onClick={e => { moveOn(e); setStep(to); }}>{label}</button>
   );
 
   // A step's own main button (Next, Continue, Done) follows its words. Where the words are longer than
@@ -332,7 +356,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
   // the words scroll under it: neither the footer nor the text can push it out of sight.
   const mainBar = (label: string, go: (tap: { timeStamp: number }) => void) => (
     <div className="sos-main-bar">
-      <button className="btn btn-primary w-full" onClick={go}>{label}</button>
+      <button className="btn btn-primary w-full" onClick={e => { moveOn(e); go(e); }}>{label}</button>
     </div>
   );
 
@@ -357,7 +381,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
           )}
         </div>
 
-        <div className={`exercise-scroll${more ? ' sos-more' : ''}${step === 'breathe' ? tightClass(room.tight) + (room.headRoom ? ` ${HEAD_ROOM}` : '') : ''}`} ref={scrollRef}>
+        <div className={`exercise-scroll${more ? ' sos-more' : ''}${step === 'breathe' ? tightClass(room.tight) + (room.headRoom ? ` ${HEAD_ROOM}` : '') : ''}`} ref={scrollRef} onClickCapture={holdSecondTap}>
           {step === 'breathe' && (
             <>
               <div className="sos-heading sos-breathe-heading">This feeling will pass.</div>
@@ -414,15 +438,15 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
             <div className="sos-center">
               <div className="sos-heading">How are you now?</div>
               <div className="options-stack w-full mt-6 sos-options">
-                <button className="option-btn" onClick={() => setStep('calmer')}>
+                <button className="option-btn" onClick={e => { moveOn(e); setStep('calmer'); }}>
                   <span className="option-emoji">🌿</span>
                   <span className="option-text">A little calmer</span>
                 </button>
-                <button className="option-btn" onClick={restart}>
+                <button className="option-btn" onClick={e => { moveOn(e); restart(); }}>
                   <span className="option-emoji">🔁</span>
                   <span className="option-text">About the same — go again</span>
                 </button>
-                <button className="option-btn" onClick={() => setStep('support')}>
+                <button className="option-btn" onClick={e => { moveOn(e, STRUGGLE_AGAIN_MS); setStep('support'); }}>
                   <span className="option-emoji">🤝</span>
                   <span className="option-text">I'm still really struggling</span>
                 </button>
@@ -461,7 +485,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
               {contact && !contact.ok && (
                 <p className="caption-text mt-4">Your trusted contact's number can't be called from here yet. Fix it in Settings.</p>
               )}
-              <button className="btn btn-secondary w-full mt-6" onClick={restart}>Breathe again</button>
+              <button className="btn btn-secondary w-full mt-6" onClick={e => { moveOn(e); restart(); }}>Breathe again</button>
             </div>
           )}
         </div>

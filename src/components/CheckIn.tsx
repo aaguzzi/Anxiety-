@@ -6,7 +6,7 @@ import ExerciseCard from './ExerciseCard';
 import { Reach988 } from './CrisisLines';
 import SosSpace from './SosSpace';
 import MainAction from './MainAction';
-import { tapTime } from '../lib/taps';
+import { NEAR_PX, STEP_AGAIN_MS, tapTime } from '../lib/taps';
 
 interface Props {
   onOpenSOS: () => void;
@@ -16,9 +16,20 @@ interface Props {
   /** Where the check-in puts what the phone's Back does first (App.tsx): while a question shows, it
       steps back (to the question before, or from the first to the level) and says so (true). */
   backRef?: MutableRefObject<(() => boolean) | null>;
+  /** Where an unfinished check-in is kept while another tab shows (App.tsx), so that coming back to
+      the tab carries on where it was. */
+  draft?: MutableRefObject<CheckinDraft | null>;
 }
 
 type Phase = 'intensity' | 'questions' | 'results';
+
+/**
+ * An unfinished check-in: the level, or the question showing, with the answers so far. Kept from the
+ * first step until the check-in is saved (its last answer), and taken up again as the tab opens, so
+ * that leaving it by the tab bar throws nothing away. 'Take the check-in again' starts a new one. The
+ * results are saved, and not kept: the tab opens on a new check-in after them.
+ */
+export type CheckinDraft = { phase: 'intensity' | 'questions'; level: number; currentQ: number; answers: string[] };
 
 // The top row of every step (beside its progress) and of the results ends in room for the SOS pill
 // that floats over the tab's top-right corner (App.tsx), so the pill never sits on a step's words or
@@ -36,20 +47,18 @@ const SOS_SPACE = <SosSpace className="checkin-sos-space" />;
 // hard check-in are not held (a way to help is never delayed), but for a tap where the last answer
 // was tapped (NEAR_PX), which can only be its second tap: it would take the person out of the app to
 // the dialer or to messages, or into SOS, unasked. '← Back' is not held either, but for a tap on it
-// just after a step was reached by it (BACK_AGAIN_MS): it is in the same place on every question,
+// just after a step was reached by it (STEP_AGAIN_MS): it is in the same place on every question,
 // and a double tap on it would go back two steps. (Just after SOS closes, App holds every tap.)
 const ADVANCE_MS = 220;
 const SETTLE_MS = 450;
-const NEAR_PX = 40;
-const BACK_AGAIN_MS = 450;
 
 const LEVEL_WORDS = ['Calm', 'Calm', 'Mild', 'Mild', 'Noticeable', 'Moderate', 'Moderate', 'Strong', 'Strong', 'Intense', 'Overwhelming'];
 
-export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUpdateNote, backRef }: Props) {
-  const [phase, setPhase] = useState<Phase>('intensity');
-  const [level, setLevel] = useState(5);
-  const [currentQ, setCurrentQ] = useState(0);
-  const [answers, setAnswers] = useState<string[]>([]);
+export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUpdateNote, backRef, draft }: Props) {
+  const [phase, setPhase] = useState<Phase>(() => draft?.current?.phase ?? 'intensity');
+  const [level, setLevel] = useState(() => draft?.current?.level ?? 5);
+  const [currentQ, setCurrentQ] = useState(() => draft?.current?.currentQ ?? 0);
+  const [answers, setAnswers] = useState<string[]>(() => draft?.current?.answers ?? []);
   const [recommended, setRecommended] = useState<Exercise[]>([]);
   const [entryId, setEntryId] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -67,7 +76,17 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   // and when '← Back' was last tapped.
   const lastTap = useRef({ x: -1e4, y: -1e4 });
   const backAt = useRef(-Infinity);
-  useEffect(() => () => window.clearTimeout(advanceTimer.current), []);
+
+  // The check-in as it is now, kept for when the tab opens again (until it is saved).
+  useEffect(() => {
+    if (draft && phase !== 'results' && !submitted.current) draft.current = { phase, level, currentQ, answers };
+  }, [phase, level, currentQ, answers]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Left while an answer is on its way to the next question: kept as gone on to it.
+  useEffect(() => () => {
+    window.clearTimeout(advanceTimer.current);
+    const d = draft?.current;
+    if (d && advancing.current && !submitted.current) draft.current = { ...d, currentQ: Math.min(d.currentQ + 1, questions.length - 1) };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every step (the level, each question, the results) opens at its own top, with its question
   // showing. The steps are swapped inside the tab's one scroller, which would otherwise keep the
@@ -109,6 +128,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
     } else {
       // The last answer: the check-in is saved now, and the results come as a question would.
       submitted.current = true;
+      if (draft) draft.current = null;
       computeResults(newAnswers);
       advanceTimer.current = window.setTimeout(() => {
         setPhase('results');
@@ -180,6 +200,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
 
   function reset(e: MouseEvent) {
     movedAt.current = tapTime(e);
+    if (draft) draft.current = null;
     submitted.current = false;
     setHighDistress(false);
     setPhase('intensity');
@@ -317,7 +338,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
     <div className="checkin-wrap" ref={wrapRef}>
       <div className="checkin-top">
         <BackButton onClick={e => {
-          if (tapTime(e) - backAt.current < BACK_AGAIN_MS) return;
+          if (tapTime(e) - backAt.current < STEP_AGAIN_MS) return;
           backAt.current = tapTime(e);
           stepBack();
         }} />

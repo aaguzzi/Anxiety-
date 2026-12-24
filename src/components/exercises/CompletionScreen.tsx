@@ -1,5 +1,6 @@
 import { createContext, ReactNode, RefObject, useContext, useId, useLayoutEffect, useRef } from 'react';
 import MainAction from '../MainAction';
+import { STEP_AGAIN_MS, tapAt, tapTime } from '../../lib/taps';
 
 /**
  * Reaching the end of an exercise counts it as practised, whatever the person taps next ('Finish',
@@ -125,6 +126,12 @@ export function useBottomBar(barRef: RefObject<HTMLElement>, on = true, place: u
  * arrow alone (still named 'Back'). The label is as tall as the longest it has ('Continue', then
  * 'Complete' on the last step), so a label that wraps at a large text size does not make the
  * button taller on one step than on the others.
+ *
+ * Being in one place, the main button is where the finger is as the next step comes, while its words
+ * are still fading in: a finger's tap on it within STEP_AGAIN_MS of the tap that moved on (or of the
+ * first step coming, whose way in, 'Begin body scan', may be where it is) is a second tap, and does
+ * not go on a step past one unseen. Back, the round button, Finish and a keyboard's or a screen
+ * reader's click are never held.
  */
 export function StepBar({ label, labels, onClick, onBack, step, start, words, room, gap }: {
   label: string;
@@ -141,10 +148,15 @@ export function StepBar({ label, labels, onClick, onBack, step, start, words, ro
   /** The space between what is above it and the bar, in px, as it always was. */
   gap: number;
 }) {
+  const movedAt = useRef(performance.now());
   return (
     <MainAction className="step-action" step={step} start={start} words={words} room={room} gap={gap}>
       <StepBack onClick={onBack} />
-      <button className="btn btn-primary" onClick={onClick}>
+      <button className="btn btn-primary" onClick={e => {
+        if (e.detail > 0 && tapTime(e) - movedAt.current < STEP_AGAIN_MS) return;
+        movedAt.current = tapAt(e).t;
+        onClick();
+      }}>
         <span className="steady-label">
           {[...new Set([...labels, label])].map(t => t === label
             ? <span key={t}>{t}</span>
