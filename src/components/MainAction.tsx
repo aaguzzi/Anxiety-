@@ -83,19 +83,50 @@ function ink(el: Element, words = false) {
   return top <= bottom ? { top, bottom } : laid(el);
 }
 
+// The characters of a text node that are on one of its lines (`r`, the node's box on that line),
+// found by their place in the text: a range over one character at a time, searched for the line's
+// first and its last (a text runs down its lines in order).
+const one = document.createRange();
+function lineText(n: Text, r: { top: number; height: number }) {
+  const s = n.data, mid = r.top + r.height / 2;
+  // Whether the i-th character is above the line (-1), on it (0) or below it (1); one that is not
+  // drawn (a space a line's end takes in) as the next one that is.
+  const side = (i: number) => {
+    for (; i < s.length; i++) {
+      one.setStart(n, i);
+      one.setEnd(n, i + 1);
+      for (const c of Array.from(one.getClientRects())) if (c.height > 0) return c.bottom <= mid ? -1 : c.top >= mid ? 1 : 0;
+    }
+    return 1;
+  };
+  if (side(0) === 0 && side(s.length - 1) === 0) return s;
+  // The first character on the line or below it (`at` 0), or below it (1).
+  const first = (at: number) => {
+    let lo = 0, hi = s.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (side(m) >= at) hi = m;
+      else lo = m + 1;
+    }
+    return lo;
+  };
+  return s.slice(first(0), first(1));
+}
+
 // The letters of a line of words as drawn, from the top of the tallest to the bottom of the lowest
 // (not the room the line keeps above and under them: a line's box can be cut by the edge of the
-// screen while all its letters are whole above it): from the font's own sizes for those words, in a
-// canvas in the same font, against the line's box as laid out (a text node's box on that line,
-// `r`). Null where the font's sizes cannot be had.
+// screen while all its letters are whole above it): from the font's own sizes for the words on that
+// line alone (a line with no 'g', 'p' or 'y' ends higher than one with), in a canvas in the same
+// font, against the line's box as laid out (a text node's box on that line, `r`). Null where the
+// font's sizes cannot be had.
 let probe: CanvasRenderingContext2D | null | undefined;
 const sizes = new Map<string, { ascent: number; descent: number; top: number; bottom: number } | null>();
 document.fonts?.addEventListener?.('loadingdone', () => sizes.clear());
+const cased = (s: string, tt: string) =>
+  tt === 'uppercase' ? s.toUpperCase() : tt === 'lowercase' ? s.toLowerCase() : tt === 'capitalize' ? s.replace(/(^|\s)(\S)/g, (_, a, b) => a + b.toUpperCase()) : s;
 function lineLetters(n: Text, r: { top: number; height: number }) {
   const cs = getComputedStyle(n.parentElement!);
-  const tt = cs.textTransform;
-  const raw = n.textContent!.trim();
-  const text = tt === 'uppercase' ? raw.toUpperCase() : tt === 'lowercase' ? raw.toLowerCase() : raw;
+  const text = cased(lineText(n, r).trim() || n.data.trim(), cs.textTransform);
   const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   const key = `${font}|${text}`;
   let m = sizes.get(key);
@@ -463,8 +494,13 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     for (const r of [words?.current, room?.current]) if (r) ro.observe(r);
     sc.addEventListener('scroll', cue, { passive: true });
     sc.addEventListener('animationend', cue);
+    // (A web font that comes in after the screen has opened, its letters measured afresh in it: the
+    // app loads none of its own, so on a phone this never happens; the checks put in Android's.)
+    const fonts = () => { sizes.clear(); resized(); };
+    document.fonts?.addEventListener?.('loadingdone', fonts);
     return () => {
       ro.disconnect();
+      document.fonts?.removeEventListener?.('loadingdone', fonts);
       sc.removeEventListener('scroll', cue);
       sc.removeEventListener('animationend', cue);
       sc.style.scrollPaddingBottom = '';

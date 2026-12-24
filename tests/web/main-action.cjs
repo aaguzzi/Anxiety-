@@ -9,7 +9,8 @@
 //   fades only what the screen's edge, or the held bar, already cuts), nor letters that are whole on
 //   the screen where only the room their line keeps under them is cut; it is solid only over the
 //   main button's label where its letters are cut (measured from the font's outline sizes in a
-//   canvas), and over anything else stops short of solid (a ghost of what it cuts shows); neither
+//   canvas, for the words on each line alone: a line with no 'g', 'p' or 'y' ends higher than its
+//   paragraph's others), and over anything else stops short of solid (a ghost of what it cuts shows); neither
 //   arrow (below the screen, under the bar) is on any letter, and each is in the screen's right-hand
 //   margin, as large as half the text's height (10px at least, 16px at most); where the arrow below
 //   the screen would end a whole line like a caret on its last word (right after it, beside its
@@ -25,10 +26,14 @@
 // taking turns; and every one of them at 360x640 and 320x640 at 100% and 360x640 at 200% too; and
 // every closing screen at 393x786 at 150% and 412x915 at 180% (Android's own text steps) in Android's
 // fonts. And where round 9 found the arrow ending a line like a caret, or a solid fade over a whole
-// 'Continue', Welcome and the check-in on eleven more sizes; and every closing screen on the ten
+// 'Continue', Welcome and the check-in on eleven more sizes; where round 10 found the fade over a
+// whole line with no 'g', 'p' or 'y' in a paragraph that has them (or the arrow after it like a
+// caret), Welcome on 44 more sizes and the check-in on 14 (every height of eight windows 5-6px tall
+// at 150-200%, and seventeen sizes besides), in Android's fonts; and every closing screen on the ten
 // sizes at 130-170% where its ACT card opened cut between its lines, at 412x915 at 100%, and on a
 // sweep of heights from 781 to 964 at 393 and 412 wide at 100% (every 6px for One Small Step's and
-// Coming Back to Now's, every 30px for the others).
+// Coming Back to Now's, every 30px for the others). And Welcome as it opens while Android's fonts
+// are still coming in, reload after reload: the same as once laid out afresh.
 // Screenshots of what goes wrong go to the folder given as the first argument.
 const { chromium } = require('playwright');
 const C = require('../layout/capture.cjs');
@@ -53,10 +58,12 @@ function judge({ wrap: wrapSel, scroller, edges }) {
   const top = s.top + sc.clientTop, bottom = top + sc.clientHeight - floor;
   const r1 = v => Math.round(v);
   // Every line of words a person sees in the scroll area, with its letters' band (the middle 70%
-  // of the line's own box) and its letters as drawn (from the font's outline sizes for its words,
-  // in a canvas in the same font: l0 to l1), and every picture and box with a background or border.
+  // of the line's own box) and its letters as drawn (from the font's outline sizes for the words on
+  // that line alone, gathered a character at a time, in a canvas in the same font: l0 to l1; a line
+  // with no 'g', 'p' or 'y' ends higher than the one above it with), and every picture and box with
+  // a background or border.
   const lines = [], boxes = [];
-  const range = document.createRange();
+  const range = document.createRange(), ch = document.createRange();
   const seen = c => !/^transparent$|rgba\([^)]*,\s*0(\.0+)?\)$/.test(c);
   const ctx = document.createElement('canvas').getContext('2d');
   for (const el of sc.querySelectorAll('*')) {
@@ -65,12 +72,19 @@ function judge({ wrap: wrapSel, scroller, edges }) {
     const up = parseFloat(cs.getPropertyValue('--float-up')) || 0;
     for (const n of el.childNodes) {
       if (n.nodeType !== 3 || !n.textContent.trim()) continue;
-      const t = n.textContent.trim();
       ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      const f = ctx.measureText(cs.textTransform === 'uppercase' ? t.toUpperCase() : t);
+      // The node's characters by the line they are on (each drawn character's box, its middle).
+      const on = [];
+      for (let i = 0; i < n.data.length; i++) {
+        ch.setStart(n, i); ch.setEnd(n, i + 1);
+        const c = [...ch.getClientRects()].find(c => c.height > 0);
+        if (c) on.push({ ch: n.data[i], mid: (c.top + c.bottom) / 2 });
+      }
       range.selectNodeContents(n);
       for (const r of range.getClientRects()) {
         if (r.width <= 0) continue;
+        const t = on.filter(c => c.mid > r.top && c.mid < r.bottom).map(c => c.ch).join('').trim() || n.data.trim();
+        const f = ctx.measureText(cs.textTransform === 'uppercase' ? t.toUpperCase() : t);
         const u = r.height / (f.fontBoundingBoxAscent + f.fontBoundingBoxDescent), base = r.top + f.fontBoundingBoxAscent * u;
         lines.push({ text: t.slice(0, 28), left: r.left, right: r.right, top: r.top, bottom: r.bottom,
           g0: r.top + 0.15 * r.height - up, g1: r.bottom - 0.15 * r.height, l0: base - f.actualBoundingBoxAscent * u, l1: base + f.actualBoundingBoxDescent * u,
@@ -274,6 +288,18 @@ const EXERCISES = [
   for (const [w, h, k] of [[320, 640, 1.3], [360, 700, 1.5], [393, 700, 1.5], [393, 851, 2], [412, 851, 2], [320, 640, 2], [360, 568, 1.3], [393, 568, 1.3], [320, 600, 1.3], [393, 732, 1.85], [320, 873, 1.85]]) {
     for (const kind of ['welcome', 'checkin']) items.push({ kind, w, h, k, android: true });
   }
+  // Where round 10 found the fade over a whole line with no 'g', 'p' or 'y' in a paragraph that has
+  // them, the letters of the paragraph's other lines taken for its own ('this device.', 'treatment.',
+  // 'answer. Just notice.' with the arrow after it like a caret): Welcome and the check-in in
+  // Android's fonts, every height of each window, and the sizes the checker found besides.
+  const span = (kind, w, h0, h1, k) => { for (let h = h0; h <= h1; h++) items.push({ kind, w, h, k, android: true }); };
+  span('checkin', 320, 581, 585, 1.8);
+  span('checkin', 320, 632, 637, 2);
+  for (const [w, h, k] of [[393, 602, 1.5], [360, 642, 1.5], [360, 808, 2], [412, 642, 1.8], [393, 750, 1.8], [412, 750, 1.8]]) span('welcome', w, h, h + 4, k);
+  for (const [w, h, k] of [[320, 574, 1.3], [384, 602, 1.5], [412, 602, 1.5], [340, 644, 1.5], [384, 714, 1.7], [393, 714, 1.7], [412, 714, 1.7], [340, 756, 1.85], [393, 770, 1.85], [412, 770, 1.85], [320, 805, 1.85], [320, 756, 2], [340, 861, 2], [320, 917, 2]]) {
+    items.push({ kind: 'welcome', w, h, k, android: true });
+  }
+  for (const [w, h, k] of [[340, 637, 2], [320, 595, 1.85], [360, 567, 2]]) items.push({ kind: 'checkin', w, h, k, android: true });
   // Closing screens on the phones where they once opened with the ACT card cut between its lines
   // (only its last line or two at the top), in Android's fonts, and at 412x915 at 100% in both
   // fonts; and a sweep of heights at 393 and 412 wide at 100%, the fonts taking turns: every 6px
@@ -382,13 +408,49 @@ const EXERCISES = [
   };
   await Promise.all(Array.from({ length: 4 }, worker));
 
+  // Welcome as it opens while fonts are still coming in (the checks' Android fonts, put in the page as
+  // it loads; on a phone the app loads none of its own): on every reload it says what it says once
+  // laid out afresh (the fade, solid or not, and the line across the bottom), at the two sizes where
+  // it once kept what it had worked out in the fonts it was first drawn in.
+  const late = [];
+  await Promise.all([[340, 588, 1.3], [340, 798, 1.7]].map(async ([w, h, k]) => {
+    const c = await C.openScene(browser, { id: 'm', w, h, text: k }, { seed: { storage: { 'ac-settings': { ...C.PHONE, onboarded: false } } } });
+    await c.page.addInitScript(AF.init, AF.css);
+    const s = C.sceneApi(c);
+    const state = () => c.page.evaluate(() => {
+      const ma = document.querySelector('.welcome-overlay .main-action');
+      return `${ma.dataset.more || 'nothing'}, fade ${ma.style.getPropertyValue('--fade') || 'none'}${ma.hasAttribute('data-solid') ? ', solid' : ''}${ma.hasAttribute('data-short') ? ', ruled' : ''}`;
+    });
+    try {
+      await s.load();
+      for (let i = 0; i < 6; i++) {
+        await c.page.reload();
+        await c.page.locator('.welcome-overlay .main-action').waitFor();
+        await c.page.evaluate(() => document.fonts.ready);
+        await s.wait(250);
+        const first = await state();
+        await c.page.setViewportSize({ width: w, height: h + 1 });
+        await s.wait(100);
+        await c.page.setViewportSize({ width: w, height: h });
+        await s.wait(150);
+        const again = await state();
+        if (first !== again) late.push(`${w}x${h} ${Math.round(k * 100)}%, reload ${i + 1}: ${first}; laid out afresh, ${again}`);
+      }
+    } catch (e) {
+      late.push(`${w}x${h} ${Math.round(k * 100)}%: ${String(e.message).split('\n')[0]}`);
+    }
+    for (const e of c.errors) errors.push(e);
+    await c.context.close();
+  }));
+
   const say = what => (wrong[what] || []);
-  check(`Welcome on 192 sizes (320-412 wide, 568-915 high, 100-200% text) and 11 more in Android's fonts: 'Get started' whole, or the screen says it goes on; the fade on no whole line and on no letters whole on the screen, solid only over a label whose letters are cut; the arrow on no letter, and where it would end a whole line like a caret, a line across the bottom that it ends; nothing cut at the top`, say('Welcome').length === 0, `${say('Welcome').length} wrong: ${say('Welcome').slice(0, 4).join(' | ')}`);
-  check("… the check-in's first step on the same sizes: Continue whole above the tab bar, or the screen says it goes on (not solid over a 'Continue' whose letters are whole above the tab bar, as at 320x640 130%, 360x700 and 393x700 150%)", say("The check-in's first step").length === 0, `${say("The check-in's first step").length} wrong: ${say("The check-in's first step").slice(0, 4).join(' | ')}`);
+  check(`Welcome on 192 sizes (320-412 wide, 568-915 high, 100-200% text) and 55 more in Android's fonts (among them every height of 393x602-606 and 360x642-646 at 150%, 412x642-646, 393x750-754 and 412x750-754 at 180%, 360x808-812 at 200%, where 'this device.' and 'treatment.' were faded whole): 'Get started' whole, or the screen says it goes on; the fade on no whole line and on no letters whole on the screen, solid only over a label whose letters are cut; the arrow on no letter, and where it would end a whole line like a caret, a line across the bottom that it ends; nothing cut at the top`, say('Welcome').length === 0, `${say('Welcome').length} wrong: ${say('Welcome').slice(0, 4).join(' | ')}`);
+  check("… the check-in's first step on the same sizes and 25 more: Continue whole above the tab bar, or the screen says it goes on (not solid over a 'Continue' whose letters are whole above the tab bar, as at 320x640 130%, 360x700 and 393x700 150%; 'answer. Just notice.' not faded, nor the arrow after it like a caret, at 320x581-585 180% and 320x632-637 200%)", say("The check-in's first step").length === 0, `${say("The check-in's first step").length} wrong: ${say("The check-in's first step").slice(0, 4).join(' | ')}`);
   check("… every exercise's first step (eleven sizes each, thirteen where it has a closing screen): nothing cut at the top as it opens; where it has a main action (The Observer Self, the Brief Body Scan), it whole or the screen saying it goes on, its fade on no whole line and its arrows on no letter", say("An exercise's first step").length === 0, `${say("An exercise's first step").length} wrong: ${say("An exercise's first step").slice(0, 4).join(' | ')}`);
   check("… every exercise's closing screen (twelve of them: the sampled thirteen sizes, ten at 130-170% where the ACT card once opened cut between its lines, 412x915 at 100% in both fonts, and 393 and 412 wide at 100% every 30px from 781 and 784 to 964, every 6px for One Small Step's and Coming Back to Now's): Finish and 'Go again' whole, or the screen says it goes on; the fade on no whole line, the arrow on no letter; nothing cut at the top but a card's padding and border under its last line (no card showing some of its lines with others above the screen)", say("An exercise's closing screen").length === 0, `${say("An exercise's closing screen").length} wrong: ${say("An exercise's closing screen").slice(0, 4).join(' | ')}`);
   check("… the player's closing screen (thirteen sizes): the same", say("The player's closing screen").length === 0, say("The player's closing screen").slice(0, 4).join(' | '));
   check('… every screen reached (and the sweep sees the main button held and the screen saying it goes on below, each many times, with the line across the bottom at least ten times)', say('Runs').length === 0 && counts.cued >= 40 && counts.pinned >= 100 && counts.ruled >= 10, `${JSON.stringify(counts)} ${say('Runs').slice(0, 4).join(' | ')}`);
+  check("Welcome as it opens while Android's fonts come in (340x588 at 130%, 340x798 at 170%, six reloads each): the fade, solid or not, and the line across the bottom as when laid out afresh", late.length === 0, late.slice(0, 4).join(' | '));
   check('no page errors', errors.length === 0, errors.slice(0, 4).join('; '));
   console.log(results.join('\n'));
   await browser.close();

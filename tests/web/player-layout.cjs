@@ -488,17 +488,24 @@ const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
       const out = [];
       if (lowest <= bottom + 1) out.push(`the sounds are said to go on below, though they are all whole above its bottom (${Math.round(lowest - bottom)}px)`);
       const r1 = v => Math.round(v);
-      // Each line of words in the area, with its letters as drawn (the font's outline sizes, in a
-      // canvas in the same font).
-      const ctx = document.createElement('canvas').getContext('2d'), rg = document.createRange(), lines = [];
+      // Each line of words in the area, with its letters as drawn (the font's outline sizes for the
+      // words on that line alone, gathered a character at a time, in a canvas in the same font).
+      const ctx = document.createElement('canvas').getContext('2d'), rg = document.createRange(), ch = document.createRange(), lines = [];
       for (let n, w = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); (n = w.nextNode());) {
-        const t = n.textContent.trim(), cs = getComputedStyle(n.parentElement);
-        if (!t || cs.visibility !== 'visible') continue;
+        const cs = getComputedStyle(n.parentElement);
+        if (!n.textContent.trim() || cs.visibility !== 'visible') continue;
         ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-        const f = ctx.measureText(cs.textTransform === 'uppercase' ? t.toUpperCase() : t);
+        const on = [];
+        for (let i = 0; i < n.data.length; i++) {
+          ch.setStart(n, i); ch.setEnd(n, i + 1);
+          const c = [...ch.getClientRects()].find(c => c.height > 0);
+          if (c) on.push({ ch: n.data[i], mid: (c.top + c.bottom) / 2 });
+        }
         rg.selectNodeContents(n);
         for (const r of rg.getClientRects()) {
           if (r.width <= 0) continue;
+          const t = on.filter(c => c.mid > r.top && c.mid < r.bottom).map(c => c.ch).join('').trim() || n.data.trim();
+          const f = ctx.measureText(cs.textTransform === 'uppercase' ? t.toUpperCase() : t);
           const u = r.height / (f.fontBoundingBoxAscent + f.fontBoundingBoxDescent), base = r.top + f.fontBoundingBoxAscent * u;
           lines.push({ text: t.slice(0, 20), el: n.parentElement, left: r.left, right: r.right, l0: base - f.actualBoundingBoxAscent * u, l1: base + f.actualBoundingBoxDescent * u });
         }
