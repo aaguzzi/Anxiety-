@@ -3,7 +3,7 @@ import { PhysiologicalSigh, SIGH_BOX } from './exercises/BreathingExercise';
 import { Settings } from '../types';
 import CrisisLines, { PhoneIcon, SupportLink } from './CrisisLines';
 import { readDial, showDial, telHref } from '../lib/phone';
-import { tapTime } from '../lib/taps';
+import { SECOND_TAP_MS, tapTime } from '../lib/taps';
 
 type Step = 'breathe' | 'ground' | 'accept' | 'after' | 'support' | 'calmer';
 
@@ -269,9 +269,11 @@ function useMoreBelow(scrollRef: RefObject<HTMLDivElement>, key: string) {
       setMore(!!bar && unread(sc, bar));
     };
     check();
+    // Border boxes: a change of padding alone (the breathing step's .sos-head-room as the window
+    // changes size) moves what is under it without changing any content box.
     const resized = new ResizeObserver(check);
-    resized.observe(sc);
-    for (const el of sc.children) resized.observe(el);
+    resized.observe(sc, { box: 'border-box' });
+    for (const el of sc.children) resized.observe(el, { box: 'border-box' });
     sc.addEventListener('scroll', check, { passive: true });
     sc.addEventListener('animationend', check);
     return () => {
@@ -283,19 +285,10 @@ function useMoreBelow(scrollRef: RefObject<HTMLDivElement>, key: string) {
   return more;
 }
 
-/**
- * How long after SOS opens its top 'Get help' takes no tap, and after it closes the exercise under it
- * takes none on its round close button (App, ExerciseModal): each sits where the button before it
- * was (the SOS pill; 'Close SOS'), so a second tap there, quick, as in a panic, or made while SOS is
- * still sliding in and the screen looks unchanged, would skip the breathing for the list of crisis
- * lines, or close the exercise it came back to. 'Close SOS', 'Call 988' and 'Call 911' take the
- * first tap at once, always.
- */
-export const SECOND_TAP_MS = 600;
-
 interface Props {
   settings: Settings;
-  onClose: () => void;
+  /** 'Close SOS' or 'Done' (with the tap that closed it: App holds a quick second tap after it). */
+  onClose: (tap?: { timeStamp: number }) => void;
   /** The person reached 'You rode the wave': counts as a practice, once per visit. */
   onComplete: () => void;
 }
@@ -337,7 +330,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
   // A step's own main button (Next, Continue, Done) follows its words. Where the words are longer than
   // the screen (large text), it stays in view at the bottom of the step, just above 'Call 988', and
   // the words scroll under it: neither the footer nor the text can push it out of sight.
-  const mainBar = (label: string, go: () => void) => (
+  const mainBar = (label: string, go: (tap: { timeStamp: number }) => void) => (
     <div className="sos-main-bar">
       <button className="btn btn-primary w-full" onClick={go}>{label}</button>
     </div>

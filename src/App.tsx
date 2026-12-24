@@ -16,8 +16,8 @@ import Home from './components/Home';
 import CheckIn from './components/CheckIn';
 import Toolbox from './components/Toolbox';
 import ExerciseModal from './components/ExerciseModal';
-import SOSFlow, { SECOND_TAP_MS } from './components/SOSFlow';
-import { tapTime } from './lib/taps';
+import SOSFlow from './components/SOSFlow';
+import { SECOND_TAP_MS, tapTime } from './lib/taps';
 import SettingsView from './components/SettingsView';
 import HistoryView from './components/HistoryView';
 import WelcomeSheet from './components/WelcomeSheet';
@@ -67,13 +67,47 @@ export default function App() {
   const [voiceKeepsQueue, setVoiceKeepsQueue] = useState(false);
   const screenRef = useRef<HTMLDivElement>(null);
   const [update, setUpdate] = useState<AppUpdate | null>(null);
-  // When SOS was last closed: the round close button of the exercise it closes back onto is where
-  // 'Close SOS' was, and takes no tap for a moment after (SECOND_TAP_MS); so is the check-in's Back.
+  // SOS closes at once, and what it closes back onto is under the finger: a quick second tap on 'Close
+  // SOS' or 'Done', as in a panic or because the screen seemed not to change, would open a card of a
+  // scrolled tab (an exercise, a meditation that starts to speak), close the exercise or go on in it,
+  // put a text field's keyboard up, or step the check-in back. So for a moment after SOS closes
+  // (SECOND_TAP_MS, from the tap that closed it; from the phone's Back, from when it is handled) the
+  // app takes no tap anywhere but on the SOS pill, which opens SOS again at once. A tap is taken or not
+  // as a whole, by when it began: its touch (pointerdown) and the focus a text field would take from it
+  // (mousedown) as well as its click, which comes when the finger lifts. Nothing else waits: SOS's own
+  // 'Close SOS', 'Call 988' and 'Call 911' are not under this (SOS is closed while it holds, and opening
+  // it again ends it), and scrolling is never held. A scale (the check-in's level) moves with the touch
+  // itself, before any of those: it takes no touch meanwhile (.tap-hold).
   const sosClosedAt = useRef(-Infinity);
-  const closeSOS = useCallback(() => {
-    sosClosedAt.current = performance.now();
+  const touchAt = useRef(-Infinity);
+  const [tapHold, setTapHold] = useState(false);
+  const tapHoldTimer = useRef(0);
+  const closeSOS = useCallback((tap?: { timeStamp: number }) => {
+    const at = sosClosedAt.current = tap ? tapTime(tap) : performance.now();
     setOverlay('none');
+    setTapHold(true);
+    window.clearTimeout(tapHoldTimer.current);
+    tapHoldTimer.current = window.setTimeout(() => setTapHold(false), Math.max(0, at + SECOND_TAP_MS - performance.now()));
   }, []);
+  const openSOS = useCallback(() => {
+    sosClosedAt.current = -Infinity;
+    window.clearTimeout(tapHoldTimer.current);
+    setTapHold(false);
+    setOverlay('sos');
+  }, []);
+  useEffect(() => () => window.clearTimeout(tapHoldTimer.current), []);
+  const holdSecondTap = (e: React.PointerEvent | React.MouseEvent) => {
+    const t = tapTime(e);
+    if (e.type === 'pointerdown') touchAt.current = t;
+    // Its touch: the latest pointerdown, unless that was too long ago to be this tap's (a keyboard's
+    // or a screen reader's click has none of its own).
+    const began = e.type !== 'pointerdown' && t - touchAt.current < 1000 ? touchAt.current : t;
+    const soon = (at: number) => at > sosClosedAt.current && at - sosClosedAt.current < SECOND_TAP_MS;
+    if (!soon(t) && !soon(began)) return;
+    if (e.target instanceof Element && e.target.closest('.sos-fab, .sos-overlay')) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   const [installed, setInstalled] = useState<InstalledModels | null>(null);
 
@@ -256,7 +290,12 @@ export default function App() {
   }, []);
 
   return (
-    <div className={`app${typing ? ' kb-open' : ''}`}>
+    <div
+      className={`app${typing ? ' kb-open' : ''}${tapHold ? ' tap-hold' : ''}`}
+      onPointerDownCapture={holdSecondTap}
+      onMouseDownCapture={holdSecondTap}
+      onClickCapture={holdSecondTap}
+    >
       <div className="screen" ref={screenRef}>
         {tab === 'home' && (
           <Home
@@ -274,12 +313,11 @@ export default function App() {
         )}
         {tab === 'checkin' && (
           <CheckIn
-            onOpenSOS={() => setOverlay('sos')}
+            onOpenSOS={openSOS}
             onOpenExercise={setActiveExercise}
             onSaveCheckin={saveCheckin}
             onUpdateNote={updateNote}
             backRef={tabBack}
-            clearOfSOS={e => tapTime(e) - sosClosedAt.current >= SECOND_TAP_MS}
           />
         )}
         {tab === 'meditate' && (
@@ -316,7 +354,6 @@ export default function App() {
           key={activeExercise.id}
           exercise={activeExercise}
           onClose={() => setActiveExercise(null)}
-          onCloseTap={e => { if (tapTime(e) - sosClosedAt.current >= SECOND_TAP_MS) setActiveExercise(null); }}
           onReachedEnd={() => recordPractice(activeExercise.id)}
           suspended={overlay === 'sos'}
         />
@@ -346,7 +383,7 @@ export default function App() {
             setActiveMeditation(null);
             setVoiceFromSettings(false);
             setFocusKey(false);
-            setOverlay('sos');
+            openSOS();
           }}
           aria-label="SOS: I need help calming down now"
         >

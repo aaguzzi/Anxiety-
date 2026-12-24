@@ -16,9 +16,6 @@ interface Props {
   /** Where the check-in puts what the phone's Back does first (App.tsx): while a question shows, it
       steps back (to the question before, or from the first to the level) and says so (true). */
   backRef?: MutableRefObject<(() => boolean) | null>;
-  /** Whether a tap is clear of SOS's closing (App.tsx): '← Back' is where 'Close SOS' was, and takes
-      no tap for a moment after SOS closes, as the round button of an exercise there takes none. */
-  clearOfSOS?: (e: { timeStamp: number }) => boolean;
 }
 
 type Phase = 'intensity' | 'questions' | 'results';
@@ -35,15 +32,20 @@ const SOS_SPACE = <SosSpace className="checkin-sos-space" />;
 // steps show at once, get the same. The second tap of a double tap, or a tap again because the screen
 // seemed not to change, lands where the first was, on what the next step has there, up to about 650ms
 // later: it would answer a question the person has not read, set a level, or open a practice they did
-// not choose. Nobody reads a step and picks from it that fast. Back is not held (it is where Back was,
-// or nothing; only just after SOS closes, where 'Close SOS' was), nor are Open SOS, Call 988 and Text
-// 988 after a hard check-in: a way to help is never delayed.
+// not choose. Nobody reads a step and picks from it that fast. Open SOS, Call 988 and Text 988 after a
+// hard check-in are not held (a way to help is never delayed), but for a tap where the last answer
+// was tapped (NEAR_PX), which can only be its second tap: it would take the person out of the app to
+// the dialer or to messages, or into SOS, unasked. '← Back' is not held either, but for a tap on it
+// just after a step was reached by it (BACK_AGAIN_MS): it is in the same place on every question,
+// and a double tap on it would go back two steps. (Just after SOS closes, App holds every tap.)
 const ADVANCE_MS = 220;
 const SETTLE_MS = 450;
+const NEAR_PX = 40;
+const BACK_AGAIN_MS = 450;
 
 const LEVEL_WORDS = ['Calm', 'Calm', 'Mild', 'Mild', 'Noticeable', 'Moderate', 'Moderate', 'Strong', 'Strong', 'Intense', 'Overwhelming'];
 
-export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUpdateNote, backRef, clearOfSOS }: Props) {
+export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUpdateNote, backRef }: Props) {
   const [phase, setPhase] = useState<Phase>('intensity');
   const [level, setLevel] = useState(5);
   const [currentQ, setCurrentQ] = useState(0);
@@ -61,6 +63,10 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   const shownAt = useRef(0);
   const movedAt = useRef(performance.now());
   const settled = (e: { timeStamp: number }) => tapTime(e) - Math.max(shownAt.current, movedAt.current + ADVANCE_MS) >= SETTLE_MS;
+  // Where the answer that moved on was tapped (far off when it was not tapped, but chosen by keyboard),
+  // and when '← Back' was last tapped.
+  const lastTap = useRef({ x: -1e4, y: -1e4 });
+  const backAt = useRef(-Infinity);
   useEffect(() => () => window.clearTimeout(advanceTimer.current), []);
 
   // Every step (the level, each question, the results) opens at its own top, with its question
@@ -88,6 +94,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   function handleSelect(optionId: string, e: MouseEvent) {
     if (submitted.current || advancing.current || !settled(e)) return;
     movedAt.current = tapTime(e);
+    lastTap.current = e.detail ? { x: e.clientX, y: e.clientY } : { x: -1e4, y: -1e4 };
     const newAnswers = [...answers];
     newAnswers[currentQ] = optionId;
     setAnswers(newAnswers);
@@ -233,10 +240,15 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   }
 
   if (phase === 'results') {
-    // As the results open, a tap on their practices and buttons is held back (SETTLE_MS); never one
-    // on Open SOS, Call 988 or Text 988.
+    // As the results open, a tap on their practices and buttons is held back (SETTLE_MS); one on Open
+    // SOS, Call 988 or Text 988 only where the last answer was tapped (NEAR_PX), its link not followed.
     const holdEarlyTaps = (e: MouseEvent) => {
-      if (!settled(e) && !(e.target as Element).closest('.distress-card')) e.stopPropagation();
+      if (settled(e)) return;
+      if (!(e.target as Element).closest('.distress-card')) { e.stopPropagation(); return; }
+      if (Math.hypot(e.clientX - lastTap.current.x, e.clientY - lastTap.current.y) < NEAR_PX) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
     };
     return (
       <div className={`results-wrap${highDistress ? ' results-distress' : ''}`} ref={wrapRef} onClickCapture={holdEarlyTaps}>
@@ -304,7 +316,11 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   return (
     <div className="checkin-wrap" ref={wrapRef}>
       <div className="checkin-top">
-        <BackButton onClick={e => { if (!clearOfSOS || clearOfSOS(e)) stepBack(); }} />
+        <BackButton onClick={e => {
+          if (tapTime(e) - backAt.current < BACK_AGAIN_MS) return;
+          backAt.current = tapTime(e);
+          stepBack();
+        }} />
         <div className="progress-bar">
           {[0, ...questions].map((_, i) => (
             <div key={i} className={`progress-seg ${i <= currentQ + 1 ? 'done' : ''}`} />

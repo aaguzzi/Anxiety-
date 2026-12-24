@@ -17,13 +17,15 @@ const fs = require('fs');
 //   answers' words (and SOS's) stay inside their cards, unsplit, at 300-340 wide and 180-200% text,
 //   going under the picture where the longest word does not fit beside it; a quick second tap (real
 //   touchscreen taps 150-600ms apart) on Continue or an answer never answers the next question, nor
-//   opens a practice from the results, nor one on Home's 'Do a check-in' sets a level; '← Back' is in
-//   the top row, in view as each question opens (a quick second tap on 'Close SOS' there does not
-//   take it); the phone's Back steps back a question, and from the first to the level step, before
-//   it leaves;
+//   opens a practice from the results, nor one on Home's 'Do a check-in' sets a level, nor one on the
+//   last answer after a hard check-in opens SOS, the dialer or messages from the help card that comes
+//   there (every other tap on it is taken at once); '← Back' is in the top row, in view as each
+//   question opens (a quick second tap on 'Close SOS' there does not take it, and a quick double tap
+//   on it goes back one question); the phone's Back steps back a question, and from the first to the
+//   level step, before it leaves;
 // - SOS on the four tabs: the same pill in the same top-right corner, on none of a tab's words or
 //   controls as it opens at 100-200% text and 320-412 wide, and the tabs' first lines where they were
-//   at normal size;
+//   at normal size; a quick second tap on 'Close SOS' over a scrolled tab opens nothing;
 // - Meditate: 'Show fewer' and 'Show less' leave their button where it was;
 // - Home: the featured practice before the update notice, whose link is only 'Update'; a week with
 //   no check-ins says so and offers one, and still shows the week's practice; the day is chosen with
@@ -457,6 +459,200 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     check('… the second taps reached the page as meant (each within 60ms of its gap)', seconds.every((g, i) => typeof g === 'number' && Math.abs(g - GAPS[(Math.floor(i / 4) + i % 4) % 4]) <= 60), seconds);
     check("… and '← Back' (or 'Back' where the row is narrow) is whole on screen above the tab bar as each question opens, 48px tall, taking its tap",
       hiddenBack.length === 0, hiddenBack.join('; '));
+  }
+
+  // ── After a hard check-in, the help card (Open SOS, Call 988, Text 988) comes where the last
+  //    question's answers were, 220ms after the last answer. A quick second tap on that answer (real
+  //    touchscreen taps 200-500ms apart, at the same point or 7,9px off), which lands on the card,
+  //    opens none of it: not SOS, not the dialer, not messages to 988. Every other tap on the card is
+  //    taken the moment it shows: Open SOS, Call 988 or Text 988 tapped 260 or 400ms after an answer
+  //    lower down. A link counts as followed when its click comes back up to the window, after the
+  //    app, with its way not held back. Level 9, in Android's fonts.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const sizes = [[360, 640, 1], [360, 640, 1.3], [320, 640, 1], [384, 640, 1], [393, 851, 1], [412, 915, 1]];
+    const HELP = ['Open SOS', 'Call 988', 'Text 988'];
+    const wrong = [], onCard = [];
+    let doubles = 0, meantOnes = 0;
+    const toLast = async (w, h, text) => {
+      const c = await C.openScene(browser, { id: 'c', w, h, text }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      await c.page.addInitScript(() => {
+        window.__clicks = [];
+        window.__links = [];
+        addEventListener('click', e => window.__clicks.push(e.timeStamp), true);
+        addEventListener('click', e => {
+          const a = e.target.closest && e.target.closest('a[href]');
+          if (!a) return;
+          if (!e.defaultPrevented) window.__links.push(a.getAttribute('href'));
+          e.preventDefault();
+        });
+      });
+      const s = C.sceneApi(c), page = c.page;
+      await s.load();
+      await page.evaluate(() => document.fonts.ready);
+      await s.tab('Check-In');
+      await page.locator('.intensity-slider').fill('9');
+      await page.waitForTimeout(READ_MS);
+      await s.btn('Continue').evaluate(e => e.click());
+      for (const words of ['Caught in anxious thoughts', 'Racing or looping thoughts']) {
+        await page.waitForTimeout(READ_MS);
+        await page.locator('.option-btn', { hasText: words }).evaluate(e => e.click());
+      }
+      await page.waitForTimeout(READ_MS);
+      await page.evaluate(() => { window.__clicks = []; });
+      return { c, page };
+    };
+    // The middle of the n-th answer, where it is whole above the tab bar.
+    const answerAt = (page, n) => page.locator('.option-btn').nth(n).evaluate(el => {
+      const r = el.getBoundingClientRect(), nav = document.querySelector('.nav').getBoundingClientRect().top;
+      return r.top >= 0 && r.bottom <= nav ? [Math.round((r.left + r.right) / 2), Math.round((r.top + r.bottom) / 2)] : null;
+    });
+    const after = page => page.evaluate(() => ({
+      card: !!document.querySelector('.distress-card'), sos: !!document.querySelector('.sos-overlay'), exercise: !!document.querySelector('.exercise-modal'),
+      links: window.__links, apart: window.__clicks.length === 2 ? Math.round(window.__clicks[1] - window.__clicks[0]) : `${window.__clicks.length} clicks`,
+    }));
+    const tries = async job => { let r; for (let i = 0; i < 3; i++) { r = await job(); if (!r || !r.slow) break; } return r; };
+    const double = ([w, h, text, n, gap, off]) => tries(async () => {
+      const { c, page } = await toLast(w, h, text);
+      const where = `${w}x${h}, ${Math.round(text * 100)}%, answer ${n + 1}, ${gap}ms, ${off.join(',')}px off`;
+      let r = null;
+      try {
+        const p = await answerAt(page, n);
+        if (p) {
+          const t0 = Date.now();
+          await page.touchscreen.tap(...p);
+          const rest = gap - (Date.now() - t0);
+          if (rest > 0) await page.waitForTimeout(rest);
+          const [x, y] = [p[0] + off[0], p[1] + off[1]];
+          const on = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button, a')?.textContent.trim() || null, [x, y]);
+          await page.touchscreen.tap(x, y);
+          await page.waitForTimeout(700);
+          const m = await after(page);
+          r = { where, on, m, slow: typeof m.apart !== 'number' || m.apart > gap + 80 || m.apart >= 640 };
+        }
+      } catch (e) {
+        r = { where, error: String(e.message).split('\n')[0] };
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+      return r;
+    });
+    const meant = ([w, h, text, name, gap]) => tries(async () => {
+      const { c, page } = await toLast(w, h, text);
+      const where = `${w}x${h}, ${Math.round(text * 100)}%, ${name} ${gap}ms after an answer`;
+      let r = null;
+      try {
+        // The lowest answer whole on screen.
+        let p = null;
+        for (let n = await page.locator('.option-btn').count() - 1; n >= 0 && !p; n--) p = await answerAt(page, n);
+        const t0 = Date.now();
+        await page.touchscreen.tap(...p);
+        await page.locator('.distress-card').waitFor();
+        const rest = gap - (Date.now() - t0);
+        if (rest > 0) await page.waitForTimeout(rest);
+        const b = await page.evaluate(name => {
+          const e = [...document.querySelectorAll('.distress-card .btn')].find(e => e.textContent.trim() === name), r = e.getBoundingClientRect();
+          return [Math.round((r.left + r.right) / 2), Math.round((r.top + r.bottom) / 2)];
+        }, name);
+        if (Math.hypot(b[0] - p[0], b[1] - p[1]) < 60) r = { where, near: true };
+        else {
+          await page.touchscreen.tap(...b);
+          await page.waitForTimeout(500);
+          const m = await after(page);
+          r = { where, name, m, slow: typeof m.apart !== 'number' || m.apart >= 640 };
+        }
+      } catch (e) {
+        r = { where, error: String(e.message).split('\n')[0] };
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+      return r;
+    });
+    const jobs = [];
+    for (const [j, [w, h, text]] of sizes.entries()) {
+      [200, 350, 500].forEach((gap, i) => [0, 1].forEach(n => jobs.push(() => double([w, h, text, n, gap, (i + n) % 2 ? [7, 9] : [0, 0]]))));
+      HELP.forEach((name, i) => jobs.push(() => meant([w, h, text, name, [260, 400][(i + j) % 2]])));
+    }
+    const got = [];
+    for (let i = 0; i < jobs.length; i += 6) got.push(...await Promise.all(jobs.slice(i, i + 6).map(j => j())));
+    for (const r of got.filter(Boolean)) {
+      if (r.error) { wrong.push(`${r.where}: ${r.error}`); continue; }
+      if (r.near) continue;
+      if (r.slow) { wrong.push(`${r.where}: the taps came ${r.m.apart}ms apart`); continue; }
+      if (r.name) {
+        meantOnes++;
+        const want = { 'Open SOS': r.m.sos && !r.m.links.length, 'Call 988': !r.m.sos && JSON.stringify(r.m.links) === '["tel:988"]', 'Text 988': !r.m.sos && JSON.stringify(r.m.links) === '["sms:988"]' }[r.name];
+        if (!want || r.m.exercise) wrong.push(`${r.where} (${r.m.apart}ms): ${JSON.stringify(r.m)}`);
+      } else {
+        doubles++;
+        if (HELP.includes(r.on)) onCard.push(r.on);
+        if (!r.m.card || r.m.sos || r.m.exercise || r.m.links.length) wrong.push(`${r.where} (${r.m.apart}ms, the second on ${r.on}): ${r.m.sos ? 'SOS opened' : r.m.exercise ? 'a practice opened' : r.m.links.length ? 'followed ' + r.m.links : 'no help card'}`);
+      }
+    }
+    check(`After a hard check-in, a quick second tap on the last answer (real touchscreen taps 200-500ms apart, same point or 7,9px off; ${doubles} double taps, ${onCard.length} of them on the help card, 320-412 wide, 100-130%, Android's fonts) opens neither SOS, the dialer nor messages; Open SOS, Call 988 and Text 988 tapped 260-400ms after an answer elsewhere are taken at once (${meantOnes} taps)`,
+      wrong.length === 0 && doubles >= sizes.length * 4 && onCard.length >= sizes.length * 2 && meantOnes >= sizes.length * 2, wrong.join('; '));
+  }
+
+  // ── Check-in: '← Back' tapped twice quickly (real touchscreen taps 150 and 300ms apart, the second
+  //    3,4px off) goes back one question, not two: it is in the same place on every question. 600ms
+  //    apart, it goes back two. The phone's Back pressed twice quickly goes back two (it is not held).
+  //    In Android's fonts.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const Q = ["Right now, I feel…", "What's showing up most?", 'What I need most right now…'];
+    const wrong = [];
+    const jobs = [[360, 640, 1], [360, 640, 2], [412, 915, 1]].flatMap(([w, h, text]) => [150, 300, 600, 'phone'].map(gap => async () => {
+      const c = await C.openScene(browser, { id: 'c', w, h, text }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x${h}, ${Math.round(text * 100)}%, ${gap === 'phone' ? "the phone's Back" : gap + 'ms'}`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(() => { window.__clicks = []; addEventListener('click', e => window.__clicks.push(e.timeStamp), true); });
+        await s.tab('Check-In');
+        await page.waitForTimeout(READ_MS);
+        await s.btn('Continue').evaluate(e => e.click());
+        for (const words of ['Caught in anxious thoughts', 'Racing or looping thoughts']) {
+          await page.waitForTimeout(READ_MS);
+          await page.locator('.option-btn', { hasText: words }).evaluate(e => e.click());
+        }
+        await page.waitForTimeout(READ_MS);
+        await page.evaluate(() => { window.__clicks = []; });
+        if (gap === 'phone') {
+          await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false }));
+          await page.waitForTimeout(150);
+          await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false }));
+        } else {
+          const b = await page.locator('.checkin-back').boundingBox();
+          const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+          const t0 = Date.now();
+          await page.touchscreen.tap(x, y);
+          const rest = gap - (Date.now() - t0);
+          if (rest > 0) await page.waitForTimeout(rest);
+          await page.touchscreen.tap(x + 3, y + 4);
+        }
+        await page.waitForTimeout(400);
+        const m = await page.evaluate(() => ({
+          step: document.querySelector('.q-text')?.textContent, chosen: [...document.querySelectorAll('.option-btn.selected')].map(o => o.querySelector('.option-text').textContent),
+          apart: window.__clicks.length === 2 ? Math.round(window.__clicks[1] - window.__clicks[0]) : `${window.__clicks.length} clicks`,
+        }));
+        const two = gap === 'phone' || gap > 450;
+        const want = two ? { step: Q[0], chosen: ['Caught in anxious thoughts'] } : { step: Q[1], chosen: ['Racing or looping thoughts'] };
+        if (gap !== 'phone' && (typeof m.apart !== 'number' || (two ? m.apart < 470 : m.apart > 430))) wrong.push(`${where}: the taps came ${m.apart}ms apart`);
+        else if (m.step !== want.step || JSON.stringify(m.chosen) !== JSON.stringify(want.chosen)) wrong.push(`${where} (${m.apart}): from question 3, now at '${m.step}', chosen ${JSON.stringify(m.chosen)}`);
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }));
+    for (let i = 0; i < jobs.length; i += 6) await Promise.all(jobs.slice(i, i + 6).map(j => j()));
+    check("Check-in: '← Back' tapped twice 150-300ms apart (real touchscreen taps, 360x640 and 412x915, 100% and 200%, Android's fonts) goes back one question, keeping its answer; 600ms apart, two; the phone's Back twice quickly, two",
+      wrong.length === 0, wrong.join('; '));
   }
 
   // ── Check-in from Home's 'Do a check-in': a quick second tap there (real touchscreen taps 150-600ms
@@ -919,6 +1115,63 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       await c.context.close();
     }
     check("SOS on Home, Check-In, Meditate and Toolbox: the same 48px pill in the same top-right corner, on none of a tab's words or controls as it opens, at 100%, 130% and 200% text, 320-412 wide; the tabs' first lines where they were at 100% (no lower than under the pill at any size, no word broken to fit beside it); Home's Settings 44px, just before it",
+      wrong.length === 0, wrong.join('; '));
+  }
+
+  // ── SOS over a scrolled tab: a quick second tap on 'Close SOS' (real touchscreen taps 150-550ms
+  //    apart, SOS opened with a real tap on the pill) lands on the card the tab has scrolled under
+  //    it (Toolbox's Box Breathing, Meditate's 'Panic, Right Now' and Voice & sounds, Home's featured
+  //    practice) and opens nothing: for 600ms after SOS closes the app takes no tap but on the pill.
+  //    700ms apart the tap is meant, and opens the card. In Android's fonts.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    const cases = [['Toolbox', 260, 360, 640, 1], ['Toolbox', 330, 360, 640, 2], ['Toolbox', 200, 320, 568, 1], ['Meditate', 300, 360, 640, 1], ['Meditate', 160, 412, 915, 1.3], ['Home', 400, 360, 640, 1]];
+    const jobs = cases.flatMap(([name, scroll, w, h, text]) => [150, 350, 550, 700].map(gap => async () => {
+      const c = await C.openScene(browser, { id: 'c', w, h, text }, { seed: { demo: true, storage: { 'ac-settings': C.PHONE, 'ac-meditations': C.MEDITATIONS } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${name} scrolled ${scroll}, ${w}x${h}, ${Math.round(text * 100)}%, ${gap}ms`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(() => { window.__clicks = []; addEventListener('click', e => window.__clicks.push(e.timeStamp), true); });
+        await s.tab(name);
+        await page.evaluate(y => { document.querySelector('.screen').scrollTop = y; }, scroll);
+        await page.waitForTimeout(300);
+        const pill = await page.locator('.sos-fab').boundingBox();
+        await page.touchscreen.tap(pill.x + pill.width / 2, pill.y + pill.height / 2);
+        await page.getByText('This feeling will pass.').waitFor();
+        await page.waitForTimeout(1000);
+        const r = await page.getByRole('button', { name: 'Close SOS' }).boundingBox();
+        const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+        await page.evaluate(() => { window.__clicks = []; });
+        const t0 = Date.now();
+        await page.touchscreen.tap(x, y);
+        const rest = gap - (Date.now() - t0);
+        if (rest > 0) await page.waitForTimeout(rest);
+        const under = await page.evaluate(([x, y]) => { const b = document.elementFromPoint(x, y)?.closest('button, a, [role=button]'); return b ? (b.getAttribute('aria-label') || b.textContent.trim()).slice(0, 30) : null; }, [x, y]);
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(700);
+        const m = await page.evaluate(() => ({
+          opened: [...document.querySelectorAll('.exercise-overlay')].map(e => e.querySelector('.exercise-title, .player-title')?.textContent || e.className).join(', '),
+          scrolled: document.querySelector('.screen').scrollTop,
+          apart: window.__clicks.length === 2 ? Math.round(window.__clicks[1] - window.__clicks[0]) : `${window.__clicks.length} clicks`,
+        }));
+        if (!under) wrong.push(`${where}: nothing to tap under 'Close SOS': this check no longer checks anything`);
+        if (typeof m.apart !== 'number' || (gap < 600 ? m.apart > 590 : m.apart < 610)) wrong.push(`${where}: the taps came ${m.apart}ms apart`);
+        else if (gap < 600 && m.opened) wrong.push(`${where}: 'Close SOS' twice, ${m.apart}ms apart, opened ${m.opened} (under the finger: ${under})`);
+        else if (gap > 600 && !m.opened) wrong.push(`${where}: a tap on ${under} ${m.apart}ms after SOS closed opened nothing`);
+        if (m.scrolled < scroll - 2) wrong.push(`${where}: the tab is no longer scrolled (${m.scrolled})`);
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }));
+    for (let i = 0; i < jobs.length; i += 6) await Promise.all(jobs.slice(i, i + 6).map(j => j()));
+    check("SOS over a scrolled tab (Toolbox, Meditate, Home; 320-412 wide, 100-200%, Android's fonts): 'Close SOS' tapped twice 150-550ms apart opens nothing of the card under it; 700ms apart, the card opens",
       wrong.length === 0, wrong.join('; '));
   }
 

@@ -37,17 +37,13 @@ interface Props {
   exercise: Exercise;
   /** The round button at the top, the phone's back gesture and 'Finish' all just leave. */
   onClose: () => void;
-  /** A tap on the round button at the top (onClose where not given). App leaves out one that comes
-      just after SOS closed back onto the exercise: 'Close SOS' is in the same place, and a quick
-      second tap on it is not meant for the exercise. */
-  onCloseTap?: (e: React.MouseEvent) => void;
   /** The exercise reached its closing screen: counted once per opening, before anything is tapped. */
   onReachedEnd: () => void;
   /** SOS is open over it: its clock (if it has one) stops, and it is hidden from screen readers. */
   suspended?: boolean;
 }
 
-export default function ExerciseModal({ exercise, onClose, onCloseTap = onClose, onReachedEnd, suspended = false }: Props) {
+export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspended = false }: Props) {
   const meta = categoryMeta[exercise.category];
   const [titleRef, title] = useHyphenated<HTMLDivElement>(exercise.title);
   const Component = EXERCISE_MAP[exercise.component];
@@ -89,8 +85,9 @@ export default function ExerciseModal({ exercise, onClose, onCloseTap = onClose,
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           {/* Leaving, drawn as the player's and SOS's close (an X): the arrow is 'Back', one step,
-              under an exercise's main button. */}
-          <button className="back-btn" onClick={onCloseTap} aria-label="Close exercise">
+              under an exercise's main button. It is where 'Close SOS' is: App holds a quick second
+              tap there just after SOS closes back onto the exercise. */}
+          <button className="back-btn" onClick={onClose} aria-label="Close exercise">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
             </svg>

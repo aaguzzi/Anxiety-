@@ -121,6 +121,12 @@ html, body, #root {
   display: none;
 }
 
+/* Just after SOS closes, a scale under the finger takes no touch (App.tsx sets tap-hold, and holds
+   every other tap but the SOS pill's itself): a range input moves with the touch as it lands. */
+.app.tap-hold input[type=range] {
+  pointer-events: none;
+}
+
 /* ─── Navigation ─────────────────────────────────── */
 .nav {
   position: absolute;
