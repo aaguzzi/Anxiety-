@@ -3,36 +3,48 @@ const fs = require('fs');
 const path = require('path');
 // The trusted contact's number (src/lib/phone.ts) is dialled exactly as it is written, or not at all.
 //
-// The contract, from round 9 (the parser that read a number out of free text is gone): after NFKC,
-// with format characters taken out, every space ' ' and every dash '-', and trimmed, the field is one
+// The contract, from round 9 with round 10's changes (the parser that read a number out of free text
+// is gone): after NFKC, with format characters taken out, every space ' ' and every dash '-' ('ー'
+// between two digits too), trimmed, and the digits of every script read as 0-9, the field is one
 // number when it is an optional '+' at the very start ('(+44) 20…' too), then digits, with ' ', '-',
 // '.', '(' and ')' between or around them (brackets matched, not nested, holding only digits and
-// those; '/' only between two digits), 3 to 15 digits after '+' or 3 to 19 otherwise, and then, if
-// wanted, an extension: a run of ',' or ';' or 'ext', 'ext.', 'extn', 'extension' or 'x' (after a
-// comma too), ':' or '#' if wanted, one group of digits (',' allowed inside it), and nothing after
-// it. Every digit is dialled, in order, but a '(0)' after '+' or '00' and the country code. The
-// extension is sent after a pause: tel:<number>,<extension>, a run of ',' as typed, ';' as ','.
-// Anything else is not dialled, and Settings says what to change.
+// those; one '/' between two digits, after at most 6 digits and before 3 or more), 3 to 15 digits
+// after '+' or 3 to 19 otherwise, its first or last group not like hours ('9-5', '24-7', '9.5')
+// beside another group, and then, if wanted, an extension: a run of ',' or ';' or 'ext', 'extn' or
+// 'extension' (after a comma too), or 'x' after a group of 3 or more digits; after the word '.',
+// 'no.' or '#', and ':' or '-', if wanted; one group of digits (',' allowed inside it) and a '.',
+// and nothing after it; or all of it in brackets. Every digit is dialled, in order, but a '(0)'
+// after '+' or '00' and the country code. The extension is sent after a pause:
+// tel:<number>,<extension>, a run of ',' as typed, ';' as ','. 'Will dial' shows the number as
+// written but the '(0)' and a ' ', '-' or '.' before the extension. Anything else is not dialled, and
+// Settings says what to change: a note quoted as written, without the number's digits.
 //
 // Checked here:
 // 1. A table of inputs that are one number: their exact tel: link and what 'Will dial' shows
-//    (extensions in every form, '(0)', '/', full-width digits, every kind of space and dash, soft
-//    hyphens and zero-width characters), and the digit limits.
-// 2. The message Settings chooses for each kind of input that is not one number.
+//    (extensions in every form, '(0)', '/', full-width digits and other scripts' digits, every kind
+//    of space and dash, soft hyphens and zero-width characters), and the digit limits.
+// 2. The message Settings chooses for each kind of input that is not one number, with every input in
+//    the round-10 report (r10-01): the part it quotes, what goes with it, the keypad and extension
+//    sentences, hours, extensions it can't read.
 // 3. Every way of writing a mobile and a landline in 31 countries, and the helplines, that the old
 //    generator wrote (from abroad after '+', '00', '011', '0011', '010' or '001', at home with every
 //    separator, the area code in brackets or not, the trunk 0 kept in every way), alone and with an
 //    extension in each form, dials '+' (where written) and exactly the digits written; the only
-//    digit taken out is the 0 of a '(0)' after '+' or '00'. So does each with a '/' inside it.
+//    digit taken out is the 0 of a '(0)' after '+' or '00'. The few that round 10 refuses (a group
+//    like hours, an 'x' after fewer than 3 digits) say so. So does each with a '/' inside it.
 // 4. Every other input is one of two things: not dialled at all, or, when it is made only of number
 //    characters, dialled with exactly the digits written, in order (never some of them, never
-//    reordered, nothing added). Over every input of the old corpus, all 822,306 of the old
-//    generator's (each number with every note after it, every note before it and a second number),
-//    every note the old property test built (opening hours from their parts, counts, 24/7 in every
-//    form, names and words, extension phrases, second numbers, before and after the number, with
-//    every joiner, sampled over every shape of number), and every input in the round-8 and round-9
+//    reordered, nothing added). Over every input of the old corpus, all of the old generator's
+//    (each number with every note after it, every note before it and a second number), every note
+//    the old property test built (opening hours from their parts, counts, 24/7 in every form, names
+//    and words, extension phrases, second numbers, before and after the number, with every joiner,
+//    sampled over every shape of number), and every input in the round-8, round-9 and round-10
 //    issue files. On each, phone.ts also agrees with the contract written here by hand, apart from
-//    it: whether it dials, what it dials, and which message Settings shows.
+//    it: whether it dials, what it dials, what 'Will dial' shows and which message Settings shows.
+//    And where a note is quoted, over every number with a note after or before it: taking out the
+//    quoted part never takes a digit of the number; for a note in brackets or with its digits after
+//    its words ('after 6', 'Mon 9-5'), it takes all of the note's digits; for one with a short group
+//    before its words ('24 hours', '9 til 5'), the message names that group.
 // PHONE_TS=<file> checks another copy of phone.ts; DUMP=<file> writes every failure to a file.
 const ROOT = path.join(__dirname, '..', '..');
 const SRC = process.env.PHONE_TS || path.join(ROOT, 'src/lib/phone.ts');
@@ -49,20 +61,57 @@ function loadPhone() {
 const phone = loadPhone();
 
 // ── The contract, written here from its description, apart from phone.ts
-const norm = raw => raw.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\s\u0085]/gu, ' ').replace(/[\p{Pd}\u2212]/gu, '-').trim();
-const WORD = '(?:ext|extn|extension|x)\\.?';
-// The whole field: the number, then the extension or nothing.
-const FIELD = new RegExp(`^([\\d ().\\/+-]*?) *(?:(?:([,;]+) *(?:${WORD} *[:#]? *)?|${WORD} *[:#]? *)(\\d[\\d,]*\\d|\\d))?$`, 'i');
+const norm = raw => /^[ -~]*$/.test(raw) ? raw.trim() : raw.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\s\u0085]/gu, ' ').replace(/[\p{Pd}\u2212]/gu, '-')
+  .replace(/(\p{Nd})\u30fc(?=\p{Nd})/gu, '$1-').trim();
+// Every decimal digit of another script and its value: they come in runs of ten from 0.
+const DIGIT = new Map();
+for (let c = 0x80, zero = -1; c <= 0x1ffff; c++) {
+  if (!/\p{Nd}/u.test(String.fromCodePoint(c))) zero = -1;
+  else DIGIT.set(String.fromCodePoint(c), String((c - (zero < 0 ? (zero = c) : zero)) % 10));
+}
+const ascii = t => (/[^\x00-\x7f]/.test(t) ? [...t].map(c => DIGIT.get(c) ?? c).join('') : t);
+const AFTER_WORD = ' *\\.? *(?:(?:no\\.?|#) *)?(?:[:-] *)?';
+const EXT_DIGITS = '(\\d[\\d,]*\\d|\\d)\\.?';
+const COMMA_EXT = new RegExp(`^([,;]+) *(?:(?:ext|extn|extension|x)(?!\\p{L})${AFTER_WORD})?${EXT_DIGITS}$`, 'iu');
+const WORD_EXT = new RegExp(`^(\\( *)?(ext|extn|extension|x)(?!\\p{L})${AFTER_WORD}${EXT_DIGITS}( *\\))?$`, 'iu');
+// An 'x' marks an extension after a group of 3 or more digits (or a comma).
+const X_BEFORE = /(?:\d{3} *(?:\( *)?|[,;] *)$/;
+// The extension that is all of `t` from i to its end: { pause, ext } or null.
+function extensionAt(t, i) {
+  const rest = t.slice(i);
+  let m = rest.match(COMMA_EXT);
+  if (m) return { pause: m[1], ext: m[2] };
+  m = rest.match(WORD_EXT);
+  if (!m || !m[1] !== !m[4] || /\p{L}$/u.test(t.slice(0, i) + (m[1] || ''))) return null;
+  if (m[2].toLowerCase() === 'x' && !X_BEFORE.test(t.slice(0, i) + (m[1] || ''))) return null;
+  return { pause: ',', ext: m[3] };
+}
 // The number: '+' or '(+…)' first, then digits, formatting, brackets of digits and formatting, '/' between two digits.
 const NUMBER = /^(?:\+|\( *\+[ .-]*\d[\d .-]*\))?(?:[\d .-]|\([ .-]*\d[\d .-]*\)|(?<=\d)\/(?=\d))*$/;
+// Its '/': once at most, after at most 6 digits, and 3 digits straight after it.
+const slashOk = num => {
+  const at = [...num].flatMap((c, i) => (c === '/' ? [i] : []));
+  return at.length === 0 || (at.length === 1 && num.slice(0, at[0]).replace(/\D/g, '').length <= 6 && /^\/\d{3}/.test(num.slice(at[0])));
+};
+// A first or last group like hours, beside another group.
+const HOURS_GROUP = /^\d{1,2}[-.]\d{1,2}$/;
+const hoursIn = num => {
+  const g = num.split(' ').filter(Boolean);
+  return g.length < 2 ? '' : HOURS_GROUP.test(g[0]) ? g[0] : HOURS_GROUP.test(g[g.length - 1]) ? g[g.length - 1] : '';
+};
 const MESSAGES = {
   two: 'This looks like two numbers. Keep one number here.',
   long: 'This is longer than one phone number. Keep one number here.',
   short: 'A phone number needs at least 3 digits.',
+  ext: "SOS can't call this yet: put the extension last, with nothing after it, like 416-555-0199 ext. 2041.",
   other: "SOS can't call this yet: use only digits, spaces, dashes and brackets, with + at the start.",
 };
-const lettersMessage = (part, keypad) => `SOS can't call this yet: "${part}" isn't part of a phone number. Keep only the number here; notes such as opening hours can go in the Name field.`
-  + (keypad ? ' If letters are part of the number (1-800-273-TALK), type their keypad digits instead.' : '');
+// A note: [the part quoted, the keypad sentence or not, the short group named with it or '', the extension sentence or not].
+const noteMessage = (part, keypad, near = '', x = false) => `SOS can't call this yet: "${part}" isn't part of a phone number${near ? `, and nor is "${near}" if it goes with it` : ''}.`
+  + ' Keep only the number here; notes such as opening hours can go in the Name field.'
+  + (keypad ? ' If letters are part of the number (1-800-273-TALK), type their keypad digits instead.' : '')
+  + (x ? " If it's an extension, write ext before it." : '');
+const hoursMessage = g => `SOS can't call this yet: is "${g}" part of the number? If it's opening hours or a note, it can go in the Name field. If it's part of the number, write it with a space: ${g.replace(/[-.]/, ' ')}.`;
 // The '(0)' that is not dialled: the first bracket holding only a 0, after '+' and a digit, or
 // after '00' and a digit more. Its place in the number's digits, or -1.
 function trunkZero(num) {
@@ -74,46 +123,82 @@ function trunkZero(num) {
   }
   return -1;
 }
-// What the contract says of the field: { ok, number, pause, ext, num } or { ok: false, problem }, or null when empty.
+// What the contract says of the field: { ok, number, pause, ext, num, zero } or { ok: false, problem }, or null when empty.
 function byHand(raw) {
-  const t = norm(raw);
+  const t = ascii(norm(raw));
   if (!t) return null;
-  const m = t.match(FIELD);
-  if (m && NUMBER.test(m[1])) {
-    const zero = trunkZero(m[1]);
-    let digits = m[1].replace(/\D/g, '');
+  // The number is the number characters at the start; the extension, if any, starts where they
+  // stop, or at a bracket just before that.
+  const k = t.search(/[^\d ().\/+-]/);
+  let num = t, e = null;
+  if (k >= 0) {
+    num = null;
+    const b = t.slice(0, k).search(/\( *$/);
+    for (const i of b >= 0 ? [b, k] : [k]) {
+      if ((e = extensionAt(t, i))) {
+        num = t.slice(0, i).replace(/[ .-]+$/, '');
+        break;
+      }
+    }
+  }
+  if (num !== null && NUMBER.test(num) && slashOk(num) && !hoursIn(num)) {
+    const zero = trunkZero(num);
+    let digits = num.replace(/\D/g, '');
     if (zero >= 0) digits = digits.slice(0, zero) + digits.slice(zero + 1);
-    const plus = /^\(? *\+/.test(m[1]);
+    const plus = /^\(? *\+/.test(num);
     if (digits.length >= 3 && digits.length <= (plus ? 15 : 19)) {
-      return { ok: true, number: (plus ? '+' : '') + digits, pause: m[3] ? (m[2] || ',').replace(/;/g, ',') : '', ext: m[3] || '', num: m[1], zero };
+      return { ok: true, number: (plus ? '+' : '') + digits, pause: e ? e.pause.replace(/;/g, ',') : '', ext: e ? e.ext : '', num, zero };
     }
   }
   return { ok: false, problem: problemByHand(t) };
 }
-// The first that applies: letters (but an extension word before its digits), two numbers, too
-// long, too short, anything else.
+// Extension words before their digits ('x' only after 3 digits or a comma).
+const MARK = new RegExp(`(?<!\\p{L})(ext|extn|extension|x)(?!\\p{L})${AFTER_WORD}(?=\\d)`, 'giu');
+const marks = t => [...t.matchAll(MARK)].filter(m => m[1].toLowerCase() !== 'x' || X_BEFORE.test(t.slice(0, m.index)));
+const LAST_WORD = new RegExp(`^(?:ext|extn|extension|x)${AFTER_WORD}${EXT_DIGITS}(?: *\\))?$`, 'iu');
+const LAST_COMMA = new RegExp(`^[,;]+ *(?:(?:ext|extn|extension|x)(?!\\p{L})${AFTER_WORD})?${EXT_DIGITS}$`, 'iu');
+const COMMA_AHEAD = new RegExp(`^[,;]+ *(?:(?:ext|extn|extension|x)(?!\\p{L})${AFTER_WORD})?\\d`, 'iu');
+// The first that applies: a note (letters but an extension word before its digits, or a '/' with
+// fewer than 3 digits after it), an extension word that can't be read, two numbers, a comma's
+// extension that can't be read, hours, too long, too short, anything else.
 function problemByHand(t) {
-  if (/\p{L}/u.test(t.replace(new RegExp(`(?<!\\p{L})${WORD} *[:#]? *(?=\\d)`, 'giu'), ''))) return 'letters';
-  const slash = [...t].some((c, i) => c === '/' && (t[i - 1] === ' ' || t[i + 1] === ' '));
+  const ms = marks(t);
+  let bare = t;
+  for (const m of ms.reverse()) bare = bare.slice(0, m.index) + bare.slice(m.index + m[0].length);
+  if (/\p{L}/u.test(bare)) return 'note';
+  if (marks(t).some(m => !LAST_WORD.test(t.slice(m.index)))) return 'ext';
+  if (/\d\/\d{1,2}(?!\d)/.test(t)) return 'note';
+  const spaced = [...t].some((c, i) => c === '/' && (t[i - 1] === ' ' || t[i + 1] === ' '));
   const first = t.search(/\d/);
-  if ((slash && first >= 0) || (first >= 0 && t.indexOf('+', first) > 0) || /\d[^&|]*[&|].*\d/.test(t)
-    || /[,;] *[\d(+][\d,]*[ .()\/+-]+\(?\d/.test(t)) return 'two';
-  const end = t.match(new RegExp(`(?:[,;]+ *(?:${WORD} *[:#]? *)?|(?<!\\p{L})${WORD} *[:#]? *)(?:\\d[\\d,]*\\d|\\d)$`, 'iu'));
-  const body = end ? t.slice(0, end.index) : t;
+  const slashes = [...t].flatMap((c, i) => (c === '/' ? [i] : []));
+  if ((spaced && first >= 0) || slashes.length > 1 || slashes.some(i => /\d/.test(t[i - 1] ?? '') && /\d/.test(t[i + 1] ?? '') && t.slice(0, i).replace(/\D/g, '').length > 6)
+    || (first >= 0 && t.indexOf('+', first) > 0) || /\d[^&|]*[&|].*\d/.test(t) || /[,;] *[\d(+][\d,]*[ .()\/+-]+\(?\d/.test(t)) return 'two';
+  for (const m of t.matchAll(/[,;]+/g)) if (COMMA_AHEAD.test(t.slice(m.index)) && !LAST_COMMA.test(t.slice(m.index))) return 'ext';
+  // The number: the field but the extension at its end (the first place from which the rest is one).
+  let body = t;
+  for (const m of t.matchAll(/[,;(]|(?<!\p{L})(?:ext|x)/giu)) {
+    if (extensionAt(t, m.index)) {
+      body = t.slice(0, m.index).replace(/[ .-]+$/, '');
+      break;
+    }
+  }
+  if (hoursIn(body)) return 'hours';
   const plus = /^\(? *\+/.test(body);
   const count = body.replace(/\D/g, '').length - ((plus || /^\D*0\D*0/.test(body)) && /\d\D*\( *0 *\)/.test(body) ? 1 : 0);
-  if (/[^\P{Nd}0-9]/u.test(t)) return 'other';
   if (count > (plus ? 15 : 19)) return 'long';
   if (count < 3) return 'short';
   return 'other';
 }
 
 // ── Every input: phone.ts agrees with the contract, and a number is never some of the digits
-// written, or reordered.
+// written, or reordered. Given the number it was made from and on which side the note is
+// (`base`: [number, 'after' or 'before', the note's own text, how it is joined]), the part quoted
+// is checked against them too.
 const DUMP = process.env.DUMP;
 const fam = {};
-function verify(id, input) {
-  const F = fam[id] || (fam[id] = { inputs: 0, dialled: 0, fails: 0, examples: [], dump: [] });
+const loose = x => x.replace(/[ .-]/g, '');
+function verify(id, input, base) {
+  const F = fam[id] || (fam[id] = { inputs: 0, dialled: 0, fails: 0, quoted: 0, whole: 0, named: 0, examples: [], dump: [] });
   F.inputs++;
   const r = phone.readDial(input);
   const h = byHand(input);
@@ -122,22 +207,62 @@ function verify(id, input) {
   else if (!r) bad = 'reads as empty';
   else if (h.ok !== r.ok) bad = r.ok ? `dials ${r.number}${r.pause}${r.ext}, but it is not one number (${h.problem})` : `is not dialled (${r.problem}), but it is one number: ${h.number}${h.pause}${h.ext}`;
   else if (r.ok) {
-    const written = norm(input).replace(/\D/g, '');
+    const own = norm(input).match(/\p{Nd}/gu) || [];
+    const written = ascii(own.join(''));
     const dialled = (r.number + r.ext).replace(/\D/g, '');
     const want = h.zero >= 0 ? written.slice(0, h.zero) + written.slice(h.zero + 1) : written;
     F.dialled++;
+    // 'Will dial': as written, spaces made one, the digits in the field's own script; with the
+    // '(0)' taken out, only what was around it differs.
+    const left = h.zero >= 0 ? own.filter((_, i) => i !== h.zero) : own;
+    let k = 0;
+    const shown = ((h.zero < 0 ? h.num : h.num.replace(/\([ .-]*0[ .-]*\)/, '')).replace(/ +/g, ' ') + (h.ext ? `, then extension ${h.ext}` : '')).replace(/\d/g, () => left[k++]);
     if (dialled !== want) bad = `dials the digits ${dialled}, not ${want} as written`;
     else if (r.number !== h.number || r.ext !== h.ext || r.pause !== h.pause) bad = `dials ${r.number}${r.pause}${r.ext}, not ${h.number}${h.pause}${h.ext}`;
     else if (r.number.startsWith('+') !== /^\(? *\+/.test(norm(input))) bad = "has a '+' where none is written, or none where one is";
     else if (!/^[\d ().\/+-]*$/.test(h.num)) bad = 'dials a number written with more than number characters';
-    // 'Will dial': as written, spaces made one; with the '(0)' taken out, only what was around it differs.
-    else if (h.zero < 0 ? r.shown !== h.num.replace(/ +/g, ' ') : r.shown.replace(/[ .-]/g, '') !== h.num.replace(/\([ .-]*0[ .-]*\)/, '').replace(/[ .-]/g, '')) bad = `shows "${r.shown}", not "${h.num}" as written`;
+    else if (h.zero < 0 ? r.shown !== shown : loose(r.shown) !== loose(shown)) bad = `shows "${r.shown}", not "${shown}" as written`;
   } else if (r.problem !== h.problem) bad = `says it is ${r.problem}, not ${h.problem}`;
+  else if (r.problem === 'note' && base) bad = quoteProblem(F, input, r, base);
   if (bad) {
     F.fails++;
     if (F.examples.length < 12) F.examples.push(`${JSON.stringify(input)} ${bad}`);
     if (DUMP && F.dump.length < 20000) F.dump.push([input, bad]);
   }
+}
+// Taking out the quoted part never takes a digit of the number. A note in brackets, or one with its
+// digits after its words, goes with all of its digits; a short group before its words is named.
+function quoteProblem(F, input, r, [num, side, text, open]) {
+  const t = norm(input), n = norm(num), q = r.part;
+  // (The note is after the number or before it: so is the part quoted, unless it takes the number's digits.)
+  const i = side === 'after' ? t.lastIndexOf(q) : t.indexOf(q);
+  if (i < 0 || !q) return `quotes "${q}", which is not in the field as written`;
+  const [a, b] = side === 'after' ? [0, n.length] : [t.length - n.length, t.length];
+  if (side === 'after' ? !t.startsWith(n) : !t.endsWith(n)) return '';
+  F.quoted++;
+  const digitsIn = (x, y) => (t.slice(x, y).match(/\p{Nd}/gu) || []).length;
+  if (digitsIn(Math.max(i, a), Math.min(i + q.length, b)) > 0) return `quotes "${q}", taking a digit of the number ${num}`;
+  if (!text || /(?<!\p{L})(?:ext|extn|extension|x)(?!\p{L})/iu.test(text)) return '';
+  const bracket = open.trim() === '(';
+  const letters = [...text.matchAll(/[^ ]*\p{L}[^ ]*/gu)];
+  if (!letters.length) return '';
+  const last = letters[letters.length - 1];
+  const tail = text.slice(last.index + last[0].length), tailDigits = tail.replace(/\D/g, '').length;
+  const after = !bracket && !/\d/.test(text.slice(0, text.search(/\p{L}/u))) && /^[\d ().\/+-]*$/.test(tail)
+    && (tailDigits <= 2 || /^ +\d{1,2}[-.:\/]\d{1,2}$/.test(tail))
+    && !/\d{3}/.test(text.slice(letters[0].index, last.index)) && side === 'after';
+  if (bracket && !/^[\d .\/:,;-]*\p{L}/u.test(text)) return '';
+  if (bracket || after) {
+    F.whole++;
+    const [x, y] = side === 'after' ? [b, t.length] : [0, a];
+    if (digitsIn(x, y) !== digitsIn(Math.max(i, x), Math.min(i + q.length, y))) return `quotes "${q}", leaving a digit of the note "${open}${text}"`;
+  }
+  const short = !bracket && side === 'after' && text.match(/^(\d{1,2}(?:[-\/:]\d{1,2})*) +\p{L}/u);
+  if (short) {
+    F.named++;
+    if (r.near !== short[1]) return `quotes "${q}" and names "${r.near}", not "${short[1]}" before it`;
+  }
+  return '';
 }
 
 // ── 1. One number: its tel: link and what 'Will dial' shows (and, for the trusted contact seeded in
@@ -241,7 +366,57 @@ const VALID = [
   ['0011 44 7700 900123', 'tel:0011447700900123', '0011 44 7700 900123'],
   // Digits and formatting only are dialled as written, all of them: 'Will dial' shows them
   ['416 555 0199 2041', 'tel:41655501992041', '416 555 0199 2041'],
-  ['416-555-0199 9-5', 'tel:416555019995', '416-555-0199 9-5'],
+  ['416-555-0199 9 - 5', 'tel:416555019995', '416-555-0199 9 - 5'],
+  // Round 10: more ways of writing an extension. After the word '.', 'no.', 'no' or '#', and ':' or
+  // '-'; a '.' after its digits; all of it in brackets; an 'x' after a group of 3 or more digits.
+  ['416-555-0199 ext-2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 ext\u20122041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 Ext #: 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 Ext. #: 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 EXT#2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 ext no. 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 ext no 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 ext. no. 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 ext. - 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 extension: 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 ext. 2041.', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199,2041.', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 (ext. 2041)', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416 555 0199 (ext 2041)', 'tel:4165550199,2041', '416 555 0199, then extension 2041'],
+  ['416-555-0199 ( Ext. 2041 )', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 (x2041)', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199(x 2041)', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416 555 0199x2041', 'tel:4165550199,2041', '416 555 0199, then extension 2041'],
+  ['416 555 0199 x 2041', 'tel:4165550199,2041', '416 555 0199, then extension 2041'],
+  ['555-0199 x22', 'tel:5550199,22', '555-0199, then extension 22'],
+  ['(416) 555-0199 X.2041', 'tel:4165550199,2041', '(416) 555-0199, then extension 2041'],
+  ['416-555-0199, x 22', 'tel:4165550199,22', '416-555-0199, then extension 22'],
+  ['06 12 34 56 78 ext 12', 'tel:0612345678,12', '06 12 34 56 78, then extension 12'],
+  // 'Will dial' leaves out a ' ', '-' or '.' written just before the extension
+  ['416-555-0199 - ext 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 -ext2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199. ext 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  ['416-555-0199 - , 2041', 'tel:4165550199,2041', '416-555-0199, then extension 2041'],
+  // '/' once, after at most 6 digits, before 3 or more
+  ['+49 30/1234567', 'tel:+49301234567', '+49 30/1234567'],
+  ['0221/123456', 'tel:0221123456', '0221/123456'],
+  ['+43 664/1234567', 'tel:+436641234567', '+43 664/1234567'],
+  ['+36 30/123-4567', 'tel:+36301234567', '+36 30/123-4567'],
+  ['0800/111 0 111', 'tel:08001110111', '0800/111 0 111'],
+  // Digits of other scripts are dialled as 0-9 and shown as written: Arabic-Indic, Persian,
+  // Devanagari, Bengali, Thai, and Adlam (two UTF-16 units each)
+  ['\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669', 'tel:4165550199', '\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669'],
+  ['\u06f4\u06f1\u06f6 \u06f5\u06f5\u06f5 \u06f0\u06f1\u06f9\u06f9', 'tel:4165550199', '\u06f4\u06f1\u06f6 \u06f5\u06f5\u06f5 \u06f0\u06f1\u06f9\u06f9'],
+  ['\u096a\u0967\u096c \u096b\u096b\u096b \u0966\u0967\u096f\u096f', 'tel:4165550199', '\u096a\u0967\u096c \u096b\u096b\u096b \u0966\u0967\u096f\u096f'],
+  ['\u09ea\u09e7\u09ec-\u09eb\u09eb\u09eb-\u09e6\u09e7\u09ef\u09ef', 'tel:4165550199', '\u09ea\u09e7\u09ec-\u09eb\u09eb\u09eb-\u09e6\u09e7\u09ef\u09ef'],
+  ['\u0e54\u0e51\u0e56 \u0e55\u0e55\u0e55 \u0e50\u0e51\u0e59\u0e59', 'tel:4165550199', '\u0e54\u0e51\u0e56 \u0e55\u0e55\u0e55 \u0e50\u0e51\u0e59\u0e59'],
+  ['\u{1e954}\u{1e951}\u{1e956} 555 \u{1e950}\u{1e951}\u{1e959}\u{1e959}', 'tel:4165550199', '\u{1e954}\u{1e951}\u{1e956} 555 \u{1e950}\u{1e951}\u{1e959}\u{1e959}'],
+  ['\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669 ext \u0662\u0660\u0664\u0661', 'tel:4165550199,2041', '\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669, then extension \u0662\u0660\u0664\u0661'],
+  ['+\u0664\u0664 (\u0660)\u0662\u0660 \u0667\u0669\u0664\u0666 \u0660\u0669\u0665\u0668', 'tel:+442079460958', '+\u0664\u0664 \u0662\u0660 \u0667\u0669\u0664\u0666 \u0660\u0669\u0665\u0668'],
+  // A Japanese keyboard's long-vowel mark between two digits, as written and half-width, is a dash
+  ['03\u30fc1234\u30fc5678', 'tel:0312345678', '03-1234-5678'],
+  ['090\u30fc1234\u30fc5678', 'tel:09012345678', '090-1234-5678'],
+  ['03\uff701234\uff705678', 'tel:0312345678', '03-1234-5678'],
 ];
 {
   const wrong = VALID.filter(([raw, href, shown]) => phone.telHref(raw) !== href || phone.showDial(raw) !== shown || !phone.canDial(raw) || phone.dialProblem(raw) !== '')
@@ -252,11 +427,14 @@ const VALID = [
 }
 
 // ── 2. Not one number: nothing is dialled, and Settings says what to change, the first that
-// applies: words or letters (quoting the first part that is not a number, as written, and, where
-// the letters may be the number's own, how to type them), two numbers, too long, too short, or
+// applies: a note (quoting the first part that is not a number, as written, without the number's
+// digits and with its own; naming a short group before it that may go with it; where the letters
+// may be the number's own, how to type them; where an 'x' may be meant as an extension, to write
+// ext), an extension that can't be read, two numbers, a group like hours, too long, too short, or
 // anything else.
 const INVALID = [
-  // [as written, the message: a kind, or for letters [the part quoted, the keypad sentence or not]]
+  // [as written, the message: a kind; 'hours:<group>'; or for a note [the part quoted, the keypad
+  // sentence or not, the group named with it, the extension sentence or not]]
   ['Mum 0412 345 678', ['Mum', false]],
   ['Mum: 0412 345 678', ['Mum', false]],
   ['0412 345 678 Mum', ['Mum', false]],
@@ -264,7 +442,6 @@ const INVALID = [
   ['020 7946 0958 Harley St', ['Harley St', false]],
   ['416-555-0199 (Mon-Fri 9-5)', ['(Mon-Fri 9-5)', false]],
   ['0412 345 678 (mobile), 02 9876 5432', ['(mobile)', false]],
-  ['116 123 9 til 5', ['til', false]],
   ['9am-5pm 416 555 0199', ['9am-5pm', false]],
   ['416 555 0199 24hrs', ['24hrs', false]],
   ['Call or text 988, 24/7', ['Call or text', false]],
@@ -272,7 +449,7 @@ const INVALID = [
   ['+1 416 555 0199 ext 2041 reception', ['reception', false]],
   ['416 555 0199 ext', ['ext', false]],
   ['416 555 0199 ext.', ['ext.', false]],
-  ['Mum, 2 rings 0412 345 678', ['Mum', false]],
+  ['Mum, 2 rings 0412 345 678', ['Mum, 2 rings', false]],
   ['0412 345 678 9am to 5pm', ['9am to 5pm', false]],
   ['tel:+14165550199', ['tel', false]],
   ['Mum:0412 345 678', ['Mum', false]],
@@ -285,8 +462,109 @@ const INVALID = [
   ['0800LIFELINE', ['LIFELINE', true]],
   ['13YARN', ['13YARN', true]],
   ['1-800-273-TALK (8255)', ['TALK', true]],
+  ['1 800 273 TALK (8255)', ['TALK', true]],
   ['0412\u00a0345\u00a0678\u00a0Mum', ['Mum', false]],
-  ['Mum / Dad 416 555 0199 / 647 555 0123', ['Mum', false]],
+  ['Mum / Dad 416 555 0199 / 647 555 0123', ['Mum / Dad', false]],
+  // Round 10 (r10-01). A bare 'x' marks an extension only after a group of 3 or more digits; any
+  // other is a note, quoted with all of its word, and, where it looks like the start of an
+  // extension (a space before it, or 3 digits after it), with how to write one.
+  ['416-555-0199 24x7', ['24x7', false]],
+  ['1800-599-0019 24x7', ['24x7', false]],
+  ['14416 24x7', ['24x7', false]],
+  ['+91 98765 43210 24x7', ['24x7', false]],
+  ['0800 123 4567 7x24', ['7x24', false]],
+  ['416-555-0199 24X7', ['24X7', false]],
+  ['416-555-0199 - 24x7', ['24x7', false]],
+  ['416-555-0199  24x7', ['24x7', false]],
+  ['416-555-0199 7x24', ['7x24', false]],
+  ['416-555-0199 24 x 7', ['x 7', false, '24', true]],
+  ['416-555-0199 - 24 x 7', ['x 7', false, '24', true]],
+  ['416-555-0199 7 x 24', ['x 24', false, '7', true]],
+  ['416-555-0199 24x365', ['24x365', false, '', true]],
+  ['06 12 34 56 78 x12', ['x12', false, '78', true]],
+  ['416-555-0199 -x2041', ['x2041', false, '', true]],
+  ['416-555-0199 24/7 x2041', ['x2041', false, '24/7', true]],
+  ['(416)x2041', ['x2041', false, '', true]],
+  // '/': fewer than 3 digits after it is a note; after more than 6 digits, or a second one, two numbers.
+  ['416-555-0199 24/7', ['24/7', false]],
+  ['416-555-0199 7/24', ['7/24', false]],
+  ['988, 24/7', ['24/7', false]],
+  ['116 123 (24/7)', ['(24/7)', false]],
+  ['416-555-0199,24/7', ['24/7', false]],
+  ['416 555 0199 24/7 ext 2041', ['24/7', false]],
+  ['(06/20) 123 4567', ['(06/20)', false]],
+  ['04 72/12 34 56', ['72/12', false]],
+  ['416 555 0199/0200', 'two'],
+  ['416 555 0199/2041', 'two'],
+  ['06-30/123/4567', 'two'],
+  // A first or last group like hours beside another group: asked about, with the person's own group.
+  ['416-555-0199 9-5', 'hours:9-5'],
+  ['9-5 416 555 0199', 'hours:9-5'],
+  ['416-555-0199 24-7', 'hours:24-7'],
+  ['416-555-0199 10-6', 'hours:10-6'],
+  ['416-555-0199 9.5', 'hours:9.5'],
+  ['+7 495 123 12-12', 'hours:12-12'],
+  ['416-555-0199 9-5 ext 2041', 'hours:9-5'],
+  ['416-555-0199 9-5,2041', 'hours:9-5'],
+  ['09-17 020 7946 0958', 'hours:09-17'],
+  ['416 555 0199 647 555 0123 9-5', 'hours:9-5'],
+  // The quoted part is the note as written: never the number's digits, and none of its own that can
+  // be told apart: inside the bracket it is in, with digits after its words, after a ',', ';', ':' or
+  // '/' that joins it, a short group before it named.
+  ['0412 345 678 after 6', ['after 6', false]],
+  ['0412 345 678 after 18:00', ['after 18:00', false]],
+  ['0412 345 678 open 24/7', ['open 24/7', false]],
+  ['116 123 24 hours', ['hours', false, '24']],
+  ['988 press 1', ['press 1', false]],
+  ['988 \u2013 press 1 for veterans', ['press 1 for veterans', false]],
+  ['116 123 (24 hours)', ['(24 hours)', false]],
+  ['0412 345 678 2 days a week', ['days a week', false, '2']],
+  ['116 123 9 til 5', ['til 5', false, '9']],
+  ['0412 345 678 Mon 9-5', ['Mon 9-5', false]],
+  ['0412 345 678 bis 22 Uhr', ['bis 22 Uhr', false]],
+  ['Room 112 - 0412 345 678', ['Room', false]],
+  ['Suite 911 416 555 0199', ['Suite', false]],
+  ['0412 345 678 room 911', ['room', false]],
+  ['13 11 14 1 for counselling', ['for counselling', false, '1']],
+  ['24/7 helpline: 116 123', ['helpline', false, '24/7']],
+  ['24 hour line 13 11 14', ['hour line', false, '24']],
+  ['0900-1700 hrs 116 123', ['hrs', false]],
+  ['9 to 5 416 555 0199', ['to', false, '9']],
+  ['(2 rings)', ['(2 rings)', false]],
+  ['(5 mins)', ['(5 mins)', false]],
+  ['741741 (9 - 5pm)', ['(9 - 5pm)', false]],
+  ['116 123 (10 to 10pm)', ['(10 to 10pm)', false]],
+  ['(1 for English)', ['(1 for English)', false]],
+  ['416-555-0199 (24 hrs)', ['(24 hrs)', false]],
+  ['416 555 0199 (9:00-17:00 Mon-Fri)', ['(9:00-17:00 Mon-Fri)', false]],
+  ['(24 hours) 116 123', ['(24 hours)', false]],
+  ['416 555 0199 (ext 2041 Sam)', ['Sam', false]],
+  ['416-555-0199(cell)', ['(cell)', false]],
+  ['416-555-0199(24hrs)', ['(24hrs)', false]],
+  ['0412345678,mobile', ['mobile', false]],
+  ['0412345678,MOBILE', ['MOBILE', false]],
+  ['416-555-0199;Sam', ['Sam', false]],
+  ['+44 20 7946 0958;home', ['home', false]],
+  ['0412 345 678,mob', ['mob', false]],
+  ['+14165550199;ext=2041', ['ext=2041', false]],
+  ['416-555-0199/Sam', ['Sam', false]],
+  ['0412345678:mobile', ['mobile', false]],
+  ['416-555-0199,2041(Sam)', ['(Sam)', false]],
+  ['1-800-(273)-talk', ['talk', true]],
+  ['1 800 (273) talk', ['talk', true]],
+  ['(800)FLOWERS', ['FLOWERS', true]],
+  ['\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669 \u0662\u0664 hours', ['hours', false, '\u0662\u0664']],
+  // An extension that can't be read: something after it, a second one, a ',' after it, a space in it.
+  ['416-555-0199 ext 2041 24/7', 'ext'],
+  ['416-555-0199 ext. 2041/2042', 'ext'],
+  ['416 555 0199 ext 2041 ext 2042', 'ext'],
+  ['416 555 0199 ext 2,,1,', 'ext'],
+  ['416 555 0199 ext 20 41', 'ext'],
+  ['416 555 0199 x 22 24/7', 'ext'],
+  ['416-555-0199 (ext. 2041) 9', 'ext'],
+  ['416-555-0199 (ext. 2041).', 'ext'],
+  ['416-555-0199,2041,', 'ext'],
+  ['416-555-0199,2041#', 'ext'],
   ['030 / 1234567', 'two'],
   ['030/ 1234567', 'two'],
   ['030 /1234567', 'two'],
@@ -298,7 +576,6 @@ const INVALID = [
   ['416-555-0199,2041 (416 555 0123)', 'two'],
   ['0412 345 678 & 02 9876 5432', 'two'],
   ['0412 345 678 | 02 9876 5432', 'two'],
-  ['988, 24/7', 'two'],
   ['416 555 0199 / 647 555 0123 4567 8901', 'two'],
   ['416 555 0199 647 555 0123', 'long'],
   ['0412 345 678 02 9876 5432', 'long'],
@@ -318,13 +595,7 @@ const INVALID = [
   ['#988', 'other'],
   ['988 #2041', 'other'],
   ['*67 416 555 0199', 'other'],
-  ['416 555 0199 ext 2041 24/7', 'other'],
-  ['416 555 0199 ext 20 41', 'other'],
-  ['416-555-0199,2041,', 'other'],
   ['416-555-0199,', 'other'],
-  ['416 555 0199 (ext 2041)', 'other'],
-  ['116 123 (24/7)', 'other'],
-  ['(06/20) 123 4567', 'other'],
   ['((416)) 555 0199', 'other'],
   ['(416 555 0199', 'other'],
   ['416) 555 0199', 'other'],
@@ -335,12 +606,13 @@ const INVALID = [
   ['416:555:0199', 'other'],
   ['416/-555-0199', 'other'],
   ['416 555 0199 24*7', 'other'],
-  ['\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669', 'other'],
+  ['416 555 0199 24\u00d77', 'other'],
 ];
+const messageFor = kind => (Array.isArray(kind) ? noteMessage(...kind) : kind.startsWith('hours:') ? hoursMessage(kind.slice(6)) : MESSAGES[kind]);
 {
   const wrong = [];
   for (const [raw, kind] of INVALID) {
-    const want = Array.isArray(kind) ? lettersMessage(...kind) : MESSAGES[kind];
+    const want = messageFor(kind);
     const r = phone.readDial(raw);
     if (!r || r.ok || phone.dialProblem(raw) !== want || phone.canDial(raw) || phone.telHref(raw) !== '' || phone.showDial(raw) !== '') {
       wrong.push(`${JSON.stringify(raw)} -> ${phone.telHref(raw) || 'no link'}, "${phone.dialProblem(raw)}", not "${want}"`);
@@ -349,6 +621,44 @@ const INVALID = [
   check(`each of ${INVALID.length} inputs that are not one number is not dialled, and Settings says the first thing to change that applies`, wrong.length === 0, wrong.join('; '));
   check("the trusted contact seeded in the app's tests, '+1 (416) 555-0199 ext. 2041', is one number",
     phone.telHref('+1 (416) 555-0199 ext. 2041') === 'tel:+14165550199,2041' && phone.showDial('+1 (416) 555-0199 ext. 2041') === '+1 (416) 555-0199, then extension 2041');
+  // Doing what the message says ends at the number meant. Taking out the quoted part (and the
+  // group it names with it), writing 'ext' for an 'x' that is an extension, and taking out or
+  // writing with a space a group like hours: each step leaves one number, or the next thing to
+  // change, and never dials a note's digits.
+  const esc = x => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  const steps = [
+    // [as written, what is done: 'out' (the note goes) or 'ext' (the x is an extension) or 'space' (the hours group is the number's), the tel: link at the end]
+    ['416-555-0199 24x7', 'out', 'tel:4165550199'], ['416-555-0199 24 x 7', 'out', 'tel:4165550199'], ['416-555-0199 7 x 24', 'out', 'tel:4165550199'],
+    ['06 12 34 56 78 x12', 'ext', 'tel:0612345678,12'], ['416-555-0199 -x2041', 'ext', 'tel:4165550199,2041'], ['416-555-0199 24x365', 'out', 'tel:4165550199'],
+    ['0412 345 678 after 6', 'out', 'tel:0412345678'], ['116 123 24 hours', 'out', 'tel:116123'], ['988 press 1', 'out', 'tel:988'],
+    ['116 123 (24 hours)', 'out', 'tel:116123'], ['0412 345 678 2 days a week', 'out', 'tel:0412345678'], ['116 123 9 til 5', 'out', 'tel:116123'],
+    ['0412 345 678 Mon 9-5', 'out', 'tel:0412345678'], ['13 11 14 1 for counselling', 'out', 'tel:131114'], ['416-555-0199(cell)', 'out', 'tel:4165550199'],
+    ['+44 20 7946 0958;home', 'out', 'tel:+442079460958'], ['0412 345 678,mob', 'out', 'tel:0412345678'], ['416-555-0199,2041(Sam)', 'out', 'tel:4165550199,2041'],
+    ['416-555-0199 (24 hrs)', 'out', 'tel:4165550199'], ['741741 (9 - 5pm)', 'out', 'tel:741741'], ['(2 rings) 0412 345 678', 'out', 'tel:0412345678'],
+    ['416-555-0199 24/7', 'out', 'tel:4165550199'], ['416 555 0199 24/7 ext 2041', 'out', 'tel:4165550199,2041'], ['24/7 helpline: 116 123', 'out', 'tel:116123'],
+    ['416-555-0199 9-5', 'out', 'tel:4165550199'], ['9-5 416 555 0199', 'out', 'tel:4165550199'], ['+7 495 123 12-12', 'space', 'tel:+74951231212'],
+    ['416-555-0199 Mon 9-5 Sat', 'out', 'tel:4165550199']
+  ];
+  const went = [];
+  for (const [raw, how, end] of steps) {
+    let field = norm(raw);
+    const path = [field];
+    for (let n = 0; n < 4 && !phone.canDial(field); n++) {
+      const r = phone.readDial(field);
+      if (r.problem === 'note' && how === 'ext' && r.x) field = field.replace(r.part, r.part.replace(/^x/i, 'ext'));
+      else if (r.problem === 'note') {
+        field = field.replace(r.part, '');
+        if (r.near) field = field.replace(new RegExp(`(^| )${esc(r.near)}(?= |$)`), '$1');
+      } else if (r.problem === 'hours') field = field.replace(r.part, how === 'space' ? r.part.replace(/[-.]/, ' ') : '');
+      // ('Use only digits, spaces, dashes and brackets': a ',' or ':' left at either end goes.)
+      else if (r.problem === 'other') field = field.replace(/^[,;:\/ ]+|[,;:\/ ]+$/g, '');
+      else break;
+      field = field.replace(/ +/g, ' ').trim();
+      path.push(field);
+    }
+    if (phone.telHref(field) !== end) went.push(`${path.map(f => JSON.stringify(f)).join(' -> ')} dials ${phone.telHref(field) || 'nothing'}, not ${end}`);
+  }
+  check(`doing what Settings says, step by step, takes each of ${steps.length} fields with a note, an 'x' or hours to the number meant`, went.length === 0, went.join('; '));
 }
 
 // ── 3. The old generator of every way of writing a person's mobile and landline in 31 countries,
@@ -486,20 +796,34 @@ function* variants() {
 // What the contract dials for a plain form: '+' if written, then every digit written, but the 0 of
 // a '(0)' after '+' or '00'.
 const dialledAsWritten = w => (/^\(?\+/.test(w) ? '+' : '') + (/^(?:\+|00)/.test(w) ? w.replace(/\(0\)/, '') : w).replace(/\D/g, '');
+// Round 10 refuses a few of them, and says why: a first or last group like hours ('+7 495 123
+// 12-12', '06-20 123 4567'), a '/' with fewer than 3 digits after it ('06/20 123 4567'), an 'x' after
+// a group of fewer than 3 digits ('06 12 34 56 78 x12'). [problem, the part quoted or asked about], or null.
+function refused10(w, note) {
+  if (/^ x/.test(note) && !/\d{3}$/.test(w)) return ['note', note.trim()];
+  const slash = w.split(' ').find(x => /\d\/\d{1,2}(?!\d)/.test(x));
+  if (slash) return ['note', slash];
+  const g = hoursIn(w);
+  return g ? ['hours', g] : null;
+}
 {
   const wrong = [];
-  let n = 0;
+  let n = 0, no = 0;
   for (const [w] of FORMS) {
     for (const [note, ext] of [['', ''], ...V_EXTS]) {
       n++;
       const r = phone.readDial(w + note);
-      if (!r || !r.ok || r.number !== dialledAsWritten(w) || r.ext !== ext || phone.telHref(w + note) !== `tel:${dialledAsWritten(w)}${ext ? ',' + ext : ''}`) {
+      const not = refused10(w, note);
+      if (not) {
+        no++;
+        if (!r || r.ok || r.problem !== not[0] || r.part !== not[1]) wrong.push(`${JSON.stringify(w + note)} -> ${phone.telHref(w + note) || phone.dialProblem(w + note)}, not refused for "${not[1]}"`);
+      } else if (!r || !r.ok || r.number !== dialledAsWritten(w) || r.ext !== ext || phone.telHref(w + note) !== `tel:${dialledAsWritten(w)}${ext ? ',' + ext : ''}`) {
         wrong.push(`${JSON.stringify(w + note)} -> ${phone.telHref(w + note) || phone.dialProblem(w + note)}, not tel:${dialledAsWritten(w)}${ext ? ',' + ext : ''}`);
       }
     }
   }
-  check(`each of the old generator's ${FORMS.length} ways of writing a mobile or landline in ${PLACES.length} countries or a helpline, alone and with an extension in ${V_EXTS.length} forms (${n} inputs), dials '+' (where written) and exactly the digits written, but a '(0)' after '+' or '00'`,
-    wrong.length === 0 && FORMS.length > 6000, `${wrong.length} wrong: ${wrong.slice(0, 15).join('; ')}`);
+  check(`each of the old generator's ${FORMS.length} ways of writing a mobile or landline in ${PLACES.length} countries or a helpline, alone and with an extension in ${V_EXTS.length} forms (${n} inputs), dials '+' (where written) and exactly the digits written, but a '(0)' after '+' or '00'; the ${no} that round 10 refuses (a group like hours, a '/' before fewer than 3 digits, an 'x' after fewer than 3) say why`,
+    wrong.length === 0 && FORMS.length > 6000 && no < n / 4, wrong.length ? `${wrong.length} wrong: ${wrong.slice(0, 15).join('; ')}` : '');
 }
 
 // ── 4. Every other input: not dialled, or dialled with exactly the digits written.
@@ -578,10 +902,17 @@ function slashForm(raw, country) {
   g[at] = '/';
   return g.join('');
 }
-const SLASH = [...new Set([...SLASH_GIVEN, ...FORMS.map(([w, c]) => slashForm(w, c)).filter(Boolean)])];
+// Round 10 keeps those with at most 6 digits before the '/' and 3 or more straight after it, and
+// refuses the rest: a note for fewer than 3 after it ('04 72/12 34 56'), two numbers otherwise.
+const SLASH_ALL = [...new Set([...SLASH_GIVEN, ...FORMS.map(([w, c]) => slashForm(w, c)).filter(Boolean)])];
+const SLASH = SLASH_ALL.filter(w => slashOk(w) && !hoursIn(w));
 {
   const wrong = SLASH.filter(w => phone.telHref(w) !== `tel:${dialledAsWritten(w)}`).map(w => `${JSON.stringify(w)} -> ${phone.telHref(w) || phone.dialProblem(w)}`);
-  check(`each of ${SLASH.length} numbers with a '/' between two of their digits ('06-30/123-4567', '030/1234567') dials every digit written`, wrong.length === 0 && SLASH.length > 80, wrong.slice(0, 15).join('; '));
+  check(`each of ${SLASH.length} numbers with a '/' between two of their digits, after at most 6 and before 3 or more ('06-30/123-4567', '030/1234567', '+43 664/1234567'), dials every digit written`, wrong.length === 0 && SLASH.length > 80, wrong.slice(0, 15).join('; '));
+  const out = [...new Set([...SLASH_ALL, '04 72/12 34 56', '0412 9876/5432', '030/12 34 56', '7/24', '416 555/0199/0200', '06-30/123/4567', '416/555 0199/0200'])]
+    .filter(w => !SLASH.includes(w) && !hoursIn(w));
+  const kept = out.filter(w => phone.canDial(w) || phone.readDial(w).problem !== (/\d\/\d{1,2}(?!\d)/.test(w) ? 'note' : 'two')).map(w => `${JSON.stringify(w)} -> ${phone.telHref(w) || phone.dialProblem(w)}`);
+  check(`each of ${out.length} others ('04 72/12 34 56', '0412 9876/5432', '06-30/123/4567') is not dialled: a note for fewer than 3 digits after the '/', two numbers for more than 6 before it or a second '/'`, kept.length === 0 && out.length >= 7, kept.slice(0, 15).join('; '));
 }
 
 // The base numbers: every input of the old corpus and of the reports that is one number, and an
@@ -594,7 +925,7 @@ const WITH_EXT = FORMS.flatMap(([w, c]) => [['', ''], ...V_EXTS].map(([e]) => [w
 let step = Math.floor(WITH_EXT.length / 3000);
 while ([2, 3, 5, 7].some(p => step % p === 0)) step--;
 const SAMPLE = WITH_EXT.filter((_, k) => k % step === 0);
-const BASES = [...new Set([...plainOnes, ...SAMPLE.map(([w]) => w), ...V_HELPLINES])];
+const BASES = [...new Set([...plainOnes, ...SAMPLE.map(([w]) => w).filter(w => byHand(w).ok), ...V_HELPLINES])];
 // Sampling by shape: each group of digits by its length, whether it starts with 0 ('z') or could be
 // an hour ('h'); words; the marks between. Each sampled note meets the next few classes in turn, a
 // different member each time: every note meets every kind of number, in the same order each run.
@@ -628,7 +959,7 @@ function sampler(bases) {
 
 const FAMILIES = {
   corpus: 'every input of the old corpus',
-  issues: 'every input in the round-8 and round-9 issue files',
+  issues: 'every input in the round-8, round-9 and round-10 issue files',
   variants: "all of the old generator's inputs: each number with every note after it, every note before it, and a second number after it",
   1: 'a note after the number, with every joiner (every base)',
   '1h': 'opening hours built from parts (days, a start, a joiner, an end) after the number',
@@ -650,16 +981,16 @@ function runAll() {
   for (const raw of variants()) verify('variants', raw);
   // 1, 2 and 4 on every base.
   for (const P of BASES) {
-    for (const [open, close] of AFTER) for (const n of [...HAND, ...EXTS]) verify(1, P + open + n + close);
-    for (const n of COMMA_EXTS) verify(1, P + n);
-    for (const n of [',2041 Sam', ', 2041 front desk', ' ext 2041 reception', ' x2041 (Sam)']) verify(2, P + n);
-    for (const n of [...HAND, '06-20', '(06-20)', '06-22', '07-23', '09-17', '(09-17)', '08-20']) verify(4, n + ' ' + P);
-    for (const n of LEADS) for (const j of [' - ', ' \u2013 ', ' \u2014 ']) verify(4, n + j + P);
+    for (const [open, close] of AFTER) for (const n of [...HAND, ...EXTS]) verify(1, P + open + n + close, [P, 'after', n, open]);
+    for (const n of COMMA_EXTS) verify(1, P + n, [P, 'after', '', '']);
+    for (const n of [',2041 Sam', ', 2041 front desk', ' ext 2041 reception', ' x2041 (Sam)']) verify(2, P + n, [P, 'after', '', '']);
+    for (const n of [...HAND, '06-20', '(06-20)', '06-22', '07-23', '09-17', '(09-17)', '08-20']) verify(4, n + ' ' + P, [P, 'before', n, '']);
+    for (const n of LEADS) for (const j of [' - ', ' \u2013 ', ' \u2014 ']) verify(4, n + j + P, [P, 'before', n, '']);
   }
   // Sampled notes after the number.
   const after = (id, notes, count) => {
     const take = sampler(BASES);
-    for (const text of notes) for (const [open, close] of AFTER) for (const base of take(count)) verify(id, base + open + text + close);
+    for (const text of notes) for (const [open, close] of AFTER) for (const base of take(count)) verify(id, base + open + text + close, [base, 'after', text, open]);
   };
   after('1h', RANGES, 10);
   after('1c', COUNTS, 700);
@@ -669,7 +1000,7 @@ function runAll() {
   const extThen = (notes, count) => {
     const take = sampler(BASES);
     for (const text of notes) for (const e of [',2041', ', 2041', ';2041']) for (const [open, close] of [[' ', ''], [' (', ')'], [' \u00b7 ', '']]) {
-      for (const base of take(count)) verify('2n', base + e + open + text + close);
+      for (const base of take(count)) verify('2n', base + e + open + text + close, [base, 'after', '', '']);
     }
   };
   extThen(HAND, 60);
@@ -690,17 +1021,17 @@ function runAll() {
     const own = byCountry.get(places[k % places.length]);
     const others = [1, 2, 3, 4].map(j => byCountry.get(places[(k + j * 7) % places.length]));
     const qs = [own[(k * 7) % own.length], own[(k * 13 + 3) % own.length], ...others.map((l, j) => l[(k * 11 + j * 5) % l.length]), NA1[k % NA1.length], HELP[k % HELP.length]];
-    for (const q of qs) for (const sep of SEPS) verify(3, P + sep + q + (sep === ' (' ? ')' : ''));
+    for (const q of qs) for (const sep of SEPS) verify(3, P + sep + q + (sep === ' (' ? ')' : ''), [P, 'after', '', '']);
     for (const e of [',2041', ', 2041', ';2041']) {
       for (const [j, close] of [[' (', ')'], [' \u00b7 ', ''], [' / ', ''], [' or ', ''], [', ', ''], ['\n', ''], [' ', '']]) {
-        for (const q of [qs[0], qs[2 + (k % 4)], NA1[(k + 1) % NA1.length]]) verify('2s', P + e + j + q + close);
+        for (const q of [qs[0], qs[2 + (k % 4)], NA1[(k + 1) % NA1.length]]) verify('2s', P + e + j + q + close, [P, 'after', '', '']);
       }
     }
   });
   // Sampled notes before the number.
   const before = (notes, count, joins = BEFORE) => {
     const take = sampler(BASES);
-    for (const text of notes) for (const [open, close] of joins) for (const base of take(count)) verify('4h', open + text + close + base);
+    for (const text of notes) for (const [open, close] of joins) for (const base of take(count)) verify('4h', open + text + close + base, [base, 'before', text, open]);
   };
   before(RANGES, 8);
   before([...COUNTS, ...ROUND], 300);
@@ -708,19 +1039,35 @@ function runAll() {
   before(HOURS, 300, BEFORE.slice(1));
   // A '/' inside the number, with notes and second numbers.
   const takeS = sampler(SLASH);
-  for (const n of HAND) for (const [open, close] of AFTER) for (const base of takeS(12)) verify(5, base + open + n + close);
-  for (const n of HAND) for (const base of takeS(12)) verify(5, n + ' ' + base);
-  for (const r of RANGES) for (const base of takeS(1)) verify(5, base + ' ' + r);
-  for (const base of SLASH) for (const q of [NA1[0], '0412 345 678']) for (const sep of [' / ', ' or ', ', ', ' (']) verify(5, base + sep + q + (sep === ' (' ? ')' : ''));
+  for (const n of HAND) for (const [open, close] of AFTER) for (const base of takeS(12)) verify(5, base + open + n + close, [base, 'after', n, open]);
+  for (const n of HAND) for (const base of takeS(12)) verify(5, n + ' ' + base, [base, 'before', n, '']);
+  for (const r of RANGES) for (const base of takeS(1)) verify(5, base + ' ' + r, [base, 'after', r, ' ']);
+  for (const base of SLASH) for (const q of [NA1[0], '0412 345 678']) for (const sep of [' / ', ' or ', ', ', ' (']) verify(5, base + sep + q + (sep === ' (' ? ')' : ''), [base, 'after', '', '']);
 }
 
+// Saved values are not changed: whatever an earlier version saved, Settings and Get help read it
+// without an error, each function agreeing with readDial (a link and 'Will dial' for a number,
+// what to change for anything else).
+{
+  const bad = [];
+  for (const raw of [...CORPUS, ...ISSUES, ...VALID.map(([raw]) => raw), ...INVALID.map(([raw]) => raw)]) {
+    try {
+      const r = phone.readDial(raw), href = phone.telHref(raw), shown = phone.showDial(raw), says = phone.dialProblem(raw);
+      if (r && r.ok ? !href || !shown || says : href || shown || (r ? !says : says)) bad.push(JSON.stringify(raw));
+    } catch (e) {
+      bad.push(`${JSON.stringify(raw)} throws ${e.message}`);
+    }
+  }
+  check(`each of the old corpus's and the reports' ${CORPUS.length + ISSUES.length} inputs, as a saved value, reads without an error: a link and 'Will dial', or what to change`, bad.length === 0, bad.slice(0, 10).join('; '));
+}
 runAll();
 {
   const total = Object.values(fam).reduce((a, f) => a + f.inputs, 0);
   check(`the base numbers: ${BASES.length} (${plainOnes.length} from the corpus and the reports, and every ${step}th of part 3's plain forms with an extension or none), in ${sampler(BASES).classes} shapes`, BASES.length > 3000);
   for (const [id, name] of Object.entries(FAMILIES)) {
-    const f = fam[id] || { inputs: 0, dialled: 0, fails: 0, examples: [] };
-    check(`${id}. ${name}: each is not dialled, or dialled with exactly the digits written, as the contract reads it (${f.inputs} inputs, ${f.dialled} dialled)`,
+    const f = fam[id] || { inputs: 0, dialled: 0, fails: 0, quoted: 0, whole: 0, named: 0, examples: [] };
+    const quoted = f.quoted ? `; of ${f.quoted} with a note quoted, none takes a digit of the number${f.whole ? `, ${f.whole} take all of the note's digits` : ''}${f.named ? `, ${f.named} name the short group before the note` : ''}` : '';
+    check(`${id}. ${name}: each is not dialled, or dialled with exactly the digits written, as the contract reads it (${f.inputs} inputs, ${f.dialled} dialled${quoted})`,
       f.fails === 0 && f.inputs > 0, f.fails ? `${f.fails} wrong: ${f.examples.join('; ')}` : '');
   }
   check(`${total} inputs in ${((Date.now() - started) / 1000).toFixed(0)}s`, true);
@@ -1123,5 +1470,24 @@ function issueInputs() {
     'Room 214 - 0412 345 678', '<room word> <1-4 digits incl. 112/911/999/000/1xx>', '1 800 (273) talk',
     '1-800-(273)-talk', '0800 (123) help', '1 800 (273) Talk', '1 800 (273) TALK', '(800) 273-talk',
     '1 (800) 273-talk', '85258 (211) text',
+    // round 10 (r10-01)
+    '416-555-0199 24x7', '1800-599-0019 24x7', '14416 24x7', '+91 98765 43210 24x7', '0800 123 4567 7x24', '416-555-0199 24 x 7',
+    '416-555-0199 24X7', '416-555-0199 7x24', '416-555-0199 7 x 24', '416-555-0199 - 24x7', '416-555-0199  24x7', '416-555-0199 - 24 x 7',
+    '416-555-0199 24x365', '06 12 34 56 78 x12', '06 12 34 56 78 ext 12', '0199x2041', '0199 x 2041', '555-0199 x22', '(416) 555-0199 X.2041',
+    '123 x 2', '416-555-0199 24/7', '416-555-0199 9-5', '1800-599-0019 24/7', '0412 345 678 after 6', '116 123 24 hours', '988 press 1',
+    '116 123 (24 hours)', '116 123 (24', '0412 345 678 2 days a week', '116 123 9 til 5', '0412 345 678 Mon 9-5', 'Room 112 - 0412 345 678',
+    'Suite 911 416 555 0199', '13 11 14 1 for counselling', '(2 rings)', '(5 mins)', '741741 (9 - 5pm)', '116 123 (10 to 10pm)', '(1 for English)',
+    '0412 345 678 6', '116 123 24', '9881', '416-555-0199(cell)', '0412345678,mobile', '416-555-0199;Sam', '+44 20 7946 0958;home',
+    '0412 345 678,mob', '+14165550199;ext=2041', '416-555-0199/Sam', '0412345678:mobile', '416-555-0199,2041(Sam)', '416-555-0199 (24 hrs)',
+    '+44 20 7946', '0412 345', '416-555-0199 (ext. 2041)', '416-555-0199 ext. 2041.', '416-555-0199 ext 2041 24/7', '416-555-0199 ext. 2041/2042',
+    '416 555 0199 ext 2041 ext 2042', '416 555 0199 ext 2,,1,', '416-555-0199 ( 2041)', '416-555-0199 (2041)', '416-555-0199 ext-2041',
+    '416-555-0199 ext\u20122041', '416-555-0199 Ext #: 2041', '416-555-0199 Ext. #: 2041', '416-555-0199 ext no. 2041', '416-555-0199 -2041',
+    '\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669', '\u06f4\u06f1\u06f6 \u06f5\u06f5\u06f5 \u06f0\u06f1\u06f9\u06f9',
+    '\u096a\u0967\u096c \u096b\u096b\u096b \u0966\u0967\u096f\u096f', '416-555-0199 - ext 2041', '416-555-0199 -x2041', '416-555-0199. ext 2041',
+    '1-800-(273)-talk', '1 800 (273) talk', '03\u30fc1234\u30fc5678', '090\u30fc1234\u30fc5678', '416-555-0199 24/7', '416-555-0199 9-5',
+    '416-555-0199 (24/7)', '416 555 0199 x 22 24/7', '+1 (416) 555-0199 ext. 2041', '1-800-273-TALK (8255)', '0412 345 678 Mon 9-5 Sat',
+    '416-555-0199 (2 rings)', '416-555-0199 (9 - 5pm)', '416-555-0199 (1 for English)', '0412345678,mobile', '416-555-0199 24 x 7 x 365',
+    '030/1234567', '+49 30/1234567', '0221/123456', '+43 664/1234567', '06-30/123-4567', '+36 30/123-4567', '416 555 0199/0200', '24/7 416 555 0199',
+    '7/24', '416-555-0199 7/24', '06-30/123/4567', '416-555-0199 10-6', '416-555-0199 9.5', '9-5 416 555 0199', '416-555-0199 9 - 5',
   ];
 }

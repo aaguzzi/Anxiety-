@@ -50,9 +50,15 @@ const DIAL_SAYS = {
   two: 'This looks like two numbers. Keep one number here.',
   long: 'This is longer than one phone number. Keep one number here.',
   other: "SOS can't call this yet: use only digits, spaces, dashes and brackets, with + at the start.",
+  ext: "SOS can't call this yet: put the extension last, with nothing after it, like 416-555-0199 ext. 2041.",
 };
-const lettersSay = (part, keypad) => `SOS can't call this yet: "${part}" isn't part of a phone number. Keep only the number here; notes such as opening hours can go in the Name field.`
-  + (keypad ? ' If letters are part of the number (1-800-273-TALK), type their keypad digits instead.' : '');
+// A note, quoted, with the short group before it that may go with it ('near'), and what to do if its
+// letters are a keypad's or its 'x' is an extension's.
+const lettersSay = (part, keypad, near = '', x = false) => `SOS can't call this yet: "${part}" isn't part of a phone number${near ? `, and nor is "${near}" if it goes with it` : ''}.`
+  + ' Keep only the number here; notes such as opening hours can go in the Name field.'
+  + (keypad ? ' If letters are part of the number (1-800-273-TALK), type their keypad digits instead.' : '')
+  + (x ? " If it's an extension, write ext before it." : '');
+const hoursSay = g => `SOS can't call this yet: is "${g}" part of the number? If it's opening hours or a note, it can go in the Name field. If it's part of the number, write it with a space: ${g.replace(/[-.]/, ' ')}.`;
 const CANT_CALL = "Your trusted contact's number can't be called from here yet. Fix it in Settings.";
 
 // ── the app
@@ -1162,16 +1168,22 @@ const sosStep = page => page.evaluate(() => {
   for (const [saved, href, said] of [
     // [as saved, tel: link (null: not dialled), 'Will dial: …' or what Settings says]
     ['211 (United Way)', null, lettersSay('(United Way)', false)],
-    ['116 123 (24/7)', null, DIAL_SAYS.other],
+    ['116 123 (24/7)', null, lettersSay('(24/7)', false)],
+    ['416-555-0199 24x7', null, lettersSay('24x7', false)],
+    ['06 12 34 56 78 x12', null, lettersSay('x12', false, '78', true)],
+    ['416-555-0199 9-5', null, hoursSay('9-5')],
+    ['416-555-0199 ext 2041 24/7', null, DIAL_SAYS.ext],
     ['1 800 273 Talk', null, lettersSay('Talk', true)],
     ['Call or text 988, 24/7', null, lettersSay('Call or text', false)],
-    ['13 Park Rd, 0412 345 678', null, lettersSay('Park Rd', false)],
+    ['13 Park Rd, 0412 345 678', null, lettersSay('Park Rd', false, '13')],
     ['0412 345 678, 02 9876 5432', null, DIAL_SAYS.two],
     ['416 555 0199 647 555 0123', null, DIAL_SAYS.long],
     ['011 44 (0)20 7946 0958', 'tel:0114402079460958', 'Will dial: 011 44 (0)20 7946 0958'],
     ['+44 (0)20 7946 0958', 'tel:+442079460958', 'Will dial: +44 20 7946 0958'],
     ['011 482 0123', 'tel:0114820123', 'Will dial: 011 482 0123'],
     ['416-555-0199,,2,1', 'tel:4165550199,,2,1', 'Will dial: 416-555-0199, then extension 2,1'],
+    ['416-555-0199 (ext. 2041)', 'tel:4165550199,2041', 'Will dial: 416-555-0199, then extension 2041'],
+    ['\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669', 'tel:4165550199', 'Will dial: \u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669'],
     ['\uff10\uff14\uff11\uff12\u00a0345\u2011678', 'tel:0412345678', 'Will dial: 0412 345-678'],
     ['', null, ''],
   ]) {
@@ -1188,7 +1200,7 @@ const sosStep = page => page.evaluate(() => {
         const captions = [...o.querySelectorAll('.caption-text')].map(c => c.textContent.trim());
         const links = [...o.querySelectorAll('a[href^="tel:"], a[href^="sms:"]')].map(a => a.getAttribute('href'));
         return { href: card ? card.getAttribute('href') : null, detail: card ? card.querySelector('.support-detail').textContent.trim() : null, captions, links,
-          warned: /can't call this|isn't part of|two numbers|longer than|use only digits|more than a phone number/.test(o.textContent) || !!document.querySelector('#contact-warn') };
+          warned: /can't call this|isn't part of|part of the number|extension last|two numbers|longer than|use only digits|more than a phone number/.test(o.textContent) || !!document.querySelector('#contact-warn') };
       });
       await page.locator('.sos-overlay .support-list, .sos-overlay .caption-text').last().scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${OUT}/s06-gethelp-${saved.replace(/\W+/g, '_') || 'none'}-${k * 100}.png` });
@@ -1242,7 +1254,7 @@ const sosStep = page => page.evaluate(() => {
     }
     const want = [
       { dial: null, warn: lettersSay('(Mon-Fri 9-5)', false), describedBy: 'contact-warn' },
-      { dial: null, warn: lettersSay('Health', false), describedBy: 'contact-warn' },
+      { dial: null, warn: lettersSay('Health', false, '12'), describedBy: 'contact-warn' },
       { dial: null, warn: 'A phone number needs at least 3 digits.', describedBy: 'contact-warn' },
       { dial: 'Will dial: 416-555-0199', warn: null, describedBy: 'contact-dial' },
       { dial: null, warn: null, describedBy: null },
@@ -1254,11 +1266,13 @@ const sosStep = page => page.evaluate(() => {
   }
 
   // ── The card at 320 and 360 wide, at 100% and 200% text: the longest message (letters, with the
-  // keypad sentence) and the longest 'Will dial' (19 digits without a space, then an extension)
+  // keypad sentence), a note named with the group before it and the extension sentence, the hours
+  // question, and the longest 'Will dial' (19 digits without a space, then an extension)
   // inside the card's padding, under the field, none of their words cut off, the page not wider than
   // the screen.
   for (const [w, k] of [[320, 1], [320, 2], [360, 1], [360, 2]]) {
-    for (const [saved, kind] of [['1-800-273-TALK ask for Dr Montgomery-Fitzgerald', 'warn'], ['0011442079460958123,,20412041', 'dial'], ['+1 (416) 555-0199 ext. 2041', 'dial']]) {
+    for (const [saved, kind] of [['1-800-273-TALK ask for Dr Montgomery-Fitzgerald', 'warn'], ['06 12 34 56 78 x12', 'warn'], ['+7 495 123 12-12', 'warn'],
+      ['0011442079460958123,,20412041', 'dial'], ['+1 (416) 555-0199 ext. 2041', 'dial']]) {
       const page = await open(browser, w, 640, errors, { settings: { onboarded: true, contactName: 'Alexandra Montgomery-Fitzgerald', contactPhone: saved } });
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
