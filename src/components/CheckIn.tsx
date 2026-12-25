@@ -5,7 +5,7 @@ import { exercises } from '../data/exercises';
 import ExerciseCard from './ExerciseCard';
 import { Reach988 } from './CrisisLines';
 import SosSpace from './SosSpace';
-import MainAction from './MainAction';
+import MainAction, { MoreBelow } from './MainAction';
 import { NEAR_PX, STEP_AGAIN_MS, tapTime } from '../lib/taps';
 
 interface Props {
@@ -93,6 +93,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   // scroll the person needed to reach the button they tapped (at large text, Continue and the lower
   // answers are further down than the screen), and the next question would open above the screen.
   const wrapRef = useRef<HTMLDivElement>(null);
+  const answersRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     wrapRef.current?.closest('.screen')?.scrollTo(0, 0);
     shownAt.current = performance.now();
@@ -353,7 +354,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
       <div className="q-text">{q.text}</div>
       <div className="q-sub">{q.subtitle}</div>
 
-      <div className="options-stack">
+      <div className="options-stack" ref={answersRef}>
         {q.options.map(opt => (
           <button
             key={opt.id}
@@ -365,6 +366,10 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
           </button>
         ))}
       </div>
+      {/* At large text some answers can be under the tab bar as a question opens, where the screen can
+          end between two of them and the list look finished: the screen then says it goes on, until
+          the last answer is in view (the sign Continue has on the step before). */}
+      <MoreBelow of={answersRef} at={currentQ} />
     </div>
   );
 }

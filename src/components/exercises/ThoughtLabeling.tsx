@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ExerciseProps } from '../../types';
-import CompletionScreen, { useReachedEnd, WaitingButton } from './CompletionScreen';
+import CompletionScreen, { WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
 import AnswerField from './AnswerField';
 
@@ -106,8 +106,31 @@ export function ThoughtLabeling({ onComplete }: ExerciseProps) {
 export function NameTheStory({ onComplete }: ExerciseProps) {
   const [storyName, setStoryName] = useDraft('storyName', '');
   const [practiced, setPracticed] = useState(false);
-  // Its last part (the phrase practised, and what to do with it) is its end.
-  const reachedEnd = useReachedEnd();
+  const story = storyName.trim();
+  const phrase = (
+    <div className="label-box">
+      <div className="label-box-tag">Your practice phrase</div>
+      <div className="label-box-text user-text" style={{ fontSize: 18 }}>
+        "Oh, there goes {/^the\b/i.test(story) ? '' : 'the '}{story.replace(/^The\b/, 'the')} again."
+      </div>
+    </div>
+  );
+
+  // Its closing screen, as the other written exercises have: the phrase practised, and what to do
+  // with it, with Finish held at the bottom or the screen saying it goes on (CompletionScreen, which
+  // counts the practice).
+  if (practiced) {
+    return (
+      <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
+        <span className="completion-icon">📖</span>
+        <div className="completion-title">Nicely done.</div>
+        <div className="completion-phrase">{phrase}</div>
+        <div className="completion-msg">
+          Whenever that story shows up — in an anxious moment, a hard conversation, or lying awake at night — you can simply notice: <em>"There it goes again."</em> No need to argue with it or push it away.
+        </div>
+      </CompletionScreen>
+    );
+  }
 
   return (
     <div>
@@ -136,36 +159,17 @@ export function NameTheStory({ onComplete }: ExerciseProps) {
         />
       </div>
 
-      {storyName.trim() && (
+      {story && (
         <div>
-          <div className="label-box" style={{ marginBottom: 20 }}>
-            <div className="label-box-tag">Your practice phrase</div>
-            <div className="label-box-text user-text" style={{ fontSize: 18 }}>
-              "Oh, there goes {/^the\b/i.test(storyName.trim()) ? '' : 'the '}{storyName.trim().replace(/^The\b/, 'the')} again."
-            </div>
-          </div>
+          <div style={{ marginBottom: 20 }}>{phrase}</div>
 
           <p style={{ fontSize: 14, color: 'var(--text-2)', lineHeight: 1.7, marginBottom: 20 }}>
             Say it out loud a few times. Notice how naming the story changes your relationship to it. You're not the story — you're the one who notices it.
           </p>
 
-          {!practiced ? (
-            <button
-              className="btn btn-primary w-full"
-              onClick={() => { setPracticed(true); reachedEnd(); }}
-            >
-              I practiced the phrase
-            </button>
-          ) : (
-            <div>
-              <div style={{ fontSize: 15, color: 'var(--text-2)', lineHeight: 1.7, marginBottom: 24, padding: '16px 20px', background: 'var(--surface)', borderRadius: 'var(--radius)' }}>
-                Whenever that story shows up — in an anxious moment, a hard conversation, or lying awake at night — you can simply notice: <em>"There it goes again."</em> No need to argue with it or push it away.
-              </div>
-              <button className="btn btn-primary w-full" onClick={onComplete}>
-                Finish
-              </button>
-            </div>
-          )}
+          <button className="btn btn-primary w-full" onClick={() => setPracticed(true)}>
+            I practiced the phrase
+          </button>
         </div>
       )}
     </div>

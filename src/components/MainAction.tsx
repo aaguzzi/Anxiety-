@@ -231,9 +231,18 @@ function things(sc: HTMLElement, skip: Element | null, lines: boolean, boxes: bo
  */
 export function lastWhole(sc: HTMLElement, edge: number, from: number, skip: Element | null = null, also: Element[] = []) {
   const ends = (t: Thing) => t.bottom > edge + 0.5 && t.line && t.top < edge ? lineLetters(t.line.n, t.line)?.bottom ?? t.bottom : t.bottom;
+  const all = things(sc, skip, true);
   let whole = from;
-  for (const b of [...things(sc, skip, true).map(ends), ...also.flatMap(e => [e.getBoundingClientRect().bottom, ink(e, true).bottom, letters(e).bottom])]) {
+  for (const b of [...all.map(ends), ...also.flatMap(e => [e.getBoundingClientRect().bottom, ink(e, true).bottom, letters(e).bottom])]) {
     if (b <= edge + 0.5 && b > whole) whole = b;
+  }
+  // A line whole above the edge whose letters reach a little below its box (an emoji's picture, in a
+  // line no taller than its size: the check-in's answers): where they are whole above the edge too,
+  // to their foot. (Only a line that ends within its own height of that bottom can reach past it.)
+  for (const t of all) {
+    if (!t.line || t.bottom > edge + 0.5 || t.bottom <= whole - (t.bottom - t.top)) continue;
+    const l = lineLetters(t.line.n, t.line);
+    if (l && l.bottom <= edge + 0.5 && l.bottom > whole) whole = l.bottom;
   }
   return whole;
 }
@@ -259,6 +268,115 @@ export function cleanStops(sc: HTMLElement, limit: Element, skip: Element | null
   return { clean, after, before };
 }
 
+// The part of a scroll area a person sees: from its top to its bottom, or to the top of what covers
+// its bottom (a tab's bar: --floor, in px).
+function viewOf(sc: HTMLElement) {
+  const s = sc.getBoundingClientRect();
+  const floor = parseFloat(getComputedStyle(sc).getPropertyValue('--floor')) || 0;
+  const top = s.top + sc.clientTop;
+  return { top, bottom: top + sc.clientHeight - floor, floor };
+}
+
+/**
+ * The line that says the screen goes on, on `wrap` (data-more, index.css), the same on every screen
+ * that has one (a main action, MainAction; a list of answers to choose from, MoreBelow): `say`
+ * 'below', along the bottom of the screen (`edge`), while what must be seen is not whole on it, below
+ * it or under the tab bar; 'under', along a held bar's top (`edge`), while the step's words go on
+ * under it; '' nothing. Its fade reaches up no further than the last line, picture, box or button
+ * whole on the screen above it, in the scroll area outside `wrap`, and of `also` (the bar's buttons)
+ * (--fade), so it never washes out what can be read (a line, or a button's label, counts as whole
+ * where its letters are, though the room its line keeps under them is cut); and it is solid only over
+ * the main button's label (`main`) where its letters are cut (data-solid): over anything else it
+ * cuts, a ghost of that still shows that it goes on. Where that fade is shorter than the arrow, which
+ * would then reach up beside the last line whole on the screen and end it like a caret on its last
+ * word, a line runs across the bottom of the screen, as along a held bar's top, and the arrow ends
+ * that (data-short).
+ */
+function sayMore(wrap: HTMLElement, sc: HTMLElement, say: '' | 'below' | 'under', edge: number, top: number, also: Element[] = [], main: HTMLElement | null = null) {
+  // (The main button's label: its letters, cut by the bottom of the screen or not.)
+  const label = say === 'below' && main && main.getBoundingClientRect().top < edge ? letters(main) : null;
+  const solid = !!label && label.top < edge - 0.5 && label.bottom > edge + 0.5;
+  const em = parseFloat(getComputedStyle(wrap).fontSize);
+  let short = false;
+  if (say) {
+    // (A button of the bar whole on the screen, or its label where only the room under it is cut,
+    // counts.)
+    const whole = lastWhole(sc, edge, top, wrap, also);
+    // At most a line and a half (36px at least), so what the edge cuts still shows that it goes
+    // on; but over all that shows of the main button where its label is what is cut, so the label
+    // is not seen cut through.
+    const most = solid ? Infinity : Math.max(36, 1.5 * em);
+    const fade = Math.max(0, Math.floor(Math.min(edge - whole, most)));
+    wrap.style.setProperty('--fade', `${fade}px`);
+    wrap.setAttribute('data-more', say);
+    // (The arrow, --arrow in index.css, reaches up about its own size from 1px above the edge.)
+    short = say === 'below' && fade < Math.min(16, Math.max(10, 0.5 * em)) + 1;
+  } else {
+    wrap.removeAttribute('data-more');
+    wrap.style.removeProperty('--fade');
+  }
+  wrap.toggleAttribute('data-solid', solid);
+  wrap.toggleAttribute('data-short', short);
+}
+
+/**
+ * Keeps what a screen says up to date: `resized` as its scroll area, what is in it or `also` change
+ * size, and as a web font comes in (its letters measured afresh in it: the app loads none of its own,
+ * so on a phone this never happens; the checks put in Android's); `scrolled` as it scrolls and as an
+ * animation in it ends. Returns the way to stop.
+ */
+function watch(sc: HTMLElement, also: (Element | null | undefined)[], resized: () => void, scrolled: () => void) {
+  const ro = new ResizeObserver(resized);
+  ro.observe(sc);
+  for (const c of Array.from(sc.children)) ro.observe(c);
+  for (const e of also) if (e) ro.observe(e);
+  sc.addEventListener('scroll', scrolled, { passive: true });
+  sc.addEventListener('animationend', scrolled);
+  const fonts = () => { sizes.clear(); resized(); };
+  document.fonts?.addEventListener?.('loadingdone', fonts);
+  return () => {
+    ro.disconnect();
+    document.fonts?.removeEventListener?.('loadingdone', fonts);
+    sc.removeEventListener('scroll', scrolled);
+    sc.removeEventListener('animationend', scrolled);
+  };
+}
+
+/**
+ * The same sign on a screen whose action is a list of answers to choose from, not one button (the
+ * check-in's questions, `of`: what holds them): while any of them is not whole on the screen, below
+ * it or under the tab bar, the bottom of the screen fades, with the down arrow at its right end, or,
+ * where the screen happens to end between two answers (where the list would look finished), a line
+ * runs across its bottom and the arrow ends that; gone once the last of them is whole on it. Measured
+ * afresh as the screen scrolls, as anything on it changes size, and for each question (`at`). The
+ * fade covers only what the screen's edge already cuts (never a line, an answer's words included,
+ * that is whole on the screen), and the arrow is in the margin beside the answers, where no words go.
+ */
+export function MoreBelow({ of, at }: { of: RefObject<HTMLElement>; at: unknown }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const wrap = ref.current, list = of.current;
+    const sc = wrap?.closest<HTMLElement>(SCROLLER);
+    if (!wrap || !list || !sc) return;
+    const cue = () => {
+      const view = viewOf(sc);
+      const more = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1;
+      const below = more && Array.from(list.querySelectorAll('button')).some(b => {
+        const r = laid(b);
+        return r.bottom > r.top && r.top > view.top && r.bottom > view.bottom + 1;
+      });
+      sayMore(wrap, sc, below ? 'below' : '', view.bottom, view.top);
+    };
+    cue();
+    return watch(sc, [list, wrap.parentElement], cue, cue);
+  }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="more-cue" ref={ref}>
+      <div className="more-below" aria-hidden="true" />
+    </div>
+  );
+}
+
 export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { words, room, from, opens, step, start }: Options) {
   // (`reach`: where the screen opened, where the page ends before `from` can reach its top; null
   // where it can; undefined until `from` is there to tell.)
@@ -274,11 +392,9 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     const main = bar.querySelector<HTMLElement>('.btn-primary') ?? (bar.firstElementChild as HTMLElement);
     const w = words?.current ?? (wrap.previousElementSibling as HTMLElement | null);
     const r = (steps && room?.current) || w;
-    const s = sc.getBoundingClientRect();
-    // What covers the bottom of the scroll area (a tab's bar): --floor, in px.
-    const floor = parseFloat(getComputedStyle(sc).getPropertyValue('--floor')) || 0;
-    const top = s.top + sc.clientTop;
-    return { wrap, sc, space, bar, main, w, room: r, floor, view: { top, bottom: top + sc.clientHeight - floor } };
+    // (What covers the bottom of the scroll area, a tab's bar: its floor.)
+    const { top, bottom, floor } = viewOf(sc);
+    return { wrap, sc, space, bar, main, w, room: r, floor, view: { top, bottom } };
   };
 
   // Whether the main button is below the screen as it opened, and how far above its place the bar
@@ -406,55 +522,21 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     if (Math.abs(to - now) >= 1) sc.scrollTop = to;
   };
 
-  // The line that says the screen goes on: along the bottom of the screen while a button of the bar
-  // (the main one, or the one after it: an end screen's 'Go again') is not whole on it, below it or
-  // under the tab bar; along the bar's top while the step's words go on under it. Its fade reaches up
-  // no further than the last line, picture, box or button whole on the screen above it (--fade), so
-  // it never washes out what can be read (a line, or a button's label, counts as whole where its
-  // letters are, though the room its line keeps under them is cut); and it is solid only over the
-  // main button's label where its letters are cut (data-solid): over anything else it cuts, a ghost
-  // of that still shows that it goes on. Where that fade is shorter than the arrow, which would then
-  // reach up beside the last line whole on the screen and end it like a caret on its last word, a
-  // line runs across the bottom of the screen, as along a held bar's top, and the arrow ends that
-  // (data-short).
+  // The line that says the screen goes on (sayMore): along the bottom of the screen while a button of
+  // the bar (the main one, or the one after it: an end screen's 'Go again') is not whole on it, below
+  // it or under the tab bar; along the bar's top while the step's words go on under it.
   const cue = () => {
     const p = parts();
     if (!p) return;
     const { wrap, sc, bar, main, w, view } = p;
-    const s = st.current;
-    const m = main.getBoundingClientRect();
     const more = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1;
     const barTop = bar.getBoundingClientRect().top;
     const shown = Array.from(bar.querySelectorAll('button, a')).filter(b => getComputedStyle(b).visibility === 'visible');
     const btns = shown.map(b => b.getBoundingClientRect());
-    let say = '';
+    let say: '' | 'below' | 'under' = '';
     if (more && btns.some(b => b.top > view.top && b.bottom > view.bottom + 1)) say = 'below';
-    else if (s.pinned && steps && w && ink(w).bottom > barTop + 1) say = 'under';
-    // (The main button's label: its letters, cut by the bottom of the screen or not.)
-    const label = letters(main);
-    const solid = say === 'below' && m.top < view.bottom && label.top < view.bottom - 0.5 && label.bottom > view.bottom + 0.5;
-    const em = parseFloat(getComputedStyle(wrap).fontSize);
-    let short = false;
-    if (say) {
-      const edge = say === 'below' ? view.bottom : barTop;
-      // (A button of the bar whole on the screen, or its label where only the room under it is cut,
-      // counts.)
-      const whole = lastWhole(sc, edge, view.top, wrap, shown);
-      // At most a line and a half (36px at least), so what the edge cuts still shows that it goes
-      // on; but over all that shows of the main button where its label is what is cut, so the label
-      // is not seen cut through.
-      const most = solid ? Infinity : Math.max(36, 1.5 * em);
-      const fade = Math.max(0, Math.floor(Math.min(edge - whole, most)));
-      wrap.style.setProperty('--fade', `${fade}px`);
-      wrap.setAttribute('data-more', say);
-      // (The arrow, --arrow in index.css, reaches up about its own size from 1px above the edge.)
-      short = say === 'below' && fade < Math.min(16, Math.max(10, 0.5 * em)) + 1;
-    } else {
-      wrap.removeAttribute('data-more');
-      wrap.style.removeProperty('--fade');
-    }
-    wrap.toggleAttribute('data-solid', solid);
-    wrap.toggleAttribute('data-short', short);
+    else if (st.current.pinned && steps && w && ink(w).bottom > barTop + 1) say = 'under';
+    sayMore(wrap, sc, say, say === 'under' ? barTop : view.bottom, view.top, shown, main);
   };
 
   // The screen opens, or a step: where the bar is in its place, the step's start back into view if
@@ -486,23 +568,9 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     const { wrap, sc } = p;
     // (Where the text grows enough on a step that its bar is now held, its words into view too.)
     const resized = () => { if (lay() && steps) bring(); cue(); };
-    const ro = new ResizeObserver(resized);
-    ro.observe(sc);
-    for (const c of Array.from(sc.children)) ro.observe(c);
-    ro.observe(wrap);
-    if (wrap.parentElement) ro.observe(wrap.parentElement);
-    for (const r of [words?.current, room?.current]) if (r) ro.observe(r);
-    sc.addEventListener('scroll', cue, { passive: true });
-    sc.addEventListener('animationend', cue);
-    // (A web font that comes in after the screen has opened, its letters measured afresh in it: the
-    // app loads none of its own, so on a phone this never happens; the checks put in Android's.)
-    const fonts = () => { sizes.clear(); resized(); };
-    document.fonts?.addEventListener?.('loadingdone', fonts);
+    const stop = watch(sc, [wrap, wrap.parentElement, words?.current, room?.current], resized, cue);
     return () => {
-      ro.disconnect();
-      document.fonts?.removeEventListener?.('loadingdone', fonts);
-      sc.removeEventListener('scroll', cue);
-      sc.removeEventListener('animationend', cue);
+      stop();
       sc.style.scrollPaddingBottom = '';
       sc.style.removeProperty('--action-room');
     };

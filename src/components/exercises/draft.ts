@@ -5,7 +5,7 @@ import { createContext, Dispatch, SetStateAction, useCallback, useContext, useRe
  * at the top or the phone's back gesture), so that opening the same exercise again finds it as they
  * left it. Kept in memory only: it is gone when the app is closed, and what someone wrote about how
  * they feel is never saved to the phone. Reaching the exercise's closing screen, or 'Start again',
- * clears it.
+ * clears it ('Start again' with a short 'Undo', which puts it back: ExerciseModal).
  */
 const drafts = new Map<string, Record<string, unknown>>();
 
@@ -14,14 +14,23 @@ export class Draft {
   private id: string;
   private ended = false;
   private values: Record<string, unknown>;
+  private written?: () => void;
   /** Something was kept from an earlier opening. */
   readonly restored: boolean;
 
-  constructor(id: string, fresh = false) {
+  /** `fresh`: started again, with nothing of before; `written`: called once, as its first answer is
+      given ('Start again' can be undone until then: ExerciseModal). */
+  constructor(id: string, fresh = false, written?: () => void) {
     this.id = id;
     if (fresh) drafts.delete(id);
     this.values = drafts.get(id) ?? {};
     this.restored = Object.keys(this.values).length > 0;
+    this.written = written;
+  }
+
+  /** Everything this opening holds, as it is now (for 'Undo' after 'Start again'). */
+  kept() {
+    return { ...this.values };
   }
 
   has(field: string) {
@@ -36,6 +45,9 @@ export class Draft {
     if (this.ended) return;
     this.values[field] = value;
     drafts.set(this.id, this.values);
+    const first = this.written;
+    this.written = undefined;
+    first?.();
   }
 
   /** The field is back to how the exercise starts: there is nothing of it to keep. */
@@ -51,6 +63,12 @@ export class Draft {
     this.ended = true;
     if (drafts.get(this.id) === this.values) drafts.delete(this.id);
   }
+}
+
+/** What an opening held, kept again for the exercise ('Undo' after 'Start again'): the next opening
+    finds it, as if it had never been cleared. */
+export function keepAgain(id: string, values: Record<string, unknown>) {
+  if (Object.keys(values).length > 0) drafts.set(id, { ...values });
 }
 
 export const DraftContext = createContext<Draft | null>(null);

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Exercise } from '../types';
 import { categoryMeta } from '../data/exercises';
 import BoxBreathing from './exercises/BreathingExercise';
@@ -11,10 +11,14 @@ import ValuesCompass from './exercises/ValuesCompass';
 import { ObserverSelf, PresentMoment } from './exercises/MindfulnessExercise';
 import OneSmallStep from './exercises/CommittedAction';
 import { PageEndContext, ReachedEndContext, SuspendedContext } from './exercises/CompletionScreen';
-import { Draft, DraftContext } from './exercises/draft';
+import { Draft, DraftContext, keepAgain } from './exercises/draft';
 import { useHyphenated } from '../hooks/useHyphenated';
+import { LONG_HOLD_MS, useTapHold } from '../lib/taps';
 
 type ExerciseComponent = React.FC<{ onComplete: () => void }>;
+
+// How long 'Undo' stays after 'Start again' (unless an answer is given first).
+const UNDO_MS = 10000;
 
 const EXERCISE_MAP: Record<string, ExerciseComponent> = {
   BoxBreathing,
@@ -64,10 +68,45 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
     counted.current = true;
     onReachedEnd();
   }, [onReachedEnd]);
-  const startAgain = () => {
+  // 'Start again' clears what was kept at one tap, so a tap on it by mistake, as the exercise opens
+  // with it first under the title, has a way back: in its place, 'Answers cleared.' with 'Undo' (what
+  // was kept, `undo`), until UNDO_MS have passed or a new answer is given, whichever is first. Undo
+  // puts every answer back as it was. The button is the same one, in the same place, with the room
+  // of both labels and both sentences, so nothing moves and focus stays on it; where it goes while
+  // focused, focus goes to the exercise's title. A quick second tap where the first was is not
+  // taken: 'Undo' just after 'Start again' (STEP_AGAIN_MS), and 'Start again' just after 'Undo'
+  // (LONG_HOLD_MS, as for what cannot be undone just after the tap that brought it).
+  const [undo, setUndo] = useState<Record<string, unknown> | null>(null);
+  const noteBtn = useRef<HTMLButtonElement>(null);
+  const tapHold = useTapHold();
+  const focusTitle = () => titleRef.current?.focus({ preventScroll: true });
+  const startAgain = (e: MouseEvent) => {
+    tapHold.moved(e);
+    const kept = opening.draft.kept();
     opening.draft.end();
-    setOpening(o => ({ n: o.n + 1, draft: new Draft(exercise.id, true) }));
+    setUndo(kept);
+    setOpening(o => ({ n: o.n + 1, draft: new Draft(exercise.id, true, () => setUndo(null)) }));
+    noteBtn.current?.focus({ preventScroll: true });
   };
+  const undoStartAgain = (e: MouseEvent) => {
+    tapHold.moved(e);
+    tapHold.longer(LONG_HOLD_MS);
+    if (!undo) return;
+    opening.draft.end();
+    keepAgain(exercise.id, undo);
+    setUndo(null);
+    setOpening(o => ({ n: o.n + 1, draft: new Draft(exercise.id) }));
+    focusTitle();
+  };
+  useEffect(() => {
+    if (!undo) return;
+    const t = window.setTimeout(() => {
+      if (noteBtn.current && noteBtn.current === document.activeElement) focusTitle();
+      setUndo(null);
+    }, UNDO_MS);
+    return () => window.clearTimeout(t);
+  }, [undo]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (A new answer given while 'Undo' is focused cannot be: it is given in the exercise.)
   // 'Finish' only appears at the end, so it counts too (once) in case an end screen did not.
   const finish = useCallback(() => { reachedEnd(); onClose(); }, [reachedEnd, onClose]);
 
@@ -102,14 +141,27 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
 
         <div className="exercise-scroll">
           {/* A word wider than the screen at large text breaks with a hyphen. */}
-          <div className="exercise-title" ref={titleRef}>{title}</div>
+          <div className="exercise-title" ref={titleRef} tabIndex={-1}>{title}</div>
           <div className="exercise-subtitle">{exercise.subtitle}</div>
           {/* Straight under the title and subtitle, so it is on the first screen at any text size: the
-              person learns at once that their answers were kept, and can start again from there. */}
-          {opening.draft.restored && !ended && (
-            <div className="draft-note">
-              <p>You're back where you left off.</p>
-              <button type="button" className="btn btn-ghost" data-irreversible onClick={startAgain}>Start again</button>
+              person learns at once that their answers were kept, and can start again from there (and
+              undo that, just after). Read out as it changes. */}
+          {(opening.draft.restored || undo) && !ended && (
+            <div className="draft-note" role="status" {...tapHold.hold}>
+              <p className="steady-room" data-room={undo ? "You're back where you left off." : 'Answers cleared.'}>
+                <span>{undo ? 'Answers cleared.' : "You're back where you left off."}</span>
+              </p>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                ref={noteBtn}
+                data-irreversible={undo ? undefined : ''}
+                onClick={undo ? undoStartAgain : startAgain}
+              >
+                <span className="steady-room" data-room={undo ? 'Start again' : 'Undo'}>
+                  <span>{undo ? 'Undo' : 'Start again'}</span>
+                </span>
+              </button>
             </div>
           )}
           {rationaleFirst && rationale}

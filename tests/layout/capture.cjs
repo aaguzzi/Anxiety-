@@ -1277,6 +1277,10 @@ const EXERCISES = [
   ['values-compass', 'Values Compass', true, async s => {
     for (const d of ['Relationships', 'Personal Growth', 'Meaning & Spirit']) await s.tap(s.ov().locator('.domain-card', { hasText: d }), d);
     await s.shot('ex-values-compass');
+    // (Drawn as not to be chosen now, aria-disabled, which Playwright's own checks will not tap.)
+    await s.ov().locator('.domain-card', { hasText: 'Family' }).click({ force: true });
+    await s.text('You can choose up to 3.');
+    await s.shot('ex-values-compass-fourth');
     await s.tap(s.ov().getByRole('button', { name: /^Continue with/ }), 'Continue with 3 areas');
     await s.text('Set an intention');
     await s.shot('ex-values-compass-intend');

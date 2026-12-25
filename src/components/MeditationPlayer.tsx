@@ -39,6 +39,12 @@ function clock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// Where the sounds are on the screen: their top, from the top of the words' area (as drawn, to the
+// fraction of a pixel, wherever the words are scrolled to).
+function soundsTop(body: HTMLElement, sounds: HTMLElement) {
+  return sounds.getBoundingClientRect().top - body.getBoundingClientRect().top;
+}
+
 export default function MeditationPlayer({
   meditation, settings, voicePanelOpen, onOpenVoice, onChangeSettings, onSaveBench, onClose, onComplete,
 }: Props) {
@@ -93,6 +99,9 @@ export default function MeditationPlayer({
   // whether that took them on past the line, down to the sounds.
   const userScrolledRef = useRef(false);
   const atSoundsRef = useRef(false);
+  // Where the sounds were on the screen (their top, from the top of the words' area) as last placed
+  // or scrolled: gone on down to them, the listener finds them there as the line changes.
+  const soundsAtRef = useRef<number | null>(null);
   // Which line (and whether the "picking up" note was with it) the words were last placed for, and
   // where they were last scrolled to for it.
   const placedRef = useRef('');
@@ -504,7 +513,9 @@ export default function MeditationPlayer({
    * at a time as it is spoken, so the row being said stays in view, and while more of it is below,
    * the bottom of the area fades. When the listener scrolls the words, they are left where the
    * listener put them until the next line, which again opens at its start, unless they have gone on
-   * down to the sounds.
+   * down to the sounds: then the sounds stay where they are on the screen from line to line (the
+   * words scrolled by as much as the new line moves them, with empty room after them where they
+   * would otherwise not reach), so a finger on its way to one does not find the words there instead.
    */
   function placeWords() {
     const body = bodyRef.current, caption = captionRef.current;
@@ -534,6 +545,23 @@ export default function MeditationPlayer({
 
     let target = top;
     if (fresh && !atSoundsRef.current) userScrolledRef.current = false;
+    const sounds = soundsRef.current;
+    if (fresh && atSoundsRef.current && sounds && soundsAtRef.current !== null) {
+      // At the sounds: the words go up or down by as much as the new line moves the sounds. (Where the
+      // words below do not reach far enough down for that, empty room after the sounds; the words'
+      // own spare room, which the sounds sit under where everything fits, gives way to it first, so
+      // the sounds' place is taken again from it.)
+      const at = soundsAtRef.current;
+      let to = top + soundsTop(body, sounds) - at;
+      const max = body.scrollHeight - room;
+      if (to > max + 0.5) {
+        padRef.current += Math.ceil(to - max);
+        body.style.paddingBottom = `${padRef.current}px`;
+        to = top + soundsTop(body, sounds) - at;
+      }
+      target = Math.max(0, Math.min(Math.round(to), body.scrollHeight - room));
+      if (Math.abs(target - top) > 0.5) body.scrollTop = target;
+    }
     if (!userScrolledRef.current) {
       let onWithVoice = false;
       if (end - start <= room) {
@@ -591,7 +619,15 @@ export default function MeditationPlayer({
       }
       aimRef.current = target;
     }
+    if (sounds) noteSounds(body, sounds);
     showBelow(end, target + room);
+  }
+
+  // Where the sounds are on the screen now, kept where it is within a pixel (where the words are held
+  // so the sounds stay put, a fraction of a pixel off each time would otherwise add up).
+  function noteSounds(body: HTMLElement, sounds: HTMLElement) {
+    const at = soundsTop(body, sounds);
+    if (soundsAtRef.current === null || Math.abs(at - soundsAtRef.current) > 1) soundsAtRef.current = at;
   }
 
   // After every change on screen (a new line, the clock moving on through it, the note going).
@@ -614,6 +650,7 @@ export default function MeditationPlayer({
       const end = text.offsetTop + text.offsetHeight;
       showBelow(end, bottom);
       const sounds = soundsRef.current;
+      if (sounds) noteSounds(body, sounds);
       if (userScrolledRef.current && sounds) atSoundsRef.current = end <= bottom && sounds.offsetTop < bottom - 24;
     };
     const resized = new ResizeObserver(() => placeRef.current());
@@ -632,6 +669,7 @@ export default function MeditationPlayer({
       // The words' area is going (the end screen): 'Play again' starts it afresh.
       userScrolledRef.current = false;
       atSoundsRef.current = false;
+      soundsAtRef.current = null;
       placedRef.current = '';
       padRef.current = 0;
     };

@@ -34,6 +34,11 @@
 // sweep of heights from 781 to 964 at 393 and 412 wide at 100% (every 6px for One Small Step's and
 // Coming Back to Now's, every 30px for the others). And Welcome as it opens while Android's fonts
 // are still coming in, reload after reload: the same as once laid out afresh.
+// And the check-in's three questions (round 14), each as it opens and then on 45 sizes (320-432 wide,
+// 568-960 high) as the window changes, at their top, half way and at their end, at 85-200% text in
+// Android's fonts and 100%, 150% and 200% in the test fonts: every answer whole above the tab bar,
+// or the screen says it goes on below with the same cue (the fade or line, and its arrow), and only
+// then; the fade over no answer's words that are whole on the screen, never solid.
 // Screenshots of what goes wrong go to the folder given as the first argument.
 const { chromium } = require('playwright');
 const C = require('../layout/capture.cjs');
@@ -47,8 +52,11 @@ const H = [568, 600, 640, 690, 732, 780, 851, 915];
 const T = [1, 1.15, 1.3, 1.5, 1.7, 2];
 
 // Runs in the page: what is wrong with the screen as it is now. `wrap`: the main action's selector
-// (the last one on the page), or null on a screen without one (`scroller` then).
-function judge({ wrap: wrapSel, scroller, edges }) {
+// (the last one on the page), or null on a screen without one (`scroller` then); or, with `answers`
+// (the selector of a list of answers to choose from, a check-in question's), the selector of the
+// sign that the screen goes on that the list has instead (MoreBelow). `scrolled`: scrolled by hand
+// to where it is, so what the top of the screen cuts is not looked at.
+function judge({ wrap: wrapSel, scroller, edges, answers: answersSel, scrolled }) {
   const out = [];
   const wrap = wrapSel ? [...document.querySelectorAll(wrapSel)].pop() || null : null;
   const sc = wrap ? wrap.closest('.exercise-scroll, .screen, .player-end') : [...document.querySelectorAll(scroller)].pop();
@@ -97,9 +105,9 @@ function judge({ wrap: wrapSel, scroller, edges }) {
     if (drawn && r.height > 0 && r.height < 0.8 * (bottom - top) && !(wrap && wrap.contains(el))) boxes.push({ name: el.className || el.tagName, top: r.top - up, bottom: r.bottom });
   }
   // Nothing cut through at the top.
-  for (const l of lines) if (l.g0 < top - 0.5 && l.g1 > top + 0.5) out.push(`'${l.text}' cut at the top (${r1(top - l.g0)}px of its letters above, ${r1(l.g1 - top)}px below)`);
+  if (!scrolled) for (const l of lines) if (l.g0 < top - 0.5 && l.g1 > top + 0.5) out.push(`'${l.text}' cut at the top (${r1(top - l.g0)}px of its letters above, ${r1(l.g1 - top)}px below)`);
   for (const b of boxes) {
-    if (!(b.top < top - 1 && b.bottom > top + 1)) continue;
+    if (scrolled || !(b.top < top - 1 && b.bottom > top + 1)) continue;
     // (On a closing screen a card may be cut through its edge: all its lines on one side of the top.)
     const inside = lines.filter(l => l.top >= b.top - 0.5 && l.bottom <= b.bottom + 0.5);
     if (edges && inside.length && (inside.every(l => l.bottom <= top + 0.5) || inside.every(l => l.top >= top - 0.5))) continue;
@@ -107,26 +115,38 @@ function judge({ wrap: wrapSel, scroller, edges }) {
   }
   const m = {};
   if (wrap) {
-    const main = wrap.querySelector('.main-action-bar .btn-primary'), r = main.getBoundingClientRect();
+    const answers = answersSel ? [...sc.querySelectorAll(answersSel)] : null;
+    const main = answers ? null : wrap.querySelector('.main-action-bar .btn-primary');
     const more = wrap.dataset.more || '';
     const cue = wrap.querySelector('.more-below');
     const cued = more === 'below' && getComputedStyle(cue).display !== 'none';
     const isWhole = x => x.top >= top - 0.5 && x.bottom <= bottom + 0.5;
-    const whole = isWhole(r);
-    // The bar's last button (an end screen's 'Go again'), where it has one after the main one.
-    const after = [...wrap.querySelectorAll('.main-action-bar button')].filter(b => getComputedStyle(b).visibility === 'visible').pop();
-    const lr = after && after !== main ? after.getBoundingClientRect() : null;
-    const allWhole = whole && (!lr || isWhole(lr));
-    Object.assign(m, { main: `${r1(r.top - top)}-${r1(r.bottom - top)} of ${r1(bottom - top)}`, pinned: wrap.hasAttribute('data-pin'), more, scrolled: r1(sc.scrollTop) });
-    if (lr) m.next = `${r1(lr.top - top)}-${r1(lr.bottom - top)}`;
-    if (!whole && !cued) out.push(`the main button is not whole (${m.main}) and nothing says the screen goes on`);
-    if (whole && lr && !isWhole(lr) && lr.top > top && !cued) out.push(`'${after.textContent.trim()}' is not whole (${m.next}) and nothing says the screen goes on (the main button ${m.main})`);
-    if (allWhole && cued) out.push(`the screen says it goes on below though its buttons are whole (${m.main}${lr ? `, ${m.next}` : ''})`);
+    if (answers) {
+      // Every answer whole above the tab bar (those scrolled past above aside), or the screen says it
+      // goes on; and says so only then.
+      const cut = answers.filter(b => { const r = b.getBoundingClientRect(); return r.top > top && r.bottom > bottom + 1; });
+      const at = b => { const r = b.getBoundingClientRect(); return `${r1(r.top - top)}-${r1(r.bottom - top)} of ${r1(bottom - top)}`; };
+      Object.assign(m, { answers: `${answers.length - cut.length} of ${answers.length} whole`, more, scrolled: r1(sc.scrollTop) });
+      if (cut.length && !cued) out.push(`'${cut[0].textContent.trim()}' is not whole above the tab bar (${at(cut[0])}) and nothing says the screen goes on`);
+      if (!cut.length && cued) out.push(`the screen says it goes on below though every answer is whole above the tab bar (the last ${at(answers[answers.length - 1])})`);
+    } else {
+      const r = main.getBoundingClientRect();
+      const whole = isWhole(r);
+      // The bar's last button (an end screen's 'Go again'), where it has one after the main one.
+      const after = [...wrap.querySelectorAll('.main-action-bar button')].filter(b => getComputedStyle(b).visibility === 'visible').pop();
+      const lr = after && after !== main ? after.getBoundingClientRect() : null;
+      const allWhole = whole && (!lr || isWhole(lr));
+      Object.assign(m, { main: `${r1(r.top - top)}-${r1(r.bottom - top)} of ${r1(bottom - top)}`, pinned: wrap.hasAttribute('data-pin'), more, scrolled: r1(sc.scrollTop) });
+      if (lr) m.next = `${r1(lr.top - top)}-${r1(lr.bottom - top)}`;
+      if (!whole && !cued) out.push(`the main button is not whole (${m.main}) and nothing says the screen goes on`);
+      if (whole && lr && !isWhole(lr) && lr.top > top && !cued) out.push(`'${after.textContent.trim()}' is not whole (${m.next}) and nothing says the screen goes on (the main button ${m.main})`);
+      if (allWhole && cued) out.push(`the screen says it goes on below though its buttons are whole (${m.main}${lr ? `, ${m.next}` : ''})`);
+    }
     // Solid only over the main button's label where its letters are cut (not where only the room
-    // its line keeps under them is); over anything else, short of solid (its last colour
-    // see-through).
+    // its line keeps under them is); over anything else (a list of answers has no main button),
+    // short of solid (its last colour see-through).
     if (cued) {
-      const label = lines.filter(l => l.inWrap && main.contains(l.el));
+      const label = main ? lines.filter(l => l.inWrap && main.contains(l.el)) : [];
       const cutMain = label.some(l => l.l0 < bottom - 0.5 && l.l1 > bottom + 0.5);
       const stops = getComputedStyle(cue).backgroundImage.match(/rgba?\([^)]*\)/g) || [];
       const end = stops.pop() || '';
@@ -196,7 +216,35 @@ function judge({ wrap: wrapSel, scroller, edges }) {
   return { out, m };
 }
 
-// How to reach each exercise's closing screen (null: it has none of its own; its end is on its last step).
+// Runs in the page: the check-in question showing, judged (`judge`, put in the page as __judge) at
+// its top and scrolled to each of `positions` (parts of the way to its end), each once the screen has
+// drawn what it says there; then back at its top.
+async function sweepAnswers(positions) {
+  const sc = document.querySelector('.screen');
+  const frames = n => new Promise(r => { const f = k => (k ? requestAnimationFrame(() => f(k - 1)) : r()); f(n); });
+  await frames(3);
+  const out = [];
+  for (const p of positions) {
+    sc.scrollTop = Math.round(p * (sc.scrollHeight - sc.clientHeight));
+    await frames(3);
+    out.push({ p, ...window.__judge({ wrap: '.checkin-wrap .more-cue', answers: '.checkin-wrap .option-btn', scrolled: p > 0 }) });
+  }
+  if (sc.scrollTop) { sc.scrollTop = 0; await frames(2); }
+  return out;
+}
+
+// The check-in's questions (round 14: at large text a question could open with one or a few answers
+// showing and the rest wholly under the tab bar, where the list looked finished): each question as it
+// opens, at a size of its own in each run (QOPEN, in turn), then on every size of QW x QH as the
+// window changes to it, at its top, scrolled half way and scrolled to its end; at 85-200% text in
+// Android's fonts, and 100%, 150% and 200% in the test browser's.
+const QW = [320, 360, 393, 412, 432];
+const QH = [568, 600, 640, 690, 732, 780, 851, 915, 960];
+const QT = [0.85, 0.9, 1, 1.15, 1.3, 1.5, 1.7, 2];
+const QOPEN = [[360, 640], [412, 915], [320, 640], [393, 851], [360, 780], [432, 960], [320, 568], [412, 892], [360, 592], [393, 732], [320, 600]];
+const QUESTIONS = ['Right now, I feel', "What's showing up most?", 'What I need most right now'];
+
+// How to reach each exercise's closing screen.
 const click = (s, loc) => loc.evaluate(e => e.click());
 const EXERCISES = [
   ['Box Breathing', async s => { await s.ticks({ scale: 60 }); await click(s, s.ov().getByRole('button', { name: /^Begin/ })); }],
@@ -217,7 +265,10 @@ const EXERCISES = [
     await click(s, s.btn('Notice it', s.ov()));
     await click(s, s.ov().getByRole('button', { name: /^Finish/ }));
   }],
-  ['Name the Story', null],
+  ['Name the Story', async s => {
+    await s.ov().locator('.label-input').fill("The I'm not good enough story");
+    await click(s, s.btn('I practiced the phrase', s.ov()));
+  }],
   ['Make Room', async s => {
     await s.ov().locator('.step-reflection').fill('My mind keeps saying I will panic on the train.');
     for (const n of [/^Next: Allow/, /^Next: Turn toward/, /^Next: Engage/]) { await click(s, s.ov().getByRole('button', { name: n })); await s.wait(60); }
@@ -265,6 +316,7 @@ const EXERCISES = [
   const wrong = {};
   const add = (what, where, out) => { if (out.length) (wrong[what] = wrong[what] || []).push(`${where}: ${out.slice(0, 3).join('; ')}`); };
   const counts = { cued: 0, pinned: 0, under: 0, ruled: 0, runs: 0 };
+  const asked = { judged: 0, opened: 0, cued: 0, ruled: 0, ends: 0 };
   const tally = m => { counts.runs++; if (m.more === 'below') counts.cued++; if (m.more === 'under') counts.under++; if (m.pinned) counts.pinned++; if (m.ruled) counts.ruled++; };
 
   // The work: one item per screen (or exercise) and size.
@@ -314,6 +366,10 @@ const EXERCISES = [
     const step = ['One Small Step', 'Coming Back to Now'].includes(title) ? 1 : 5;
     for (let i = 0; i <= 30; i += step) items.push({ kind: 'exercise', title, w: 393, h: 781 + 6 * i, k: 1, android: i % 2 === 1, ends: true }, { kind: 'exercise', title, w: 412, h: 784 + 6 * i, k: 1, android: i % 2 === 0, ends: true });
   }
+  // The check-in's questions: one run for each text size, in Android's fonts and at three of them in
+  // the test browser's.
+  QT.forEach((k, n) => items.push({ kind: 'questions', w: 360, h: 640, k, android: true, n }));
+  [1, 1.5, 2].forEach((k, n) => items.push({ kind: 'questions', w: 360, h: 640, k, android: false, n: n + QT.length }));
   // Grouped by page set-up (Welcome's, not yet started; everything else's; the text size; the
   // fonts), one page for each group.
   const groups = new Map();
@@ -344,6 +400,44 @@ const EXERCISES = [
       const j = await page.evaluate(judge, { wrap: '.checkin-wrap .main-action' });
       tally(j.m);
       add("The check-in's first step", where, j.out);
+    } else if (it.kind === 'questions') {
+      await click(s, page.locator('.nav-tab', { hasText: 'Home' }));
+      await page.locator('.checkin-wrap').waitFor({ state: 'detached' });
+      await click(s, page.locator('.nav-tab', { hasText: 'Check-In' }));
+      await page.locator('.checkin-wrap .main-action').waitFor();
+      await page.evaluate(`window.__judge = ${judge}`);
+      const fonts = it.android ? ' (Android fonts)' : '';
+      const take = (runs, at) => {
+        for (const j of runs) {
+          asked.judged++;
+          if (j.m.more === 'below') asked.cued++;
+          if (j.m.ruled) asked.ruled++;
+          if (j.p === 1 && !j.m.more) asked.ends++;
+          add("The check-in's questions", `${at}${j.p ? `, scrolled ${j.p === 1 ? 'to the end' : 'half way'}` : ''} ${Math.round(it.k * 100)}%${fonts} (${j.m.answers})`, j.out);
+        }
+      };
+      const sizes = QW.flatMap(w => QH.map(h => [w, h]));
+      await s.wait(700);
+      for (let q = 0; q < 3; q++) {
+        // The question opens at a size of its own: the one before it answered there.
+        const [ow, oh] = QOPEN[(it.n * 3 + q) % QOPEN.length];
+        await page.setViewportSize({ width: ow, height: oh });
+        await s.wait(150);
+        await click(s, q === 0 ? page.locator('.checkin-wrap .main-action .btn-primary') : page.locator('.checkin-wrap .option-btn').first());
+        await page.locator('.q-text', { hasText: QUESTIONS[q] }).waitFor();
+        await s.wait(100);
+        asked.opened++;
+        take(await page.evaluate(sweepAnswers, [0]), `Q${q + 1} as it opens at ${ow}x${oh}`);
+        // Then every size, as the window changes to it.
+        for (const [w, h] of (q % 2 ? [...sizes].reverse() : sizes)) {
+          await page.setViewportSize({ width: w, height: h });
+          take(await page.evaluate(sweepAnswers, [0, 0.5, 1]), `Q${q + 1} at ${w}x${h}`);
+        }
+        await s.wait(500);
+      }
+      // On to the results (the check-in saved), so the tab opens on a new one for what comes next.
+      await click(s, page.locator('.checkin-wrap .option-btn').first());
+      await page.locator('.results-wrap').waitFor();
     } else if (it.kind === 'player') {
       await s.tab('Meditate');
       await s.phone(() => { window.__phone.config.lineMs = 1e8; });
@@ -447,10 +541,13 @@ const EXERCISES = [
   check(`Welcome on 192 sizes (320-412 wide, 568-915 high, 100-200% text) and 55 more in Android's fonts (among them every height of 393x602-606 and 360x642-646 at 150%, 412x642-646, 393x750-754 and 412x750-754 at 180%, 360x808-812 at 200%, where 'this device.' and 'treatment.' were faded whole): 'Get started' whole, or the screen says it goes on; the fade on no whole line and on no letters whole on the screen, solid only over a label whose letters are cut; the arrow on no letter, and where it would end a whole line like a caret, a line across the bottom that it ends; nothing cut at the top`, say('Welcome').length === 0, `${say('Welcome').length} wrong: ${say('Welcome').slice(0, 4).join(' | ')}`);
   check("… the check-in's first step on the same sizes and 25 more: Continue whole above the tab bar, or the screen says it goes on (not solid over a 'Continue' whose letters are whole above the tab bar, as at 320x640 130%, 360x700 and 393x700 150%; 'answer. Just notice.' not faded, nor the arrow after it like a caret, at 320x581-585 180% and 320x632-637 200%)", say("The check-in's first step").length === 0, `${say("The check-in's first step").length} wrong: ${say("The check-in's first step").slice(0, 4).join(' | ')}`);
   check("… every exercise's first step (eleven sizes each, thirteen where it has a closing screen): nothing cut at the top as it opens; where it has a main action (The Observer Self, the Brief Body Scan), it whole or the screen saying it goes on, its fade on no whole line and its arrows on no letter", say("An exercise's first step").length === 0, `${say("An exercise's first step").length} wrong: ${say("An exercise's first step").slice(0, 4).join(' | ')}`);
-  check("… every exercise's closing screen (twelve of them: the sampled thirteen sizes, ten at 130-170% where the ACT card once opened cut between its lines, 412x915 at 100% in both fonts, and 393 and 412 wide at 100% every 30px from 781 and 784 to 964, every 6px for One Small Step's and Coming Back to Now's): Finish and 'Go again' whole, or the screen says it goes on; the fade on no whole line, the arrow on no letter; nothing cut at the top but a card's padding and border under its last line (no card showing some of its lines with others above the screen)", say("An exercise's closing screen").length === 0, `${say("An exercise's closing screen").length} wrong: ${say("An exercise's closing screen").slice(0, 4).join(' | ')}`);
+  check("… every exercise's closing screen (thirteen of them, Name the Story's since round 14: the sampled thirteen sizes, ten at 130-170% where the ACT card once opened cut between its lines, 412x915 at 100% in both fonts, and 393 and 412 wide at 100% every 30px from 781 and 784 to 964, every 6px for One Small Step's and Coming Back to Now's): Finish and 'Go again' whole, or the screen says it goes on; the fade on no whole line, the arrow on no letter; nothing cut at the top but a card's padding and border under its last line (no card showing some of its lines with others above the screen)", say("An exercise's closing screen").length === 0, `${say("An exercise's closing screen").length} wrong: ${say("An exercise's closing screen").slice(0, 4).join(' | ')}`);
   check("… the player's closing screen (thirteen sizes): the same", say("The player's closing screen").length === 0, say("The player's closing screen").slice(0, 4).join(' | '));
   check('… every screen reached (and the sweep sees the main button held and the screen saying it goes on below, each many times, with the line across the bottom at least ten times)', say('Runs').length === 0 && counts.cued >= 40 && counts.pinned >= 100 && counts.ruled >= 10, `${JSON.stringify(counts)} ${say('Runs').slice(0, 4).join(' | ')}`);
   check("Welcome as it opens while Android's fonts come in (340x588 at 130%, 340x798 at 170%, six reloads each): the fade, solid or not, and the line across the bottom as when laid out afresh", late.length === 0, late.slice(0, 4).join(' | '));
+  check(`the check-in's questions (Q1-Q3) as each opens (${asked.opened} times, at sizes in turn from 320x568 to 432x960), then on ${QW.length * QH.length} sizes (320-432 wide, 568-960 high) as the window changes, at their top, scrolled half way and to their end, at 85-200% text in Android's fonts and 100%, 150% and 200% in the test fonts: every answer whole above the tab bar, or the screen says it goes on below, and only then (gone at the end); its fade on no line whole on the screen (no answer's words a person reads to choose it), never solid; its arrow in the right-hand margin, on no letter, and where it would end a whole line like a caret, a line across the bottom that it ends`,
+    say("The check-in's questions").length === 0 && asked.cued >= 300 && asked.ruled >= 30 && asked.ends >= 300,
+    `${JSON.stringify(asked)}; ${say("The check-in's questions").length} wrong: ${say("The check-in's questions").slice(0, 4).join(' | ')}`);
   check('no page errors', errors.length === 0, errors.slice(0, 4).join('; '));
   console.log(results.join('\n'));
   await browser.close();

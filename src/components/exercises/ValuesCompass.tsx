@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { StepBack, useStepStart, WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
@@ -27,13 +28,20 @@ export default function ValuesCompass({ onComplete }: ExerciseProps) {
   const [selected, setSelected] = useDraft<string[]>('selected', []);
   const [intentions, setIntentions] = useDraft<Record<string, string>>('intentions', {});
   const stepRef = useStepStart<HTMLDivElement>(phase);
+  // A fourth area tapped while three are chosen: why nothing changed, said above Continue until one
+  // of the three is taken off (the other areas are dimmed meanwhile). Never a swap: taking off an
+  // area the person did not touch would surprise more than a tap that waits for them.
+  const [full, setFull] = useState(false);
 
   function toggleDomain(id: string) {
-    setSelected(prev =>
-      prev.includes(id)
-        ? prev.filter(d => d !== id)
-        : prev.length < 3 ? [...prev, id] : prev
-    );
+    if (selected.includes(id)) {
+      setSelected(selected.filter(d => d !== id));
+      setFull(false);
+    } else if (selected.length < 3) {
+      setSelected([...selected, id]);
+    } else {
+      setFull(true);
+    }
   }
 
   function setIntention(id: string, val: string) {
@@ -109,21 +117,32 @@ export default function ValuesCompass({ onComplete }: ExerciseProps) {
       </p>
 
       <div className="values-domains">
-        {DOMAINS.map(d => (
-          <button
-            type="button"
-            key={d.id}
-            className={`domain-card ${selected.includes(d.id) ? 'selected' : ''}`}
-            aria-pressed={selected.includes(d.id)}
-            onClick={() => toggleDomain(d.id)}
-          >
-            <span className="domain-emoji" aria-hidden="true">{d.emoji}</span>
-            <DomainName name={d.name} />
-          </button>
-        ))}
+        {DOMAINS.map(d => {
+          const chosen = selected.includes(d.id);
+          // With three chosen, the others are shown as not to be chosen now, but still take a tap
+          // (aria-disabled, not disabled), which says why.
+          const shut = !chosen && selected.length >= 3;
+          return (
+            <button
+              type="button"
+              key={d.id}
+              className={`domain-card ${chosen ? 'selected' : ''}`}
+              aria-pressed={chosen}
+              aria-disabled={shut || undefined}
+              onClick={() => toggleDomain(d.id)}
+            >
+              <span className="domain-emoji" aria-hidden="true">{d.emoji}</span>
+              <DomainName name={d.name} />
+            </button>
+          );
+        })}
       </div>
 
-      <WaitingButton ready={selected.length > 0} need="Choose at least one area to continue." onClick={() => setPhase('intend')}>
+      {/* Straight above Continue, which the person goes on to; read out as it comes. */}
+      <p className="values-full" role="status">
+        {full && selected.length >= 3 ? "You can choose up to 3. To choose this one, first tap one you've chosen to take it off." : ''}
+      </p>
+      <WaitingButton ready={selected.length > 0} need="Choose at least one area to continue." onClick={() => { setFull(false); setPhase('intend'); }}>
         {selected.length > 0 ? `Continue with ${selected.length} area${selected.length !== 1 ? 's' : ''}` : 'Continue'}
       </WaitingButton>
     </div>

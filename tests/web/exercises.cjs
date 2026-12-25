@@ -28,9 +28,11 @@ const { chromium } = require('playwright');
 // apart), or on 'Begin body scan' where it comes, goes on one step, not two (700ms apart, or from the
 // keyboard, two; '← Back' just after it is taken); steps can be stepped back through without
 // losing what was typed; leaving part way (the round button, drawn as a close X) keeps what was
-// written for the next opening, with 'Start again' on its first screen, until the closing screen is
-// reached, and an answer taken back again is not kept; a button that waits for an answer says what
-// it needs; and every main button is the same navy.
+// written for the next opening, with 'Start again' on its first screen (and, once tapped, an Undo
+// for 10 seconds or until a new answer), until the closing screen is reached, and an answer taken
+// back again is not kept; Values Compass says why a fourth area is not chosen; Name the Story ends on
+// a closing screen; a button that waits for an answer says what it needs; and every main button is
+// the same navy.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -1583,11 +1585,12 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     await page.waitForTimeout(150);
     await openExercise(page, 'Soften and Allow');
     await ov(page).getByRole('button', { name: 'Start again' }).click();
-    check("'Start again' clears it: the first step, empty, and the note gone", await ov(page).getByText('Locate the feeling', { exact: true }).isVisible() && await input.inputValue() === '' && await note.count() === 0);
+    // (Round 14: the note no longer goes, but says 'Answers cleared.' with an Undo for a while.)
+    check("'Start again' clears it: the first step, empty, and the note saying so, with Undo", await ov(page).getByText('Locate the feeling', { exact: true }).isVisible() && await input.inputValue() === '' && await note.count() === 1 && /^Answers cleared\.\s*Undo$/.test((await note.textContent()).trim()));
     await ov(page).locator('.back-btn').click();
     await page.waitForTimeout(150);
     await openExercise(page, 'Soften and Allow');
-    check("… and stays cleared when it is opened again", await input.inputValue() === '' && await note.count() === 0);
+    check("… and stays cleared when it is opened again (no note, no Undo)", await input.inputValue() === '' && await note.count() === 0);
     await ov(page).locator('.back-btn').click();
     await page.waitForTimeout(150);
 
@@ -1727,6 +1730,240 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     let next = 0;
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
     check("the eight written exercises opened again (100% and 200% text on 360x640, 150% on 320x640, 200% on 412x915): 'You're back where you left off' and 'Start again' are whole on the first screen", late.length === 0, late.slice(0, 4).join('; '));
+  }
+
+  // ── Round 14, the written exercises' endings (with the layout capture's text size and stand-in
+  //    phone, real touchscreen taps, in Android's fonts):
+  //    - Values Compass: with three areas chosen, the other five are drawn as not to be chosen now
+  //      (aria-disabled, no card behind them, never disabled) and a tap on one chooses nothing and
+  //      takes none off, but says why in a status line straight above Continue ("You can choose up
+  //      to 3. …"); taking one of the three off clears it and the others can be chosen again.
+  //    - 'Start again' on a reopened written exercise (all nine): every answer cleared at once, and in
+  //      the note's place 'Answers cleared.' with 'Undo', in a status, Undo on the spot Start again
+  //      was, with focus on it; Undo puts every answer back as it was (the step too), with focus on
+  //      the exercise's title and 'You're back where you left off' again. A quick second tap where
+  //      Start again was takes nothing (Undo 200ms after it, Start again 300ms and 1200ms after
+  //      Undo), one 1600ms after Undo is taken; a new answer takes Undo away (nothing else moves),
+  //      and so do 10 seconds, focus then going from Undo to the title.
+  //    - Name the Story: 'I practiced the phrase' opens a closing screen (as Thought Labeling's) with
+  //      the phrase and what to do with it, and Finish; the practice counted once, Finish leaving,
+  //      and the next opening new.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const scene = async (w, h, k) => {
+      const c = await C.openScene(browser, { id: 'x', w, h, text: k }, {});
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c);
+      await s.load();
+      await c.page.evaluate(() => document.fonts.ready);
+      return { c, s, page: c.page };
+    };
+    // A finger's tap at the middle of what a locator finds, or at a point.
+    const touch = async (page, at) => {
+      if (typeof at.boundingBox === 'function') {
+        await at.evaluate(el => el.scrollIntoView({ block: 'nearest' }));
+        await page.waitForTimeout(80);
+        const b = await at.boundingBox();
+        at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      }
+      await page.touchscreen.tap(at.x, at.y);
+      return at;
+    };
+    const leave = async s => { await s.ov().locator('.back-btn').evaluate(e => e.click()); await s.wait(300); };
+
+    // Values Compass at three areas.
+    const vc = [];
+    for (const [w, h, k] of [[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 2], [393, 851, 0.85]]) {
+      const where = `${w}x${h} ${Math.round(k * 100)}%`;
+      const { c, s, page } = await scene(w, h, k);
+      try {
+        await s.openExercise('Values Compass');
+        for (const d of ['Relationships', 'Health', 'Work & Career']) await touch(page, s.ov().locator('.domain-card', { hasText: d }));
+        await s.wait(450); // (the cards' look changes over a short transition)
+        const state = () => page.evaluate(() => {
+          const cards = [...document.querySelectorAll('.exercise-modal .domain-card')];
+          const status = document.querySelector('.exercise-modal .values-full');
+          const next = status && status.nextElementSibling;
+          return {
+            chosen: cards.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.querySelector('.domain-name').textContent.replace(/\u00ad/g, '')),
+            shut: cards.filter(b => b.getAttribute('aria-disabled') === 'true').map(b => b.querySelector('.domain-name').textContent.replace(/\u00ad/g, '')),
+            disabled: cards.filter(b => b.disabled).length,
+            behind: cards.filter(b => b.getAttribute('aria-disabled') === 'true').map(b => getComputedStyle(b).backgroundColor),
+            role: status && status.getAttribute('role'), said: status ? status.textContent : null,
+            aboveContinue: !!next && next.tagName === 'BUTTON' && /^Continue/.test(next.textContent) && status.getBoundingClientRect().bottom <= next.getBoundingClientRect().top + 0.5,
+          };
+        });
+        const three = await state();
+        if (three.chosen.length !== 3 || three.shut.length !== 5 || three.disabled || three.behind.some(b => b !== 'rgba(0, 0, 0, 0)')) vc.push(`${where}, three chosen: ${JSON.stringify(three)}`);
+        await touch(page, s.ov().locator('.domain-card', { hasText: 'Family' }));
+        await s.wait(250);
+        const fourth = await state();
+        if (JSON.stringify(fourth.chosen) !== JSON.stringify(three.chosen)) vc.push(`${where}: a tap on Family changed what is chosen: ${fourth.chosen.join(', ')}`);
+        if (fourth.role !== 'status' || fourth.said !== "You can choose up to 3. To choose this one, first tap one you've chosen to take it off." || !fourth.aboveContinue) vc.push(`${where}: after a tap on Family: ${JSON.stringify(fourth)}`);
+        if (w === 360 && k === 2) await page.screenshot({ path: `${OUT}/e14-values-fourth-360-200.png` });
+        await touch(page, s.ov().locator('.domain-card', { hasText: 'Health' }));
+        await s.wait(250);
+        const off = await state();
+        if (off.said !== '' || off.shut.length || off.chosen.length !== 2) vc.push(`${where}: Health taken off: ${JSON.stringify(off)}`);
+        await touch(page, s.ov().locator('.domain-card', { hasText: 'Family' }));
+        await s.wait(250);
+        const family = await state();
+        if (!family.chosen.includes('Family') || family.said !== '') vc.push(`${where}: Family then: ${JSON.stringify(family)}`);
+      } catch (e) {
+        vc.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("Values Compass with three areas chosen (360x640 at 100% and 200%, 320x640 at 130%, 412x915 at 200%, 393x851 at 85%): the other five drawn as not to be chosen now (aria-disabled, no card behind them, not disabled); a tap on one chooses nothing and takes none off, and a status straight above Continue says why; one of the three taken off, that goes and the others can be chosen",
+      vc.length === 0, vc.slice(0, 4).join(' | '));
+
+    // 'Start again' and Undo.
+    const WRITTEN = ['5-4-3-2-1 Grounding', 'Leaves on a Stream', 'Thought Labeling', 'Name the Story', 'Make Room', 'Soften and Allow', 'Coming Back to Now', 'One Small Step', 'Values Compass'];
+    const answered = async (s, title) => {
+      if (title === 'Values Compass') {
+        await s.ov().locator('.domain-card', { hasText: 'Health' }).evaluate(e => e.click());
+        await s.ov().getByRole('button', { name: /^Continue with/ }).evaluate(e => e.click());
+        await s.wait(100);
+      }
+      await s.ov().locator('textarea, input[type="text"], input:not([type])').first().fill('Something kept');
+      await s.wait(100);
+    };
+    // Everything the exercise shows a person, the note aside: its fields, what is chosen, its words.
+    const shown = page => page.evaluate(() => {
+      const sc = document.querySelector('.exercise-modal .exercise-scroll').cloneNode(true);
+      sc.querySelectorAll('.draft-note').forEach(n => n.remove());
+      const live = document.querySelector('.exercise-modal .exercise-scroll');
+      return JSON.stringify({ fields: [...live.querySelectorAll('textarea, input')].map(f => f.value), pressed: [...live.querySelectorAll('[aria-pressed]')].map(b => b.getAttribute('aria-pressed')), words: sc.textContent.replace(/\s+/g, ' ') });
+    });
+    const note = page => page.evaluate(() => {
+      const n = document.querySelector('.exercise-modal .draft-note');
+      if (!n) return null;
+      const b = n.querySelector('button'), r = b.getBoundingClientRect(), a = document.activeElement;
+      return { role: n.getAttribute('role'), said: n.querySelector('p').textContent, button: b.textContent, at: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+        focus: a === b ? 'the button' : a && a.classList.contains('exercise-title') ? 'the title' : a ? a.tagName.toLowerCase() + (a.className ? '.' + String(a.className).split(' ')[0] : '') : 'none' };
+    });
+    const undo = [];
+    {
+      const { c, s, page } = await scene(360, 640, 1);
+      for (const title of WRITTEN) {
+        try {
+          await s.openExercise(title);
+          await s.wait(300);
+          await answered(s, title);
+          await leave(s);
+          await s.openExercise(title);
+          await s.wait(500);
+          const kept = await shown(page);
+          const before = await note(page);
+          await touch(page, s.ov().getByRole('button', { name: 'Start again' }));
+          await s.wait(150);
+          const cleared = await note(page), empty = await shown(page);
+          if (!cleared || cleared.role !== 'status' || cleared.said !== 'Answers cleared.' || cleared.button !== 'Undo' || JSON.stringify(cleared.at) !== JSON.stringify(before.at) || cleared.focus !== 'the button') undo.push(`${title}: after Start again ${JSON.stringify({ before, cleared })}`);
+          if (empty === kept || /Something kept/.test(empty)) undo.push(`${title}: Start again did not clear it`);
+          await s.wait(600);
+          await touch(page, s.ov().getByRole('button', { name: 'Undo' }));
+          await s.wait(200);
+          const back = await note(page), restored = await shown(page);
+          if (restored !== kept) undo.push(`${title}: Undo did not put every answer back (${restored.slice(0, 120)} … not ${kept.slice(0, 120)} …)`);
+          if (!back || !/where you left off/.test(back.said) || back.button !== 'Start again' || back.focus !== 'the title') undo.push(`${title}: after Undo ${JSON.stringify(back)}`);
+          await leave(s);
+          await s.openExercise(title);
+          await s.wait(300);
+          if (await shown(page) !== kept) undo.push(`${title}: after Undo, left and opened again, not as it was`);
+          // Cleared for good this time, by a new answer given while Undo shows.
+          await s.ov().getByRole('button', { name: 'Start again' }).evaluate(e => e.click());
+          await s.wait(150);
+          await answered(s, title);
+          if (await note(page)) undo.push(`${title}: Undo still there after a new answer: ${JSON.stringify(await note(page))}`);
+          await leave(s);
+        } catch (e) {
+          undo.push(`${title}: ${String(e.message).split('\n')[0]}`);
+          await leave(s).catch(() => {});
+        }
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("'Start again' on each of the nine written exercises opened again (360x640): every answer cleared, and in the note's place 'Answers cleared.' with Undo (a status), on the spot Start again was, focused; Undo puts every answer and the step back as they were (still so when left and opened again), with focus on the exercise's title and the note as before; a new answer takes Undo away",
+      undo.length === 0, undo.slice(0, 4).join(' | '));
+
+    // Quick second taps, and the 10 seconds, at large text too.
+    const quick = [];
+    for (const [w, h, k] of [[360, 640, 1], [360, 640, 2], [412, 915, 2], [320, 640, 1.3]]) {
+      const where = `${w}x${h} ${Math.round(k * 100)}%`;
+      const { c, s, page } = await scene(w, h, k);
+      try {
+        await s.openExercise('Soften and Allow');
+        await s.ov().locator('.label-input').fill('A tight band across my chest');
+        await leave(s);
+        await s.openExercise('Soften and Allow');
+        await s.wait(700);
+        const kept = await shown(page);
+        const at = await touch(page, s.ov().getByRole('button', { name: 'Start again' }));
+        await s.wait(200);
+        await page.touchscreen.tap(at.x, at.y);
+        await s.wait(150);
+        if ((await note(page) || {}).button !== 'Undo') quick.push(`${where}: a second tap 200ms after Start again was taken: ${JSON.stringify(await note(page))}`);
+        await s.wait(500);
+        await page.touchscreen.tap(at.x + 4, at.y);
+        await s.wait(300);
+        if (await shown(page) !== kept) quick.push(`${where}: Undo 700ms after Start again not taken`);
+        await page.touchscreen.tap(at.x, at.y);
+        await s.wait(900);
+        await page.touchscreen.tap(at.x, at.y);
+        await s.wait(150);
+        if (await shown(page) !== kept || (await note(page) || {}).button !== 'Start again') quick.push(`${where}: a tap 300ms or 1200ms after Undo, where it was, started it again`);
+        await s.wait(450);
+        await page.touchscreen.tap(at.x, at.y);
+        await s.wait(200);
+        if ((await note(page) || {}).button !== 'Undo') quick.push(`${where}: Start again 1600ms after Undo not taken`);
+        // Left to itself, focused, Undo goes after 10 seconds, and focus to the title.
+        await s.wait(10200);
+        const gone = await page.evaluate(() => ({ note: !!document.querySelector('.exercise-modal .draft-note'), title: !!document.activeElement && document.activeElement.classList.contains('exercise-title'), value: document.querySelector('.exercise-modal .label-input').value }));
+        if (gone.note || !gone.title || gone.value !== '') quick.push(`${where}: 10 seconds after Start again: ${JSON.stringify(gone)}`);
+      } catch (e) {
+        quick.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("… a quick second tap where Start again was (200ms) or where Undo was (300ms, 1200ms) takes nothing, Undo 700ms after Start again and Start again 1600ms after Undo are taken; left alone, Undo goes after 10 seconds with focus on the title (360x640 at 100% and 200%, 412x915 at 200%, 320x640 at 130%)",
+      quick.length === 0, quick.slice(0, 4).join(' | '));
+
+    // Name the Story's closing screen.
+    const story = [];
+    for (const [w, h, k] of [[360, 640, 1], [360, 640, 2], [412, 915, 1.3]]) {
+      const where = `${w}x${h} ${Math.round(k * 100)}%`;
+      const { c, s, page } = await scene(w, h, k);
+      try {
+        await s.openExercise('Name the Story');
+        await s.ov().locator('.label-input').fill("The I'm not good enough story");
+        await touch(page, s.ov().getByRole('button', { name: 'I practiced the phrase' }));
+        await s.ov().locator('.completion-screen').waitFor();
+        await s.wait(500);
+        const end = await page.evaluate(() => {
+          const cs = document.querySelector('.exercise-modal .completion-screen');
+          const finish = cs.querySelector('.main-action .btn-primary');
+          return { phrase: (cs.querySelector('.label-box-text') || {}).textContent, msg: /Whenever that story shows up/.test(cs.textContent), finish: finish && finish.textContent, intro: /Our minds tell familiar stories/.test(document.querySelector('.exercise-modal .exercise-scroll').textContent) };
+        });
+        if (end.phrase !== `"Oh, there goes the I'm not good enough story again."` || !end.msg || end.finish !== 'Finish' || end.intro) story.push(`${where}: ${JSON.stringify(end)}`);
+        if (await practised(page, 'name-the-story') !== 1) story.push(`${where}: counted ${await practised(page, 'name-the-story')} times on its closing screen`);
+        if (w === 360 && k === 2) await page.screenshot({ path: `${OUT}/e14-story-end-360-200.png` });
+        await s.ov().locator('.completion-screen .main-action .btn-primary').evaluate(e => e.click());
+        await s.wait(300);
+        if (await s.ov().count() !== 0 || await practised(page, 'name-the-story') !== 1) story.push(`${where}: after Finish: open ${await s.ov().count()}, counted ${await practised(page, 'name-the-story')}`);
+        await s.openExercise('Name the Story');
+        if (await s.ov().locator('.draft-note').count() || await s.ov().locator('.label-input').inputValue() !== '') story.push(`${where}: opened again, not new`);
+      } catch (e) {
+        story.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("Name the Story: 'I practiced the phrase' opens its closing screen, with the phrase and what to do with it, and Finish in its bar; the practice counted once, Finish leaving, the next opening new (360x640 at 100% and 200%, 412x915 at 130%)",
+      story.length === 0, story.slice(0, 4).join(' | '));
   }
 
   // ── No word split without a hyphen: every exercise's title, and the Values Compass's areas on

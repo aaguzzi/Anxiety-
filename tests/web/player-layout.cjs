@@ -11,7 +11,8 @@ const { chromium } = require('playwright');
 // taller phones at 130-200% too); where only the background sounds are below the words' area, a soft
 // fade over the row it cuts, with a down arrow in the right-hand margin; the finish and voice-error
 // screens at 200% say they go on below, and hold Finish and Play again at the bottom once their words
-// have ended.
+// have ended; and once the listener has scrolled down to the background sounds, they stay where they
+// are on the screen from line to line.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -582,6 +583,86 @@ const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < runs.length) await one(runs[next++]); }));
     check("320-412 wide at 100-200% text, line after line: where only the background sounds are below the words' area, the soft fade is over the row its bottom cuts through its letters (a line and a half at most) and over nothing whole besides, only to 3/4, with the down arrow (10-16px) at its right end, in the right-hand margin, on no letter; where no sound is below, neither",
       wrong.length === 0 && below >= 40 && sliced >= 10 && none >= 5, `${seen} lines seen, ${below} with only the sounds below, ${sliced} with a row cut through its letters, ${none} with nothing below; ${wrong.slice(0, 4).join(' | ')}`);
+  }
+
+  // ── Gone on down to the background sounds by hand (round 14: the sounds sat under the line and
+  //    moved with every new one, up to 320px at 200% text, out of view or with the words where a
+  //    finger on its way to a sound came down): from line to line (lines 1-12 of 'Panic, Right
+  //    Now'), every sound stays where it was on the screen, within 1px, scrolled to the end (each
+  //    whole in the words' area) and part way (the sounds' heading a third of the way down the
+  //    area); and a tap where 'Ocean' was, 250ms after the line changes, turns Ocean on. At 360x640
+  //    200%, 412x915 200%, 320x640 130%, 360x640 100%, and 393x851 and 432x960 at 85%, in Android's
+  //    fonts. Not scrolled, the line still comes first (the checks above).
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    let held = 0, moved = 0, scrolled = 0;
+    const chips = page => page.evaluate(() => {
+      const body = document.querySelector('.player-body'), v = body.getBoundingClientRect();
+      return { scrollTop: body.scrollTop, line: document.querySelector('.player-caption').textContent.slice(0, 30),
+        chips: [...body.querySelectorAll('.player-sounds .chip')].map(c => { const r = c.getBoundingClientRect(); return { name: c.textContent, top: r.top, inside: r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }) };
+    });
+    for (const [w, h, k] of [[360, 640, 2], [412, 915, 2], [320, 640, 1.3], [360, 640, 1], [393, 851, 0.85], [432, 960, 0.85]]) {
+      for (const how of ['to the end', 'part way']) {
+        const c = await C.openScene(browser, { id: 'p', w, h, text: k }, {});
+        await c.page.addInitScript(AF.init, AF.css);
+        const s = C.sceneApi(c), page = c.page;
+        const where = `${w}x${h} ${Math.round(k * 100)}%, scrolled ${how}`;
+        try {
+          await s.load();
+          await page.evaluate(() => document.fonts.ready);
+          await s.tab('Meditate');
+          await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+          await s.tap(page.locator('.saved-med-main', { hasText: 'Panic, Right Now' }), 'Panic, Right Now');
+          await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+          await page.waitForTimeout(400);
+          // The listener's own scroll (a wheel over the words), down to the sounds.
+          const by = await page.evaluate(how => {
+            const body = document.querySelector('.player-body'), sounds = document.querySelector('.player-sounds');
+            const max = body.scrollHeight - body.clientHeight;
+            return Math.max(0, Math.min(max, how === 'to the end' ? max : sounds.offsetTop - body.clientHeight / 3)) - body.scrollTop;
+          }, how);
+          // (Where all of it fits on the first line, as at 85%, nothing scrolls: the sounds sit at the
+          // bottom of the area, and must stay there.)
+          if (by >= 1) {
+            const box = await page.locator('.player-body').boundingBox();
+            await page.mouse.move(box.x + box.width / 2, box.y + 40);
+            await page.mouse.wheel(0, by);
+            await page.waitForTimeout(400);
+            scrolled++;
+          }
+          const first = await chips(page);
+          if (how === 'to the end') for (const ch of first.chips) if (!ch.inside) wrong.push(`${where}: '${ch.name}' not whole in the words' area once scrolled to the end`);
+          for (let i = 1; i < 12; i++) {
+            await s.phone(i => window.__phone.session.seek(i), i);
+            await page.waitForTimeout(250);
+            const now = await chips(page);
+            const off = now.chips.map((ch, j) => ({ ch, d: ch.top - first.chips[j].top })).filter(x => Math.abs(x.d) > 1 || (first.chips.find(f => f.name === x.ch.name).inside && !x.ch.inside));
+            if (off.length) { moved++; wrong.push(`${where}, line ${i + 1} ('${now.line}'): '${off[0].ch.name}' moved ${Math.round(off[0].d)}px${off[0].ch.inside ? '' : ', out of the words\' area'}`); }
+            else held++;
+          }
+          // A tap where Ocean was, just after the line changes: Ocean, not the words.
+          const ocean = first.chips.find(ch => ch.name === 'Ocean');
+          const was = await page.locator('.player-sounds .chip', { hasText: 'Ocean' }).getAttribute('aria-pressed');
+          await s.phone(() => window.__phone.session.seek(4));
+          await page.waitForTimeout(250);
+          if (ocean.inside) {
+            await page.touchscreen.tap(ocean.x, ocean.y);
+            await page.waitForTimeout(250);
+            const is = await page.locator('.player-sounds .chip', { hasText: 'Ocean' }).getAttribute('aria-pressed');
+            if (is === was) wrong.push(`${where}: a tap where Ocean was, 250ms after the line changed, did not turn it ${was === 'true' ? 'off' : 'on'}`);
+          }
+          if (w === 360 && k === 2 && how === 'to the end') await page.screenshot({ path: `${OUT}/p14-sounds-held-360-200.png` });
+        } catch (e) {
+          wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+        }
+        for (const e of c.errors) errors.push(e);
+        await c.context.close();
+      }
+    }
+    check("gone on down to the background sounds by hand (to the end, and part way), they stay where they are on the screen from line to line, within 1px (whole in the words' area when scrolled to the end), and a tap where Ocean was 250ms after the line changes takes Ocean: 360x640 and 412x915 at 200%, 320x640 at 130%, 360x640 at 100%, 393x851 and 432x960 at 85%, in Android's fonts",
+      wrong.length === 0 && held >= 100 && scrolled >= 8, `${scrolled} scrolled to the sounds, ${held} line changes held, ${moved} moved; ${wrong.slice(0, 4).join(' | ')}`);
   }
 
   // ── The finish and voice-error screens at 200% on 360x640: Finish (or 'Choose another voice') is

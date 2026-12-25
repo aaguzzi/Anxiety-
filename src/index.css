@@ -428,6 +428,9 @@ html, body, #root {
   padding: 0 24px 32px;
 }
 
+/* Where focus goes when what had it goes ('Undo' after 'Start again'): no ring of its own. */
+.exercise-title:focus { outline: none; }
+
 .exercise-title {
   font-size: 28px;
   font-weight: 800;
@@ -1052,6 +1055,27 @@ html, body, #root {
   background: rgba(184, 149, 106, 0.07);
 }
 
+/* With three areas chosen, the others can't be chosen until one is taken off: drawn as not to be
+   chosen now (no card behind them, the words quieter, still readable), though they still take a tap,
+   which says why (.values-full). */
+.domain-card[aria-disabled="true"] {
+  background: transparent;
+  border-color: var(--border);
+}
+.domain-card[aria-disabled="true"] .domain-name { color: var(--text-3); }
+.domain-card[aria-disabled="true"] .domain-emoji { opacity: 0.5; filter: grayscale(1); }
+
+/* Why a fourth area tapped is not chosen, straight above Continue (read out as it comes); no room at
+   all while there is nothing to say. */
+.values-full {
+  margin: -12px 0 16px;
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.5;
+  text-align: center;
+}
+.values-full:empty { margin: 0; }
+
 .domain-emoji {
   font-size: 26px;
   display: block;
@@ -1335,6 +1359,13 @@ html, body, #root {
 
 .draft-note p { flex: 1 1 10em; margin: 0; }
 .draft-note .btn { min-height: 44px; padding: 10px 16px; margin-right: -16px; }
+/* Its sentence and its button keep the room of what they change to ('Answers cleared.' and 'Undo',
+   just after 'Start again', and back: ExerciseModal), so the button stays where it was tapped. */
+.steady-room { display: inline-grid; }
+.draft-note p.steady-room { display: grid; }
+.steady-room > *,
+.steady-room::after { grid-area: 1 / 1; }
+.steady-room::after { content: attr(data-room); visibility: hidden; }
 
 .form-textarea {
   padding: 12px 14px;
@@ -1844,6 +1875,13 @@ html, body, #root {
   line-height: 1.6;
   max-width: 300px;
   min-width: 0;
+}
+
+/* Name the Story's closing screen: the phrase practised, in its box as on the step before it. */
+.completion-phrase {
+  align-self: stretch;
+  min-width: 0;
+  text-align: left;
 }
 
 /* ─── Helpers ─────────────────────────────────────── */
@@ -2952,6 +2990,7 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
    margin), its middle 12px from the screen's edge, in the scroll area's 24px margin, where no words
    go. The same on a Toolbox breathing exercise's bar (.breathing-controls). */
 .main-action,
+.more-cue,
 .breathing-controls {
   --arrow: clamp(10px, 0.5em, 16px);
   --arrow-line: max(2px, 0.1em);
@@ -2992,11 +3031,12 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   pointer-events: none;
 }
 
-/* While a button of the bar is not whole on the screen, below it or under the tab bar: the bottom of
-   the screen fades, with the down arrow at its right end, so a screen whose words happen to end there
-   does not look finished. The fade reaches up no further than the last line, picture, box or button
-   whole on the screen (--fade, MainAction): it covers only what the screen's edge already cuts, never
-   a line that can be read; and not to solid, so a ghost of what it cuts (a line, the check-in's
+/* While a button of the bar is not whole on the screen, below it or under the tab bar (or, on a
+   check-in question, an answer: .more-cue, MoreBelow): the bottom of the screen fades, with the down
+   arrow at its right end, so a screen whose words happen to end there does not look finished. The
+   fade reaches up no further than the last line, picture, box or button whole on the screen
+   (--fade, MainAction): it covers only what the screen's edge already cuts, never a line that can be
+   read; and not to solid, so a ghost of what it cuts (a line, the check-in's
    number, the top of a button) still shows that the screen goes on. Only over the main button's cut
    label (data-solid, all that shows of it) is it solid after its first 25px, so the label is not
    seen cut through. The arrow is in the margin beside the words (in the 24px or wider margin every
@@ -3005,7 +3045,8 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
    overlay, or the app above the tab bar), not the page; takes no room and no taps, and is not read
    out. */
 .more-below { display: none; }
-.main-action[data-more="below"] > .more-below {
+.main-action[data-more="below"] > .more-below,
+.more-cue[data-more="below"] > .more-below {
   display: block;
   position: absolute;
   left: 0;
@@ -3016,10 +3057,12 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   background: linear-gradient(to bottom, rgba(240, 237, 232, 0), rgba(240, 237, 232, 0.75)); /* --bg, clear to 3/4 */
   pointer-events: none;
 }
-.main-action[data-more="below"][data-solid] > .more-below {
+.main-action[data-more="below"][data-solid] > .more-below,
+.more-cue[data-more="below"][data-solid] > .more-below {
   background: linear-gradient(to bottom, rgba(240, 237, 232, 0), var(--bg) min(70%, 25px)); /* --bg */
 }
-.main-action[data-more="below"] > .more-below::after {
+.main-action[data-more="below"] > .more-below::after,
+.more-cue[data-more="below"] > .more-below::after {
   content: '';
   position: absolute;
   right: calc(12px - var(--arrow) / 2);
@@ -3034,11 +3077,13 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
    edge), the arrow would reach up beside that line and end it like a caret on its last word: a line
    runs across the bottom of the screen instead, as along a held bar's top, and the arrow ends it,
    its point 1px above it. */
-.main-action[data-more="below"][data-short] > .more-below {
+.main-action[data-more="below"][data-short] > .more-below,
+.more-cue[data-more="below"][data-short] > .more-below {
   min-height: 1px;
   box-shadow: inset 0 -1px 0 var(--more-line);
 }
-.main-action[data-more="below"][data-short] > .more-below::after { bottom: calc(2px + 0.21 * var(--arrow)); }
+.main-action[data-more="below"][data-short] > .more-below::after,
+.more-cue[data-more="below"][data-short] > .more-below::after { bottom: calc(2px + 0.21 * var(--arrow)); }
 
 /* The Observer Self's and the Brief Body Scan's Continue, with Back beside it on its left (from the
    second step; its room is kept on the first, so Continue does not move): one row, one button tall,
