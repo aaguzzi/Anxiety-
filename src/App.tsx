@@ -18,6 +18,7 @@ import Toolbox from './components/Toolbox';
 import ExerciseModal from './components/ExerciseModal';
 import SOSFlow from './components/SOSFlow';
 import { LONG_HOLD_MS, NEAR_PX, NO_TAP, SECOND_TAP_MS, STEP_AGAIN_MS, TapAt, tapTime } from './lib/taps';
+import { underTopLayer, useModalLayers } from './lib/layers';
 import SettingsView, { SettingsPlace } from './components/SettingsView';
 import HistoryView from './components/HistoryView';
 import WelcomeSheet from './components/WelcomeSheet';
@@ -65,7 +66,8 @@ export default function App() {
   const [voiceFromSettings, setVoiceFromSettings] = useState<SettingsPlace | null>(null);
   const settingsReturn = useRef<SettingsPlace | null>(null);
   // The meditation behind Voice & sounds has lines queued for the voice that a sample must not cancel.
-  // Only the player knows; the other ways in (reachable under it by keyboard) assume there are.
+  // Only the player knows; the other ways in (Meditate's card, Settings: out of reach under the player,
+  // as what is under a screen is inert, lib/layers.ts) assume there are.
   const [voiceKeepsQueue, setVoiceKeepsQueue] = useState(false);
   const screenRef = useRef<HTMLDivElement>(null);
   const [update, setUpdate] = useState<AppUpdate | null>(null);
@@ -115,7 +117,19 @@ export default function App() {
   useLayoutEffect(() => {
     if (fingerTap.current) changedAt.current = fingerTap.current;
   }, [layer]);
+  // Each screen over the tabs is a modal layer for a screen reader, and focus goes with the layers:
+  // to a layer's title as it opens, back to what opened it as it closes, and to what takes the place
+  // of what had it inside it (lib/layers.ts).
+  const appRef = useRef<HTMLDivElement>(null);
+  useModalLayers(appRef, layer);
   const holdSecondTap = (e: React.PointerEvent | React.MouseEvent) => {
+    // What is under the screen on top takes nothing (useModalLayers): a screen reader's or a script's
+    // click can reach it where a finger cannot.
+    if (underTopLayer(e.target)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const t = tapTime(e);
     if (e.type === 'pointerdown') touchAt.current = t;
     // Its touch: the latest pointerdown, unless that was too long ago to be this tap's (a keyboard's
@@ -330,6 +344,7 @@ export default function App() {
 
   return (
     <div
+      ref={appRef}
       className={`app${typing ? ' kb-open' : ''}${tapHold ? ' tap-hold' : ''}`}
       onPointerDownCapture={holdSecondTap}
       onMouseDownCapture={holdSecondTap}
@@ -419,6 +434,7 @@ export default function App() {
           closed. */}
       {overlay !== 'sos' && (
         <button
+          id="sos-pill"
           className={sosClass}
           onClick={() => {
             setActiveMeditation(null);

@@ -8,7 +8,7 @@ import MeditationSettings from './MeditationSettings';
 import AnswerField from './exercises/AnswerField';
 import { AppUpdate } from '../lib/update';
 import { APP_VERSION_NAME } from '../version';
-import { LONG_HOLD_MS, NEAR_PX, NO_TAP, secondTap, TapAt, tapAt, useTapHold } from '../lib/taps';
+import { NEAR_PX, NO_TAP, TapAt, tapAt, useTapHold } from '../lib/taps';
 
 export const PRIVACY_URL = 'https://d2l5gmsioco5hq.cloudfront.net/privacy.html';
 
@@ -135,11 +135,18 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
   // NEAR_PX above it, or, where that would take the first line off the top, down until Yes is NEAR_PX
   // below it; where neither fits (a short screen at large text), Cancel under the finger, and the
   // first lines go above the top. If the screen cannot go up that far (the end of Settings), it is
-  // given the room at its end while the question shows. A quick second tap there takes nothing anyway
-  // (useTapHold), nor one where Cancel was, as 'Delete all my data' comes back above it; focus goes
-  // back to it. And whatever came where the finger was, Yes takes no finger's tap within NEAR_PX of
-  // that place for LONG_HOLD_MS after the question opened (a keyboard's or a screen reader's is never
-  // held). The phone's Back while it asks is Cancel.
+  // given the room at its end while the question shows. And so it stays while the question shows,
+  // whatever happens to the screen's size: the keyboard going down (the web view growing back, which
+  // would bring the end of Settings up and the question down with it) or the phone turned, it keeps
+  // its scroll, given room at its end for that, before anything is drawn, so nothing moves; and should
+  // Yes come within NEAR_PX of the finger's place anyway, the question is placed again as above.
+  // A quick second tap there takes nothing anyway (useTapHold), nor one where Cancel was, as 'Delete
+  // all my data' comes back above it; focus goes back to it. And whatever comes where the finger was,
+  // and however long after, Yes takes no finger's tap at all until a finger has touched the screen
+  // NEAR_PX or more from that place since the question opened (`asked`, cleared then): a tap again
+  // where the first was, however late, because the first seemed only to put the keyboard away or
+  // nothing seemed to happen, never erases; a tap on Yes itself, away from there, is taken at once.
+  // A keyboard's or a screen reader's is never held. The phone's Back while it asks is Cancel.
   const deleteRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLDivElement>(null);
   const whatRef = useRef<HTMLParagraphElement>(null);
@@ -152,29 +159,23 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
   const askDelete = (e: MouseEvent | null, ask: boolean) => {
     if (e) tapHold.moved(e);
     deleteTap.current = { finger: !!e && e.detail > 0, y: e ? e.clientY : 0 };
-    if (ask && e) asked.current = tapAt(e);
+    asked.current = ask && e ? tapAt(e) : NO_TAP;
     setConfirmDelete(ask);
   };
+  // A finger's tap on Yes is held while the finger has touched nowhere else since the question opened.
+  const yesHeld = (e: MouseEvent) => e.detail > 0 && asked.current !== NO_TAP;
   useEffect(() => {
     if (!confirmDelete || !backRef) return;
     const back = () => { askDelete(null, false); return true; };
     backRef.current = back;
     return () => { if (backRef.current === back) backRef.current = null; };
   });
-  useLayoutEffect(() => {
-    const tap = deleteTap.current;
-    deleteTap.current = null;
-    if (!tap) return;
-    if (!confirmDelete) {
-      if (roomMade.current) roomMade.current.style.paddingBottom = '';
-      roomMade.current = null;
-      deleteRef.current?.focus({ preventScroll: tap.finger });
-      return;
-    }
+  // Where the question goes (see above), from the screen as it is laid out now: after a finger's tap
+  // at `tap.y`, Yes NEAR_PX or more from it.
+  const placeQuestion = (tap: { finger: boolean; y: number }) => {
     const ask = askRef.current, what = whatRef.current, yes = yesRef.current, cancel = cancelRef.current;
     const scroller = ask?.closest<HTMLElement>('.settings-scroll');
     if (!ask || !what || !yes || !cancel || !scroller) return;
-    cancel.focus({ preventScroll: true });
     const view = scroller.getBoundingClientRect();
     const vv = window.visualViewport;
     const floor = Math.min(view.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight) - 8;
@@ -218,10 +219,74 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
     }
     // Whole pixels, rounded away from the finger.
     if (up !== 0) scroller.scrollTop += up > 0 ? Math.ceil(up) : Math.floor(up);
+  };
+  useLayoutEffect(() => {
+    const tap = deleteTap.current;
+    deleteTap.current = null;
+    if (!tap) return;
+    if (!confirmDelete) {
+      if (roomMade.current) roomMade.current.style.paddingBottom = '';
+      roomMade.current = null;
+      deleteRef.current?.focus({ preventScroll: tap.finger });
+      return;
+    }
+    cancelRef.current?.focus({ preventScroll: true });
+    placeQuestion(tap);
+  }, [confirmDelete]);
+  // While it asks: a finger touching the screen NEAR_PX or more from where the question was opened
+  // lets Yes take a finger's tap (see above); and the screen keeps its scroll as it changes size.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!confirmDelete || !scroller) return;
+    const touched = (e: PointerEvent) => {
+      const a = asked.current;
+      if (a !== NO_TAP && Math.hypot(e.clientX - a.x, e.clientY - a.y) >= NEAR_PX) asked.current = NO_TAP;
+    };
+    // The scroll it has at its height (a scroll that comes with a change of height is the screen's,
+    // not the person's).
+    let height = scroller.clientHeight;
+    let kept = scroller.scrollTop;
+    const resized = () => {
+      const h = scroller.clientHeight;
+      if (h === height) return;
+      height = h;
+      const pad = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+      const short = kept + h - scroller.scrollHeight;
+      if (short > 0) {
+        scroller.style.paddingBottom = `${Math.ceil(pad + short)}px`;
+        roomMade.current = scroller;
+      }
+      if (scroller.scrollTop !== kept) scroller.scrollTop = kept;
+      // Yes kept clear of the finger's place (were it brought there anyway: the words wrapping anew).
+      const a = asked.current, yes = yesRef.current?.getBoundingClientRect();
+      if (a !== NO_TAP && yes && yes.bottom > a.y - NEAR_PX - 1 && yes.top < a.y + NEAR_PX + 1) placeQuestion({ finger: true, y: a.y });
+      kept = scroller.scrollTop;
+    };
+    const scrolled = () => {
+      if (scroller.clientHeight !== height) resized();
+      else kept = scroller.scrollTop;
+    };
+    // Before anything is drawn at the new size (a ResizeObserver's turn), and from the window's and
+    // the visual viewport's resize where that comes first.
+    const observer = new ResizeObserver(resized);
+    observer.observe(scroller);
+    const vv = window.visualViewport;
+    window.addEventListener('pointerdown', touched, true);
+    window.addEventListener('resize', resized);
+    vv?.addEventListener('resize', resized);
+    scroller.addEventListener('scroll', scrolled, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('pointerdown', touched, true);
+      window.removeEventListener('resize', resized);
+      vv?.removeEventListener('resize', resized);
+      scroller.removeEventListener('scroll', scrolled);
+    };
   }, [confirmDelete]);
 
   return (
-    <div className="exercise-overlay" {...tapHold.hold}>
+    // A modal layer, named by its title, which has focus as it opens (lib/layers.ts).
+    <div className="exercise-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-title" data-layer="settings" {...tapHold.hold}>
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           <button className="back-btn" onClick={onClose} aria-label="Go back">
@@ -231,7 +296,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
           </button>
         </div>
         <div ref={scrollRef} className="exercise-scroll settings-scroll">
-          <div className="exercise-title mb-6">Settings</div>
+          <div className="exercise-title mb-6" id="settings-title" data-layer-title>Settings</div>
 
           <div className="settings-section">
             <div className="section-label">Daily reminder</div>
@@ -340,8 +405,8 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
                     ref={yesRef}
                     className="btn btn-outline w-full danger-text danger-border"
                     aria-describedby="delete-what"
-                    onMouseDown={e => { if (secondTap(e, asked.current, LONG_HOLD_MS)) e.preventDefault(); }}
-                    onClick={e => { if (!secondTap(e, asked.current, LONG_HOLD_MS)) onDeleteAll(); }}
+                    onMouseDown={e => { if (yesHeld(e)) e.preventDefault(); }}
+                    onClick={e => { if (!yesHeld(e)) onDeleteAll(); }}
                   >
                     Yes, delete everything
                   </button>

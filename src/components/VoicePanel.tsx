@@ -166,7 +166,8 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
   const anySound = SOUND_LAYERS.some(l => settings.sounds[l.id]?.on);
 
   return (
-    <div className="exercise-overlay voice-panel">
+    // A modal layer, named by its title, which has focus as it opens (lib/layers.ts).
+    <div className="exercise-overlay voice-panel" role="dialog" aria-modal="true" aria-labelledby="voice-title" data-layer="voice">
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           <button className="back-btn" onClick={onClose} aria-label={duringMeditation ? 'Back to the meditation' : 'Go back'}>
@@ -176,7 +177,7 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
           </button>
         </div>
         <div className="exercise-scroll">
-          <div className="exercise-title">Voice &amp; sounds</div>
+          <div className="exercise-title" id="voice-title" data-layer-title>Voice &amp; sounds</div>
           <p className="settings-row-sub mt-2 mb-6">
             {duringMeditation
               ? 'Your meditation is paused. It carries on from the same sentence, with these settings, when you go back.'

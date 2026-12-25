@@ -35,12 +35,12 @@ export const NEAR_PX = 40;
 
 /**
  * How long, after a finger's tap that opened a question or a screen, what cannot be undone takes no
- * finger's tap where that tap was (within NEAR_PX of it): Settings' 'Yes, delete everything' after
- * 'Delete all my data', an exercise's 'Start again' and the player's 'Start from the beginning' and
- * 'Start over' after the tap that opened them (App); and, on Meditate, the place a delete X was
- * tapped, when the screen's going up to show Delete and Keep has taken the X from under the finger.
- * A person reading what came there and then choosing it is slower than this; a second tap made
- * because nothing seemed to happen is not.
+ * finger's tap where that tap was (within NEAR_PX of it): an exercise's 'Start again' and the
+ * player's 'Start from the beginning' and 'Start over' after the tap that opened them (App); and, on
+ * Meditate, the place a delete X was tapped, when the screen's going up to show Delete and Keep has
+ * taken the X from under the finger. A person reading what came there and then choosing it is slower
+ * than this; a second tap made because nothing seemed to happen is not. (Settings' 'Yes, delete
+ * everything' is held with no end: until a finger has touched the screen elsewhere; SettingsView.)
  */
 export const LONG_HOLD_MS = 1500;
 

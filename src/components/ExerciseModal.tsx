@@ -1,4 +1,4 @@
-import { MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { MouseEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Exercise } from '../types';
 import { categoryMeta } from '../data/exercises';
 import BoxBreathing from './exercises/BreathingExercise';
@@ -50,6 +50,7 @@ interface Props {
 export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspended = false }: Props) {
   const meta = categoryMeta[exercise.category];
   const [titleRef, title] = useHyphenated<HTMLDivElement>(exercise.title);
+  const titleId = useId();
   const Component = EXERCISE_MAP[exercise.component];
   const counted = useRef(false);
   // Leaving part way (the round button, the phone's back gesture) keeps what was written and chosen,
@@ -120,7 +121,8 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
   const rationaleFirst = exercise.category !== 'breathing';
 
   return (
-    <div className="exercise-overlay exercise-modal" aria-hidden={suspended || undefined}>
+    // A modal layer, named by its title, which has focus as it opens (lib/layers.ts).
+    <div className="exercise-overlay exercise-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} data-layer="exercise" aria-hidden={suspended || undefined}>
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           {/* Leaving, drawn as the player's and SOS's close (an X): the arrow is 'Back', one step,
@@ -141,7 +143,7 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
 
         <div className="exercise-scroll">
           {/* A word wider than the screen at large text breaks with a hyphen. */}
-          <div className="exercise-title" ref={titleRef} tabIndex={-1}>{title}</div>
+          <div className="exercise-title" id={titleId} ref={titleRef} tabIndex={-1} data-layer-title>{title}</div>
           <div className="exercise-subtitle">{exercise.subtitle}</div>
           {/* Straight under the title and subtitle, so it is on the first screen at any text size: the
               person learns at once that their answers were kept, and can start again from there (and

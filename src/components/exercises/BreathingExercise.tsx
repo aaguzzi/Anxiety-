@@ -303,7 +303,8 @@ function useStartScroll(sceneRef: RefObject<HTMLDivElement>, started: boolean, f
 function BreathingBar({ fit, idle, barRef, children }: { fit: BreathingFit; idle: boolean; barRef: RefObject<HTMLDivElement>; children: React.ReactNode }) {
   const pageEnd = useContext(PageEndContext);
   const under = useCardUnder(barRef, fit.foot && idle && !!pageEnd);
-  // Begin turns into Pause and Stop under the finger, and Stop into Begin: a quick second tap there
+  // Begin turns into Pause and Stop under the finger, and Stop into Begin (and focus goes with them,
+  // to the first of them: data-focus-group, lib/layers.ts): a quick second tap there
   // (a double tap, or a tap again because the words had not yet changed) neither pauses nor stops
   // what has just begun, nor begins again what has just stopped (useTapHold).
   const tapHold = useTapHold();
@@ -312,6 +313,7 @@ function BreathingBar({ fit, idle, barRef, children }: { fit: BreathingFit; idle
     <div
       className="breathing-controls"
       ref={barRef}
+      data-focus-group
       style={squeezed(fit.squeeze)}
       data-more={under ? 'under' : undefined}
       {...tapHold.hold}

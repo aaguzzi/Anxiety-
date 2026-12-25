@@ -166,12 +166,17 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
   // Once Delete and Keep have come or gone: where focus goes, and whether the screen may scroll to
   // show it (not after a finger's tap or the phone's Back, so that nothing moves under the finger but
   // as below); for the X, where its row was on the screen and where the finger was.
-  const focusNext = useRef<{ finger: boolean; rowTop?: number; x?: number; y?: number } | null>(null);
+  // After Keep (or Back), the screen's scroll as it was (`scroll`), kept as remove() keeps it.
+  const focusNext = useRef<{ finger: boolean; rowTop?: number; x?: number; y?: number; screen?: HTMLElement; scroll?: number } | null>(null);
   useLayoutEffect(() => {
     const to = focusNext.current;
     focusNext.current = null;
     if (!to) return;
     if (!confirming) {
+      if (to.screen && to.scroll !== undefined) {
+        to.screen.scrollTop = to.scroll;
+        to.screen.style.overflowAnchor = '';
+      }
       removeRef.current?.focus({ preventScroll: to.finger });
       return;
     }
@@ -186,8 +191,16 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
     if (to.finger && x && to.x !== undefined && to.y !== undefined && !(to.x >= x.left && to.x < x.right && to.y >= x.top && to.y < x.bottom)) onHoldLonger();
   }, [confirming]);
   // Keep, or the phone's Back while Delete and Keep show: focus back on the X, the screen staying put
-  // (but by the keyboard).
-  const keep = (e?: Tap) => { focusNext.current = { finger: !e || e.detail > 0 }; onKeep(e); };
+  // (but by the keyboard, to show the X). Delete and Keep going leave the screen's scroll as it was,
+  // so what was below them comes up into their place: the phone would otherwise, where the row's top
+  // is near or above the screen's top, keep what is below still and bring the row down by their
+  // height (scroll anchoring), its own 'Show more' or play button coming where Keep was.
+  const keep = (e?: Tap) => {
+    const screen = rowRef.current?.closest<HTMLElement>('.screen') ?? undefined;
+    if (screen) screen.style.overflowAnchor = 'none';
+    focusNext.current = { finger: !e || e.detail > 0, screen, scroll: screen?.scrollTop };
+    onKeep(e);
+  };
   useEffect(() => {
     if (!confirming || !backRef) return;
     const back = () => { keep(); return true; };

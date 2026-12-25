@@ -428,8 +428,9 @@ html, body, #root {
   padding: 0 24px 32px;
 }
 
-/* Where focus goes when what had it goes ('Undo' after 'Start again'): no ring of its own. */
-.exercise-title:focus { outline: none; }
+/* Where focus goes when what had it goes ('Undo' after 'Start again'), and a screen's title or a
+   step's words given focus for a screen reader (lib/layers.ts): no ring of its own. */
+.exercise-title:focus, [tabindex="-1"]:focus { outline: none; }
 
 .exercise-title {
   font-size: 28px;

@@ -1863,6 +1863,54 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       check(`Meditate: the phone's Back while Delete and Keep show (${backs} times; rows 1 and 3, the X 40% and 85% down; 360x640 100% and 200%, 320x640 130%, 412x915 85%) is Keep: Meditate stays, nothing deleted, focus on the X, the screen where it was; with nothing asked, Back leaves the tab`,
         wrong.length === 0 && backs === 16, wrong.slice(0, 6).join('; '));
     }
+
+    // Keep (a finger-sized touch) and the phone's Back with the row's top near or above the screen's
+    // top (the X 15-35% of the way down to the tab bar; rows 1-3): the screen keeps its scroll, the
+    // row its place (no scroll-anchoring jump of the Delete and Keep row's height), focus on the X,
+    // Meditate still there.
+    {
+      const wrong = [];
+      let n = 0, nearTop = 0;
+      const jobs = [[360, 640, 1], [360, 640, 2], [412, 915, 2], [320, 640, 1.3]].map(([w, h, text]) => async () => {
+        const where = `${w}x${h} ${Math.round(text * 100)}%`;
+        const { c, page, cdp } = await scene(w, h, text);
+        try {
+          for (const ix of [0, 1, 2]) for (const frac of [0.15, 0.25, 0.35]) for (const how of ['Keep', 'Back']) {
+            const x = page.locator('.saved-med-remove').nth(ix);
+            const barTop = await page.evaluate(() => document.querySelector('.nav').getBoundingClientRect().top);
+            await x.evaluate((e, y) => { e.closest('.screen').scrollTop += e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2 - y; }, barTop * frac);
+            await page.waitForTimeout(150);
+            await touch(cdp, ...center(await x.boundingBox()));
+            await page.waitForTimeout(700);
+            const row = () => x.evaluate(e => ({ scroll: e.closest('.screen').scrollTop, top: e.closest('.saved-med').getBoundingClientRect().top - e.closest('.screen').getBoundingClientRect().top }));
+            const before = await row();
+            if (how === 'Keep') await touch(cdp, ...center(await page.locator('.saved-med-confirm .btn', { hasText: 'Keep' }).boundingBox()));
+            else await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false }));
+            await page.waitForTimeout(400);
+            const after = await row();
+            const m = await page.evaluate(() => ({
+              tab: document.querySelector('.toolbox-title')?.textContent, asking: document.querySelectorAll('.saved-med-confirm').length,
+              focus: document.activeElement.getAttribute('aria-label'), kept: JSON.parse(localStorage.getItem('ac-meditations')).length,
+            }));
+            const title = await x.evaluate(e => e.closest('.saved-med').querySelector('.exercise-card-title').textContent.replace(/[\u00AD\u200B]/g, ''));
+            n++;
+            if (before.top <= 10) nearTop++;
+            const at = `${where}, row ${ix + 1}, X ${frac * 100}% down (row's top at ${Math.round(before.top)}), ${how}`;
+            if (m.tab !== 'Meditate' || m.asking || m.kept !== 4) wrong.push(`${at}: ${JSON.stringify(m)}`);
+            else if (m.focus !== `Delete ${title}`) wrong.push(`${at}: focus on ${m.focus}`);
+            else if (Math.abs(after.scroll - before.scroll) > 1 || Math.abs(after.top - before.top) > 1) wrong.push(`${at}: the screen went from ${Math.round(before.scroll)} to ${Math.round(after.scroll)}, the row's top from ${Math.round(before.top)} to ${Math.round(after.top)}`);
+            await page.waitForTimeout(500);
+          }
+        } catch (e) {
+          wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+        }
+        for (const e of c.errors) errors.push(e);
+        await c.context.close();
+      });
+      await Promise.all(jobs.map(j => j()));
+      check(`Meditate: Keep (finger-sized touches) and the phone's Back with the row near the screen's top (${n} times, ${nearTop} with the row's top 10px or less below the screen's top; rows 1-3, the X 15-35% down; 360x640 100% and 200%, 412x915 200%, 320x640 130%): the screen keeps its scroll and the row its place, focus on the X, Meditate still there`,
+        wrong.length === 0 && n === 72 && nearTop >= 12, wrong.slice(0, 6).join('; '));
+    }
   }
 
   // ── Settings, 'Delete all my data': erasing everything never follows from a repeated tap. Finger-
@@ -1878,10 +1926,13 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
   //      it with Yes 40px from the finger (where it could not, at 200% on short screens, Cancel is
   //      under the finger and the first lines go above the top: counted);
   //    - a second tap at the same place or 4px higher or lower, 150-1500ms later, erases nothing;
-  //    - Yes takes no finger's click at the place of the tap that opened the question for 1500ms;
+  //    - Yes takes no finger's click at the place of the tap that opened the question, 1000ms and
+  //      2600ms after (past round 14's 1500ms: the hold has no end while the finger touches nowhere
+  //      else);
   //    - Cancel and the phone's Back bring 'Delete all my data' back, with focus on it, Settings open;
   //    - by the keyboard: focus on Cancel, the question in view, its first line too where it fits;
-  //    - a deliberate tap on Yes 1600ms after the question opened, or Enter on it, erases everything.
+  //    - a deliberate tap on Yes 500ms after the question opened (away from the tap that opened it,
+  //      it is taken at once), or Enter on it, erases everything.
   {
     const C = require('../layout/capture.cjs');
     const AF = require('./android-fonts.cjs');
@@ -1967,18 +2018,20 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
           if (await erased()) { wrong.push(`${at}: a second tap ${gap}ms later${dy ? `, ${Math.abs(dy)}px ${dy > 0 ? 'lower' : 'higher'},` : ''} erased everything`); break taps; }
         }
         if (await erased()) throw new Error('erased');
-        // Yes takes no finger's click at the opening tap's place for 1500ms (as the phone's touch
-        // adjustment would bring it there, wherever Yes is).
+        // Yes takes no finger's click at the opening tap's place (as the phone's touch adjustment
+        // would bring it there, wherever Yes is), 1000ms and 2600ms after.
         await cancel();
         await place(0.5);
         await page.waitForTimeout(700);
         const b = await ask.boundingBox();
         const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
         await touch(cdp, x, y);
-        await page.waitForTimeout(1000);
-        await page.evaluate(([x, y]) => document.querySelector('.delete-confirm .danger-border').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y })), [x, y]);
-        await page.waitForTimeout(300);
-        if (await erased()) throw new Error("a finger's click on Yes at the opening tap's place, 1000ms after, erased everything");
+        for (const after of [1000, 1600]) {
+          await page.waitForTimeout(after);
+          await page.evaluate(([x, y]) => document.querySelector('.delete-confirm .danger-border').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y })), [x, y]);
+          await page.waitForTimeout(100);
+          if (await erased()) throw new Error(`a finger's click on Yes at the opening tap's place, ${after === 1000 ? 1000 : 2600}ms after, erased everything`);
+        }
         // The phone's Back: the question goes, Settings stays, focus on 'Delete all my data'.
         await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false }));
         await page.waitForTimeout(300);
@@ -1997,7 +2050,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         }
         if (w === 412 && text === 0.85) await page.screenshot({ path: `${OUT}/t19-settings-delete-all-412-85.png` });
         if (w === 360 && h === 640 && text === 2) await page.screenshot({ path: `${OUT}/t19-settings-delete-all-360-200.png` });
-        // And a deliberate tap on Yes 1600ms after it opened (or Enter on it, by the keyboard) erases.
+        // And a deliberate tap on Yes 500ms after it opened (or Enter on it, by the keyboard) erases.
         await cancel();
         await place(0.5);
         await page.waitForTimeout(700);
@@ -2011,7 +2064,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         } else {
           const a = await ask.boundingBox();
           await touch(cdp, a.x + a.width / 2, a.y + a.height / 2);
-          await page.waitForTimeout(1600);
+          await page.waitForTimeout(500);
           const yb = await page.locator('.delete-confirm .danger-border').boundingBox();
           await touch(cdp, yb.x + yb.width / 2, yb.y + yb.height / 2);
         }
@@ -2020,7 +2073,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
           settings: JSON.parse(localStorage.getItem('ac-settings') || '{}'), meditations: JSON.parse(localStorage.getItem('ac-meditations') || '[]').length,
           welcome: /Get started/.test(document.body.innerText),
         }));
-        if (gone.settings.contactName || gone.settings.onboarded || gone.meditations || !gone.welcome) wrong.push(`${where}: ${job % 2 ? 'Enter' : 'a deliberate tap 1600ms after it opened'} on Yes did not erase everything ${JSON.stringify(gone)}`);
+        if (gone.settings.contactName || gone.settings.onboarded || gone.meditations || !gone.welcome) wrong.push(`${where}: ${job % 2 ? 'Enter' : 'a deliberate tap 500ms after it opened'} on Yes did not erase everything ${JSON.stringify(gone)}`);
         else erases++;
       } catch (e) {
         wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
@@ -2029,8 +2082,177 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       await c.context.close();
     });
     for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8).map(j => j()));
-    check(`Settings, 'Delete all my data' (${taps} double taps: CDP touches of radius 16 and 12 and touchscreen taps, Android's fonts; 393-432 wide at 85% and 90% text, 320x568-412x915 at 100%, 130% and 200%; Settings at its end and the button 15-92% down; tapped 2-10px above its bottom, in its middle, at its top): focus on Cancel, Yes and Cancel whole, no part of 'Yes, delete everything' within 40px of the finger, the first line of what it erases in view wherever that could be (${cut} taps at 200% on short screens where it could not); a second tap 150-1500ms later, at the same place or 4px off, erases nothing, nor a finger's click on Yes at the opening tap's place 1000ms after; the phone's Back and Cancel close the question; by the keyboard, Cancel focused, in view; a deliberate tap on Yes 1600ms after it opened, or Enter on it, erases everything (${erases} sizes)`,
+    check(`Settings, 'Delete all my data' (${taps} double taps: CDP touches of radius 16 and 12 and touchscreen taps, Android's fonts; 393-432 wide at 85% and 90% text, 320x568-412x915 at 100%, 130% and 200%; Settings at its end and the button 15-92% down; tapped 2-10px above its bottom, in its middle, at its top): focus on Cancel, Yes and Cancel whole, no part of 'Yes, delete everything' within 40px of the finger, the first line of what it erases in view wherever that could be (${cut} taps at 200% on short screens where it could not); a second tap 150-1500ms later, at the same place or 4px off, erases nothing, nor a finger's click on Yes at the opening tap's place 1000ms and 2600ms after; the phone's Back and Cancel close the question; by the keyboard, Cancel focused, in view; a deliberate tap on Yes 500ms after it opened, or Enter on it, erases everything (${erases} sizes)`,
       wrong.length === 0 && taps >= 500 && erases === SIZES.length, wrong.slice(0, 6).join('; '));
+  }
+
+  // ── Settings, 'Delete all my data' tapped with the keyboard up (the trusted contact's phone field
+  //    touched, the web view as short as the keyboard leaves it: 360x340, 393x540, 412x585, 412x570
+  //    and 320x330), the button 35-95% down the screen, tapped in its middle and 4px above its bottom
+  //    (CDP touches of radius 12 and 16, Android's fonts): the keyboard then goes (focus has left the
+  //    field), the web view growing back to its full height 150ms later, at once or in 6 steps over
+  //    240ms. As it grows, nothing of the question moves on any frame (within 1px), Yes stays 40px or
+  //    more from the finger with Cancel focused, and a second touch where the first was, or 4px off,
+  //    300, 1000, 1600, 2000, 2400 or 5000ms after the first, erases nothing. And a touch elsewhere
+  //    first, then on Yes, erases everything; as does Enter on Yes.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const NEAR = 40;
+    const touch = async (cdp, x, y, r = 16) => {
+      const p = { x, y, radiusX: r, radiusY: r, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await new Promise(res => setTimeout(res, 40));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const wrong = [];
+    let runs = 0, late = 0, erases = 0;
+    const GAPS = [300, 1000, 1600, 2000, 2400, 5000];
+    // [width, full height, keyboard-up height, text size]
+    const SIZES = [[360, 640, 340, 1], [393, 851, 540, 0.85], [412, 915, 585, 0.85], [412, 915, 585, 1], [412, 892, 570, 0.9], [320, 640, 330, 1]];
+    const jobs = SIZES.map(([w, h, kb, text], job) => async () => {
+      const where = `${w}x${h} ${Math.round(text * 100)}% (keyboard up: ${w}x${kb})`;
+      const c = await C.openScene(browser, { id: 'k', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE, contactName: 'Sam', contactPhone: '416 555 0199' }, 'ac-meditations': C.MEDITATIONS } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
+        await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+        await page.waitForTimeout(700);
+        const cdp = await c.context.newCDPSession(page);
+        const ask = page.getByRole('button', { name: 'Delete all my data' });
+        const field = page.locator('textarea[inputmode="tel"]');
+        const erased = () => page.evaluate(() => !JSON.parse(localStorage.getItem('ac-settings') || '{}').contactName);
+        const cancel = () => page.evaluate(() => [...document.querySelectorAll('.delete-confirm button')][1]?.click());
+        // The phone field touched with the keyboard down, then the web view shortened (the keyboard up).
+        const keyboardUp = async () => {
+          await cancel();
+          await page.setViewportSize({ width: w, height: h });
+          await page.waitForTimeout(150);
+          await field.evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await page.waitForTimeout(150);
+          const f = await field.boundingBox();
+          await touch(cdp, f.x + f.width / 2, f.y + f.height / 2, 12);
+          await page.waitForTimeout(150);
+          await page.setViewportSize({ width: w, height: kb });
+          await page.waitForTimeout(350);
+          if (await page.evaluate(() => document.activeElement.tagName) !== 'TEXTAREA') throw new Error('the phone field does not have focus');
+        };
+        const place = pos => ask.evaluate((e, pos) => {
+          const sc = e.closest('.settings-scroll');
+          sc.scrollTop += e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2 - (sc.getBoundingClientRect().top + sc.clientHeight * pos);
+        }, pos);
+        // The keyboard going: the web view back to its full height, at once or in 6 steps over 240ms,
+        // with the question's place recorded on every frame meanwhile.
+        const keyboardDown = async steps => {
+          await page.evaluate(() => {
+            const yes = document.querySelector('.delete-confirm .danger-border');
+            window.__frames = [];
+            const at = () => { if (!window.__frames) return; const r = yes?.isConnected ? yes.getBoundingClientRect() : null; window.__frames.push(r ? r.top : null); requestAnimationFrame(at); };
+            requestAnimationFrame(at);
+          });
+          for (let i = 1; i <= steps; i++) {
+            await page.setViewportSize({ width: w, height: Math.round(kb + (h - kb) * i / steps) });
+            if (steps > 1) await page.waitForTimeout(40);
+          }
+          await page.waitForTimeout(250);
+          return page.evaluate(() => { const f = window.__frames; window.__frames = null; return f; });
+        };
+        const look = (x, y) => page.evaluate(([x, y]) => {
+          const d = document.querySelector('.delete-confirm');
+          if (!d) return { asking: false };
+          const yes = d.querySelector('.danger-border').getBoundingClientRect(), sc = document.querySelector('.settings-scroll').getBoundingClientRect();
+          return {
+            asking: true, focus: document.activeElement.textContent.trim().slice(0, 24), top: yes.top,
+            near: Math.hypot(Math.max(0, yes.left - x, x - yes.right), Math.max(0, yes.top - y, y - yes.bottom)),
+            whole: yes.top >= sc.top && d.querySelectorAll('button')[1].getBoundingClientRect().bottom <= sc.bottom,
+          };
+        }, [x, y]);
+        let i = job;
+        runs: for (const pos of [0.35, 0.55, 0.75, 0.95]) for (const off of ['middle', 4]) for (const steps of [1, 6]) {
+          await keyboardUp();
+          await place(pos);
+          await page.waitForTimeout(150);
+          const b = await ask.boundingBox();
+          const sc = await page.evaluate(() => document.querySelector('.settings-scroll').getBoundingClientRect().bottom);
+          if (b.y < 0 || b.y + b.height > sc) continue;
+          const x = b.x + b.width / 2, y = off === 'middle' ? b.y + b.height / 2 : b.y + b.height - 4;
+          const r = i % 2 ? 12 : 16, gap = GAPS[i % GAPS.length], dy = [0, 4, -4][Math.floor(i / GAPS.length) % 3];
+          i++;
+          const at = `${where}, button ${pos * 100}% down, tapped ${off === 'middle' ? 'in its middle' : '4px above its bottom'}, the keyboard going ${steps > 1 ? 'in 6 steps' : 'at once'} (radius ${r})`;
+          const t0 = Date.now();
+          await touch(cdp, x, y, r);
+          await page.waitForTimeout(150);
+          const up = await look(x, y);
+          const frames = await keyboardDown(steps);
+          const down = await look(x, y);
+          const moved = frames.filter(t => t !== null).reduce((m, t) => Math.max(m, Math.abs(t - up.top)), 0);
+          runs++;
+          if (!up.asking || !down.asking) wrong.push(`${at}: the question did not show ${JSON.stringify({ up, down })}`);
+          else if (down.focus !== 'Cancel' || !down.whole) wrong.push(`${at}: after the keyboard went ${JSON.stringify(down)}`);
+          else if (down.near < NEAR) wrong.push(`${at}: after the keyboard went, Yes ${Math.round(down.near)}px from the finger`);
+          else if (moved > 1) wrong.push(`${at}: Yes moved ${Math.round(moved)}px on a frame as the keyboard went (${frames.length} frames)`);
+          await page.waitForTimeout(Math.max(0, gap - (Date.now() - t0)));
+          await touch(cdp, x, y + dy, r);
+          if (gap > 1500) late++;
+          await page.waitForTimeout(300);
+          if (await erased()) { wrong.push(`${at}: a second touch ${gap}ms later${dy ? `, ${Math.abs(dy)}px off,` : ''} erased everything`); break runs; }
+        }
+        if (await erased()) throw new Error('erased');
+        // Deliberately: a touch elsewhere (on what it erases), then on Yes; or Enter on Yes.
+        await keyboardUp();
+        await place(0.55);
+        await page.waitForTimeout(150);
+        const b = await ask.boundingBox();
+        await touch(cdp, b.x + b.width / 2, b.y + b.height / 2);
+        await page.waitForTimeout(150);
+        await keyboardDown(1);
+        if (job % 2) {
+          await page.keyboard.press('Shift+Tab');
+          if (await page.evaluate(() => document.activeElement.textContent.trim()) !== 'Yes, delete everything') throw new Error('Shift+Tab from Cancel is not on Yes');
+          await page.keyboard.press('Enter');
+        } else {
+          // The place on what it erases (in view, nothing over it) farthest from the tap that asked.
+          const [ex, ey] = await page.evaluate(([ax, ay]) => {
+            const p = document.getElementById('delete-what').getBoundingClientRect();
+            const sc = document.querySelector('.settings-scroll').getBoundingClientRect();
+            const at = [];
+            for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) {
+              const x = p.left + 4 + (p.width - 8) * i / 8, y = p.top + 4 + (p.height - 8) * j / 8;
+              if (y < sc.top + 4 || y > sc.bottom - 4 || !document.getElementById('delete-what').contains(document.elementFromPoint(x, y))) continue;
+              at.push([x, y]);
+            }
+            // (Or, where it is out of view, words of Settings with no control under them.)
+            if (!at.some(([x, y]) => Math.hypot(x - ax, y - ay) >= 40)) {
+              for (let i = 0; i <= 8; i++) for (let j = 0; j <= 16; j++) {
+                const x = sc.left + 8 + (sc.width - 16) * i / 8, y = sc.top + 8 + (sc.height - 16) * j / 16;
+                const e = document.elementFromPoint(x, y);
+                if (e && e.closest('.settings-scroll') && !e.closest('button, a, input, textarea, select, label, [role="switch"], .delete-confirm') && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) at.push([x, y]);
+              }
+            }
+            return at.sort((u, v) => Math.hypot(v[0] - ax, v[1] - ay) - Math.hypot(u[0] - ax, u[1] - ay))[0] ?? [ax, ay];
+          }, [b.x + b.width / 2, b.y + b.height / 2]);
+          if (Math.hypot(ex - (b.x + b.width / 2), ey - (b.y + b.height / 2)) < NEAR) throw new Error('nowhere on what it erases in view is 40px from the tap');
+          await touch(cdp, ex, ey);
+          await page.waitForTimeout(400);
+          const yb = await page.locator('.delete-confirm .danger-border').boundingBox();
+          await touch(cdp, yb.x + yb.width / 2, yb.y + yb.height / 2);
+        }
+        await page.waitForTimeout(1200);
+        const gone = await page.evaluate(() => ({ contact: JSON.parse(localStorage.getItem('ac-settings') || '{}').contactName, welcome: /Get started/.test(document.body.innerText) }));
+        if (gone.contact || !gone.welcome) wrong.push(`${where}: ${job % 2 ? 'Enter' : 'a touch elsewhere, then a tap'} on Yes did not erase everything ${JSON.stringify(gone)}`);
+        else erases++;
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    });
+    await Promise.all(jobs.map(j => j()));
+    check(`Settings, 'Delete all my data' tapped with the keyboard up (${runs} runs: the phone field touched, the web view 330-585 high on 320-412 wide phones at 85-100% text in Android's fonts; the button 35-95% down, tapped in its middle and 4px above its bottom, radius 12 and 16; the keyboard going 150ms later, at once or in 6 steps): nothing of the question moves as the web view grows, Yes stays 40px or more from the finger with focus on Cancel, and a second touch at the same place or 4px off, 300-5000ms after (${late} of them past 1.5s), erases nothing; a touch elsewhere and then on Yes, or Enter on it, erases everything (${erases} sizes)`,
+      wrong.length === 0 && runs >= 80 && erases === SIZES.length, wrong.slice(0, 6).join('; '));
   }
 
   // ── Settings' daily reminder: the switch stays where it is when tapped (real touchscreen taps where

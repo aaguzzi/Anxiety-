@@ -165,19 +165,20 @@ const SCRIPT = 'TITLE: Evening Unwind\n' + ['one', 'two', 'three', 'four'].map(w
   await wait(400);
   const stops = await page.evaluate(n => __phone.calls.slice(n).filter(c => c.name === 'NeuralVoice.stop').map(c => c.options), callsBefore);
   check('a sample over an in-app meditation leaves its queued lines alone', stops.length > 0 && stops.every(o => o && o.cancelQueued === false), stops);
-  // The Meditate tab's own Voice & sounds card is still reachable under the player by keyboard.
+  // The Meditate tab's own Voice & sounds card under the player (reachable by keyboard there until
+  // round 15) is now out of reach: what is under a screen is inert. Neither a script's (a screen
+  // reader's) click on it nor Tab gets there, and it stops none of the queued lines.
   const callsBeforeCard = await phone(() => __phone.calls.length);
   await page.evaluate(() => document.querySelector('.voice-card').click());
-  await page.locator('.voice-panel').waitFor();
-  await page.locator('.voice-panel').getByRole('button', { name: /^Clara/ }).click();
-  await page.locator('.voice-panel').getByRole('button', { name: /^Iris/ }).click();
-  await wait(200);
-  await page.locator('.voice-panel').getByRole('button', { name: /^Ruth(?!,)/ }).click();
-  await wait(150);
-  await page.locator('.voice-panel .back-btn').click();
-  await wait(300);
+  await wait(400);
+  let tabbed = 0;
+  for (let k = 0; k < 30; k++) {
+    await page.keyboard.press('Tab');
+    if (await page.evaluate(() => !!document.activeElement.closest('.screen, .nav'))) tabbed++;
+  }
   const cardStops = await page.evaluate(n => __phone.calls.slice(n).filter(c => c.name === 'NeuralVoice.stop').map(c => c.options), callsBeforeCard);
-  check('opened from the tab under the player, a sample still leaves the queued lines alone', cardStops.length > 0 && cardStops.every(o => o && o.cancelQueued === false), cardStops);
+  const under = await page.evaluate(() => ({ panel: !!document.querySelector('.voice-panel'), inert: !!document.querySelector('.voice-card').closest('[inert][aria-hidden="true"]') }));
+  check("the tab's Voice & sounds card under the player is out of reach: a script's click and 30 Tabs open nothing under it, and stop none of the queued lines", !under.panel && under.inert && await player.count() === 1 && tabbed === 0 && cardStops.length === 0, { under, tabbed, cardStops });
 
   // ── I. A meditation finishes being written while the app is off screen
   await fresh();

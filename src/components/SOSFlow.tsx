@@ -360,8 +360,11 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
     </div>
   );
 
+  // A modal layer (lib/layers.ts): as it opens, and as each step comes, focus is on the step's heading
+  // (`heading`), which a screen reader then reads.
+  const heading = { 'data-layer-title': '', 'data-step-heading': '' };
   return (
-    <div className="exercise-overlay sos-overlay">
+    <div className="exercise-overlay sos-overlay" role="dialog" aria-modal="true" aria-labelledby="sos-label" data-layer="sos">
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           <button className="back-btn" onClick={onClose} aria-label="Close SOS">
@@ -369,7 +372,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
               <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
             </svg>
           </button>
-          <span className="exercise-cat-label sos-label">SOS</span>
+          <span className="exercise-cat-label sos-label" id="sos-label">SOS</span>
           {/* On 'Get help' itself the button is not needed, but its room is kept (unseen, not read
               out, not reached by Tab), so the bar keeps its height at any text size and 'Close SOS'
               stays in one place on every step. It is where the SOS pill was: a second tap on the
@@ -384,7 +387,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
         <div className={`exercise-scroll${more ? ' sos-more' : ''}${step === 'breathe' ? tightClass(room.tight) + (room.headRoom ? ` ${HEAD_ROOM}` : '') : ''}`} ref={scrollRef} onClickCapture={holdSecondTap}>
           {step === 'breathe' && (
             <>
-              <div className="sos-heading sos-breathe-heading">This feeling will pass.</div>
+              <div className="sos-heading sos-breathe-heading" {...heading}>This feeling will pass.</div>
               {/* The circle comes first, so it is on the first screen even with large text. What to do
                   stays the same under it the whole time (the count is inside the circle, the breath's
                   name keeps the room of the longest), so nothing under it ever moves. What the sigh is
@@ -414,7 +417,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
               {/* Every prompt takes the room of the longest, so Next stays in one place from 5 to 1. */}
               <div className="sos-prompts">
                 {GROUND_PROMPTS.map(p => <div key={`room-${p.n}`} className="meditation-text sos-prompt-room" aria-hidden="true">{p.text}</div>)}
-                <div key={`now-${groundIdx}`} className="meditation-text">{GROUND_PROMPTS[groundIdx].text}</div>
+                <div key={`now-${groundIdx}`} className="meditation-text" {...heading}>{GROUND_PROMPTS[groundIdx].text}</div>
               </div>
               {mainBar('Next', () => {
                 if (groundIdx < GROUND_PROMPTS.length - 1) setGroundIdx(i => i + 1);
@@ -426,7 +429,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
 
           {step === 'accept' && (
             <div>
-              <div className="sos-heading">Make room for it</div>
+              <div className="sos-heading" {...heading}>Make room for it</div>
               <div className="sos-lines">
                 {ACCEPT_LINES.map(line => <p key={line} className="sos-line">{line}</p>)}
               </div>
@@ -436,7 +439,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
 
           {step === 'after' && (
             <div className="sos-center">
-              <div className="sos-heading">How are you now?</div>
+              <div className="sos-heading" {...heading}>How are you now?</div>
               <div className="options-stack w-full mt-6 sos-options">
                 <button className="option-btn" onClick={e => { moveOn(e); setStep('calmer'); }}>
                   <span className="option-emoji">🌿</span>
@@ -457,7 +460,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
           {step === 'calmer' && (
             <div className="completion-screen sos-done">
               <span className="completion-icon">🌊</span>
-              <div className="completion-title">You rode the wave.</div>
+              <div className="completion-title" {...heading}>You rode the wave.</div>
               <div className="completion-msg">
                 You didn't have to make the anxiety disappear — you made room for it, and it moved. That's a skill, and you just practiced it.
               </div>
@@ -467,7 +470,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
 
           {step === 'support' && (
             <div>
-              <div className="sos-heading">You don't have to do this alone</div>
+              <div className="sos-heading" {...heading}>You don't have to do this alone</div>
               <p className="sos-sub sos-support-sub">Reaching out is a strong, values-based step.</p>
               {contact?.ok && (
                 <div className="support-list">

@@ -116,7 +116,8 @@ export default function HistoryView({ checkins, onClose }: Props) {
   }
 
   return (
-    <div className="exercise-overlay">
+    // A modal layer, named by its title, which has focus as it opens (lib/layers.ts).
+    <div className="exercise-overlay" role="dialog" aria-modal="true" aria-labelledby="history-title" data-layer="history">
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           <button className="back-btn" onClick={onClose} aria-label="Go back">
@@ -136,7 +137,7 @@ export default function HistoryView({ checkins, onClose }: Props) {
           <span className="sos-space player-sos-space history-sos-space" aria-hidden="true">SOS</span>
         </div>
         <div className="exercise-scroll" ref={scrollRef}>
-          <div className="exercise-title">Check-in history</div>
+          <div className="exercise-title" id="history-title" data-layer-title>Check-in history</div>
           <p className="exercise-subtitle">Noticing patterns, not judging them.</p>
 
           {months.size > 1 && (

@@ -6,13 +6,14 @@ interface Props {
 
 export default function WelcomeSheet({ onAccept }: Props) {
   return (
-    <div className="exercise-overlay welcome-overlay">
+    // A modal layer over the tabs, named by its title, which has focus as it opens (lib/layers.ts).
+    <div className="exercise-overlay welcome-overlay" role="dialog" aria-modal="true" aria-labelledby="welcome-title" data-layer="welcome">
       {/* Holds the top-right corner for the SOS pill (App.tsx), as on every other screen, so the
           words never scroll under it. */}
       <div className="exercise-top-bar welcome-top-bar" />
       <div className="exercise-scroll welcome-scroll">
         <span className="welcome-icon">🌿</span>
-        <div className="exercise-title">Welcome</div>
+        <div className="exercise-title" id="welcome-title" data-layer-title>Welcome</div>
         <p className="welcome-text">
           Anxiety Companion offers short self-help practices drawn from mindfulness and acceptance-based approaches.
         </p>

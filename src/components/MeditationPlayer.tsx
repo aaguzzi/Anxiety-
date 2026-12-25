@@ -31,7 +31,9 @@ type Status = 'preparing' | 'playing' | 'paused' | 'done' | 'error';
  *  wide breaks anywhere (overflow-wrap). Its own element, made afresh with the words' area. */
 function PlayerTitle({ title }: { title: string }) {
   const [ref, shown] = useHyphenated<HTMLDivElement>(title);
-  return <div className="player-title" ref={ref}>{shown}</div>;
+  // Where focus goes as the player opens, and when what had it goes ('Play again', 'Start from the
+  // beginning'): lib/layers.ts.
+  return <div className="player-title" id="player-title" ref={ref} data-layer-title data-step-heading>{shown}</div>;
 }
 
 function clock(seconds: number): string {
@@ -692,7 +694,7 @@ export default function MeditationPlayer({
 
   if (status === 'done' || status === 'error') {
     return (
-      <div className="exercise-overlay player-overlay">
+      <div className="exercise-overlay player-overlay" role="dialog" aria-modal="true" aria-labelledby="player-end-title" data-layer="player">
         <div className="exercise-overlay-inner">
           <div className="exercise-top-bar">{closeButton}</div>
           {/* Keyed so it is a new element, not the scrolled player body reused. */}
@@ -703,7 +705,7 @@ export default function MeditationPlayer({
             {status === 'done' ? (
               <div className="completion-screen">
                 <span className="completion-icon">🌿</span>
-                <div className="completion-title">Welcome back.</div>
+                <div className="completion-title" id="player-end-title">Welcome back.</div>
                 <div className="completion-msg">
                   Take a moment before you move on. This meditation is saved, so you can return to it any time.
                 </div>
@@ -714,7 +716,7 @@ export default function MeditationPlayer({
               </div>
             ) : (
               <div className="completion-screen">
-                <div className="completion-title">The voice couldn't start</div>
+                <div className="completion-title" id="player-end-title">The voice couldn't start</div>
                 <div className="completion-msg">
                   Your phone didn't speak the meditation. Check that a text-to-speech voice is installed
                   (Android Settings → Accessibility → Text-to-speech), or choose a different voice.
@@ -735,7 +737,9 @@ export default function MeditationPlayer({
   const shown = scrub ?? elapsed;
 
   return (
-    <div className="exercise-overlay player-overlay">
+    // A modal layer, named by its title, which has focus as it opens (lib/layers.ts); the same
+    // element on its closing screen, named by that screen's title.
+    <div className="exercise-overlay player-overlay" role="dialog" aria-modal="true" aria-labelledby="player-title" data-layer="player">
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           {closeButton}

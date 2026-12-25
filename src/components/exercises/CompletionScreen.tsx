@@ -60,11 +60,19 @@ export default function CompletionScreen({ children, actions, gap = 24 }: { chil
 /**
  * For the element that starts a step of an exercise: when the step changes, and the step's start
  * is above the visible part of the screen (the button that led here was further down), it is
- * scrolled back into view. A step that already starts on screen is left where it is.
+ * scrolled back into view. A step that already starts on screen is left where it is. It is marked
+ * as the step's start (data-step-start), where focus goes when what had it goes with the step that
+ * was (its title: lib/layers.ts).
  */
 export function useStepStart<T extends HTMLElement>(step: unknown) {
   const ref = useRef<T>(null);
+  const marked = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
+    if (marked.current !== ref.current) {
+      marked.current?.removeAttribute('data-step-start');
+      ref.current?.setAttribute('data-step-start', '');
+      marked.current = ref.current;
+    }
     const o = offsetInScroll(ref.current);
     if (o && o.below < 0) o.sc.scrollTop += o.below;
   }, [step]);
@@ -149,6 +157,9 @@ export function StepBar({ label, labels, onClick, onBack, step, start, words, ro
   gap: number;
 }) {
   const movedAt = useRef(performance.now());
+  // Where focus goes when Back goes from beside it (the first step): the step's words, which a screen
+  // reader then reads (lib/layers.ts).
+  useLayoutEffect(() => { words.current?.setAttribute('data-step-heading', ''); });
   return (
     <MainAction className="step-action" step={step} start={start} words={words} room={room} gap={gap}>
       <StepBack onClick={onBack} />
