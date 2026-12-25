@@ -3663,12 +3663,21 @@ span.chip { cursor: default; }
   color: var(--text-1);
 }
 
+/* The value shown, over unseen copies of every text it can show in the same place (Slider in
+   VoicePanel.tsx): as tall as the tallest, so the head never changes height with the value. */
 .slider-value {
+  display: grid;
+  justify-items: end;
+  text-align: right;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
+
+.slider-value > * { grid-area: 1 / 1; }
+
+.slider-value-room { visibility: hidden; }
 
 .slider {
   -webkit-appearance: none;

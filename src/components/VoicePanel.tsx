@@ -25,18 +25,39 @@ interface SliderProps {
   min: number;
   max: number;
   step: number;
-  text: string;
+  /** What a value means, beside the label ('Medium · 50%'). */
+  text: (value: number) => string;
+  /** For a sound's volume: the sound is off, so the slider shows 'Off', dimmed, and takes no input. */
+  off?: boolean;
   onChange: (value: number) => void;
   /** Called when the listener lets go of the slider. */
   onCommit?: () => void;
 }
 
-function Slider({ id, label, value, min, max, step, text, onChange, onCommit }: SliderProps) {
+/**
+ * Every text the slider can show beside its label, one of each shape (the figures are all one width):
+ * laid unseen in the same place as the one shown, they keep the head as tall as the tallest of them,
+ * so the slider never moves a line while it is dragged or its sound is switched on or off.
+ */
+function texts(min: number, max: number, step: number, text: (value: number) => string, canBeOff: boolean): string[] {
+  const shapes = new Map<string, string>(canBeOff ? [['Off', 'Off']] : []);
+  for (let i = 0; i <= Math.round((max - min) / step); i++) {
+    const t = text(Math.round((min + i * step) * 1e6) / 1e6);
+    if (!shapes.has(t.replace(/\d/g, '0'))) shapes.set(t.replace(/\d/g, '0'), t);
+  }
+  return [...shapes.values()];
+}
+
+function Slider({ id, label, value, min, max, step, text, off, onChange, onCommit }: SliderProps) {
+  const shown = off ? 'Off' : text(value);
   return (
     <div className="slider-row">
       <div className="slider-head">
         <label htmlFor={id}>{label}</label>
-        <span className="slider-value">{text}</span>
+        <span className="slider-value">
+          {texts(min, max, step, text, off !== undefined).map(t => <span key={t} className="slider-value-room" aria-hidden="true">{t}</span>)}
+          <span>{shown}</span>
+        </span>
       </div>
       <input
         id={id}
@@ -46,6 +67,9 @@ function Slider({ id, label, value, min, max, step, text, onChange, onCommit }: 
         max={max}
         step={step}
         value={value}
+        disabled={off}
+        aria-disabled={off || undefined}
+        aria-valuetext={shown}
         onChange={e => onChange(Number(e.target.value))}
         onPointerUp={onCommit}
         onKeyUp={e => { if (/^(Arrow|Home|End|Page)/.test(e.key)) onCommit?.(); }}
@@ -215,7 +239,7 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
                 min={0}
                 max={1}
                 step={0.05}
-                text={amount(settings.voiceSoftness)}
+                text={amount}
                 onChange={v => set({ voiceSoftness: v })}
                 onCommit={replay}
               />
@@ -228,7 +252,7 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
                 min={SPEED_RANGE.min}
                 max={SPEED_RANGE.max}
                 step={SPEED_RANGE.step}
-                text={`${percent(settings.speechSpeed)} of natural`}
+                text={v => `${percent(v)} of natural`}
                 onChange={v => set({ speechSpeed: v })}
                 onCommit={replay}
               />
@@ -245,7 +269,7 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
                 min={PAUSE_RANGE.min}
                 max={PAUSE_RANGE.max}
                 step={PAUSE_RANGE.step}
-                text={settings.pauseScale === 1 ? 'As written' : `${settings.pauseScale.toFixed(1)}× as long`}
+                text={v => (v === 1 ? 'As written' : `${v.toFixed(1)}× as long`)}
                 onChange={v => set({ pauseScale: v })}
               />
 
@@ -256,7 +280,7 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
                 min={0}
                 max={1}
                 step={0.05}
-                text={amount(settings.voiceSpace)}
+                text={amount}
                 onChange={v => set({ voiceSpace: v })}
                 onCommit={replay}
               />
@@ -332,33 +356,35 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
                           <span className="switch-knob" />
                         </button>
                       </div>
-                      {state.on && (
-                        <Slider
-                          id={`sound-${layer.id}`}
-                          label="Volume"
-                          value={state.volume}
-                          min={0.05}
-                          max={1}
-                          step={0.05}
-                          text={percent(state.volume)}
-                          onChange={v => setLayer(layer.id, { volume: v })}
-                        />
-                      )}
+                      {/* Always laid out, so switching a sound on or off moves nothing below it
+                          (a tap meant for the next switch never lands on this slider). */}
+                      <Slider
+                        id={`sound-${layer.id}`}
+                        label="Volume"
+                        value={state.volume}
+                        min={0.05}
+                        max={1}
+                        step={0.05}
+                        text={percent}
+                        off={!state.on}
+                        onChange={v => setLayer(layer.id, { volume: v })}
+                      />
                     </div>
                   );
                 })}
               </div>
-              {anySound && (
-                <button
-                  className="btn btn-ghost w-full mt-4"
-                  onClick={() => onChange(prev => ({
-                    ...prev,
-                    sounds: Object.fromEntries(Object.entries(prev.sounds).map(([id, s]) => [id, { ...s, on: false }])),
-                  }))}
-                >
-                  Turn all sounds off
-                </button>
-              )}
+              {/* (There with no sound on too, dimmed: its going would move the rows above it at the
+                  end of the scroll.) */}
+              <button
+                className="btn btn-ghost w-full mt-4"
+                disabled={!anySound}
+                onClick={() => onChange(prev => ({
+                  ...prev,
+                  sounds: Object.fromEntries(Object.entries(prev.sounds).map(([id, s]) => [id, { ...s, on: false }])),
+                }))}
+              >
+                Turn all sounds off
+              </button>
             </div>
           </div>
         </div>

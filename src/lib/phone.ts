@@ -56,7 +56,7 @@ export type Reading =
   | {
       ok: false;
       problem: Problem;
-      /** For 'hours': the group, as written ('9-5'). */
+      /** For 'hours': the group, as written ('9-5'); for 'blank', the extension's mark ('#', ',', 'ext.'). */
       group: string;
       /** The letters may be the number's keypad letters ('1-800-273-TALK', '1 800 4 A CHILD'). */
       keypad: boolean;
@@ -243,18 +243,45 @@ function brackets(t: string): number {
   return open;
 }
 
-/** One number, and after it an extension's mark (BLANK) or the start of one (TYPED), and no digits after that. */
-function blank(t: string, mark: RegExp): boolean {
+/** One number, and after it an extension's mark (BLANK) or the start of one (TYPED), and no digits after that: the mark, or null. */
+function blank(t: string, mark: RegExp): RegExpMatchArray | null {
   const m = t.match(mark), n = m && one(t.slice(0, m.index).replace(/[ .-]+$/, ''));
-  return !!n && !n.ext;
+  return n && !n.ext ? m : null;
+}
+
+// An extension's word just after a '(' at lastIndex, its digits after it: '(ext 2041', '(x2041'.
+const OPENS = new RegExp(String.raw` *${WORD}\d`, 'iuy');
+
+/**
+ * The bracket with no partner (the first) is the number's own: a '(' with nothing before it, or only
+ * a country or exit code ('+1 (416 555 0199', '+44 (0 20…', '0049 (6221…', '8 (495…'), with nothing
+ * after it, or opening an extension ('(ext 2041'); a ')' after only the first group ('416)
+ * 555-0199'), after a pair ('+1 (416) 555-0199)') or closing an extension ('ext. 2041)'). Not a
+ * note's, whose digits closing it would dial ('416-555-0199 (0900-1700', '988 (24', '9.00-17.00)').
+ */
+function ownBracket(t: string): boolean {
+  const open: number[] = [];
+  let at = -1;
+  for (let i = 0; i < t.length && at < 0; i++) {
+    if (t[i] === '(') open.push(i);
+    else if (t[i] === ')' && open.pop() === undefined) at = i;
+  }
+  if (at < 0) at = open[0];
+  const before = t.slice(0, at).trim();
+  if (t[at] === ')') return /^\+? *\d+$|^\+ *\d{1,3} +\d+$/.test(before) || before.includes('(') || EXT_END.test(before);
+  OPENS.lastIndex = at + 1;
+  return /^(?:\d?|\+ *\d{0,3}|(?:00|011)[ .-]*\d{1,3})$/.test(before) || !t.slice(at + 1).trim() || OPENS.test(t);
 }
 
 /** Why the field is not one number, the first of these that applies; for 'hours', where its group is. */
 function kind(t: string, mk: string): [Problem, number, number] {
-  // Brackets that do not pair up, the field one number without them: '(416 555-0199', '416) 555-0199'.
-  if (brackets(t) && one(t.replace(/[()]/g, ''))) return ['bracket', 0, 0];
-  // An extension's mark with no digits after it, after one number: '416-555-0199,', '416-555-0199 x'.
-  if (blank(t, BLANK)) return ['blank', 0, 0];
+  // Brackets that do not pair up, the field one number without them and the bracket the number's:
+  // '(416 555-0199', '416) 555-0199'.
+  if (brackets(t) && one(t.replace(/[()]/g, '')) && ownBracket(t)) return ['bracket', 0, 0];
+  // An extension's mark with no digits after it, after one number: '416-555-0199,', '416-555-0199 x';
+  // the mark is its group.
+  const end = blank(t, BLANK);
+  if (end) return ['blank', end.index!, t.length];
   // A note: letters, but for an extension word before its digits ('ext no. 2041', '0199 x22').
   if (/\p{L}/u.test(mk)) return ['note', 0, 0];
   // An extension word with something after it, or a second one.
@@ -413,11 +440,15 @@ export function dialProblem(raw: string): string {
   switch (r.problem) {
     case 'bracket':
       return "SOS can't call this yet: a bracket is missing or extra. Check the ( and ) in the number.";
-    case 'blank':
-      return "SOS can't call this yet: the extension has no digits. Add them at the end, or take the extension out.";
+    case 'blank': {
+      // (Named as it is written, and the example with it: the phone keypad has ',' and '#'.)
+      const [mark, like] = /ext/i.test(r.group) ? ['the ext', '416-555-0199 ext 2041'] : /x/i.test(r.group) ? ['the x', '416-555-0199 x2041']
+        : r.group.includes('#') ? ['the #', '416-555-0199 #2041'] : /;$/.test(r.group) ? ['the semicolon', '416-555-0199;2041'] : ['the comma', '416-555-0199,2041'];
+      return `SOS can't call this yet: nothing comes after ${mark} at the end. If there is an extension, put its digits after ${mark}, like ${like}. If not, take ${mark} out.`;
+    }
     case 'note':
       return "SOS can't call this yet: keep only the phone number here. Notes such as opening hours can go in the Name field."
-        + (r.extension ? " If it has an extension, write ext before the extension's digits." : '')
+        + (r.extension ? " If it has an extension, put a comma before the extension's digits, like 416-555-0199,2041." : '')
         + (r.keypad ? ' If letters are part of the number (1-800-273-TALK), type their keypad digits instead.' : '');
     case 'hours':
       return `SOS can't call this yet: is "${r.group}" part of the number? If it's opening hours or a note, it can go in the Name field.`
@@ -425,7 +456,7 @@ export function dialProblem(raw: string): string {
     case 'slash':
       return "SOS can't call this yet: write the number with a space in place of the /.";
     case 'ext':
-      return "SOS can't call this yet: put the extension last, with nothing after it, like 416-555-0199 ext. 2041.";
+      return "SOS can't call this yet: put the extension last, with nothing after it, like 416-555-0199,2041.";
     case 'two':
       return 'This looks like two numbers. Keep one number here.';
     case 'long':
@@ -447,5 +478,5 @@ export function dialUnfinished(raw: string): boolean {
   const r = readDial(raw);
   if (!r || r.ok) return false;
   const t = plain(normalise(raw));
-  return r.problem === 'short' || brackets(t) > 0 || !!readDial(raw + '0000')?.ok || blank(t, TYPED);
+  return r.problem === 'short' || brackets(t) > 0 || !!readDial(raw + '0000')?.ok || !!blank(t, TYPED);
 }

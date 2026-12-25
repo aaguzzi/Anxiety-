@@ -60,16 +60,21 @@ const DIAL_SAYS = {
   two: 'This looks like two numbers. Keep one number here.',
   long: 'This is longer than one phone number. Keep one number here.',
   other: "SOS can't call this yet: use only digits, spaces, dashes and brackets, with + at the start.",
-  ext: "SOS can't call this yet: put the extension last, with nothing after it, like 416-555-0199 ext. 2041.",
+  ext: "SOS can't call this yet: put the extension last, with nothing after it, like 416-555-0199,2041.",
   slash: "SOS can't call this yet: write the number with a space in place of the /.",
   bracket: "SOS can't call this yet: a bracket is missing or extra. Check the ( and ) in the number.",
-  blank: "SOS can't call this yet: the extension has no digits. Add them at the end, or take the extension out.",
   short: 'A phone number needs at least 3 digits.',
 };
+// An extension's mark at the end with nothing after it (round 15): named as written, with an example
+// the phone keypad can type.
+const blankSay = (mark, like) => `SOS can't call this yet: nothing comes after ${mark} at the end. If there is an extension, put its digits after ${mark}, like ${like}. If not, take ${mark} out.`;
+DIAL_SAYS.blankHash = blankSay('the #', '416-555-0199 #2041');
+DIAL_SAYS.blankComma = blankSay('the comma', '416-555-0199,2041');
+DIAL_SAYS.blankExt = blankSay('the ext', '416-555-0199 ext 2041');
 // A note (words, letters, other marks): one sentence, then how to write an extension where digits
 // end the field after a word or a mark, and how to type keypad letters where they may be the number's.
 const noteSay = (ext = false, keypad = false) => "SOS can't call this yet: keep only the phone number here. Notes such as opening hours can go in the Name field."
-  + (ext ? " If it has an extension, write ext before the extension's digits." : '')
+  + (ext ? " If it has an extension, put a comma before the extension's digits, like 416-555-0199,2041." : '')
   + (keypad ? ' If letters are part of the number (1-800-273-TALK), type their keypad digits instead.' : '');
 const hoursSay = g => `SOS can't call this yet: is "${g}" part of the number? If it's opening hours or a note, it can go in the Name field. If it's part of the number, write it with a space: ${g.replace(/[-.]/, ' ')}.`;
 const CANT_CALL = "Your trusted contact's number can't be called from here yet. Fix it in Settings.";
@@ -1232,8 +1237,15 @@ const sosStep = page => page.evaluate(() => {
     // Round 14: a bracket missing or extra, an extension with no digits, one mark between the groups.
     ['(416 555-0199', null, DIAL_SAYS.bracket, '(416) 555-0199'],
     ['+1 (416) 555-0199)', null, DIAL_SAYS.bracket],
-    ['416-555-0199 ext.', null, DIAL_SAYS.blank, '416-555-0199 ext 2041'],
-    ['416 555 0199 #', null, DIAL_SAYS.blank],
+    ['416-555-0199 ext.', null, DIAL_SAYS.blankExt, '416-555-0199 ext 2041'],
+    ['416 555 0199 #', null, DIAL_SAYS.blankHash],
+    // Round 15: a note of digits in a bracket left open, the note's sentence (closing it would dial the
+    // note too); an extension's digits before a mark at the end, told to put them after it.
+    ['416-555-0199 (0900-1700', null, noteSay(), '416-555-0199'],
+    ['988 (24', null, noteSay(), '988'],
+    ['416.555.0199 9.00-17.00)', null, noteSay()],
+    ['416-555-0199 2041#', null, DIAL_SAYS.blankHash, '416-555-0199 #2041'],
+    ['416-555-0199 2041,', null, DIAL_SAYS.blankComma, '416-555-0199,2041'],
     ['+1\u00b7416\u00b7555\u00b70199', null, DIAL_SAYS.other],
     ['(00) 49 6221/12345', 'tel:0049622112345', 'Will dial: (00) 49 6221/12345'],
     ['(00-351) 912/345 678', 'tel:00351912345678', 'Will dial: (00-351) 912/345 678'],
@@ -1321,12 +1333,45 @@ const sosStep = page => page.evaluate(() => {
           return { href: card ? card.getAttribute('href') : null, detail: card ? card.querySelector('.support-detail').textContent.trim() : null,
             captions: [...o.querySelectorAll('.caption-text')].map(c => c.textContent.trim()) };
         });
-        const digits = plain.replace(/ ?ext ?/, ',').replace(/[^\d,]/g, '');
+        const digits = plain.replace(/ ?(?:ext|#) ?/, ',').replace(/[^\d,]/g, '');
         check(`after that, SOS > Get help at ${k * 100}% calls '${plain}' (tel:${digits}, its card showing what 'Will dial' showed), with no line to fix it`,
           call.href === `tel:${digits}` && call.detail === after.shown && !call.captions.includes(CANT_CALL), JSON.stringify(call));
       }
       await page.close();
     }
+  }
+
+  // ── Round 15 (r15-04): the extension advice names a mark the phone keypad has ('ext' it has not).
+  // With '416-555-0199 ramal 2041' saved, Settings says to put a comma before the extension's digits;
+  // typing ',' in place of 'ramal ' (the word and its space selected, then the key) gives 'Will dial:
+  // 416-555-0199, then extension 2041', and Get help calls tel:4165550199,2041.
+  for (const k of [1, 2]) {
+    const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Help line', contactPhone: '416-555-0199 ramal 2041' } });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+    await zoom(page, k);
+    const field = page.getByRole('textbox', { name: 'Phone number' });
+    await field.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => document.querySelector('#contact-warn')?.textContent ?? null);
+    await field.click();
+    await field.evaluate(el => { const i = el.value.indexOf('ramal '); el.setSelectionRange(i, i + 'ramal '.length); });
+    await page.keyboard.type(',');
+    await page.waitForTimeout(150);
+    const after = await page.evaluate(() => ({ value: document.querySelector('[aria-label="Phone number"]').value,
+      dial: document.querySelector('#contact-dial')?.textContent.trim() ?? null, warn: document.querySelector('#contact-warn')?.textContent ?? null }));
+    await page.getByRole('button', { name: 'Go back' }).click();
+    await page.locator('.sos-fab').click();
+    await page.waitForTimeout(HELP_READY);
+    await page.getByRole('button', { name: 'Get help' }).click();
+    await page.getByText("You don't have to do this alone").waitFor();
+    const call = await page.locator('.sos-overlay').evaluate(o => {
+      const card = [...o.querySelectorAll('.support-btn')].find(a => /Call Help line/.test(a.textContent));
+      return card ? { href: card.getAttribute('href'), detail: card.querySelector('.support-detail').textContent.trim() } : null;
+    });
+    check(`Settings at ${k * 100}%: '416-555-0199 ramal 2041' is told to put a comma before the extension's digits (a key the phone keypad has); typing ',' in place of 'ramal ' gives 'Will dial: 416-555-0199, then extension 2041', and Get help then calls tel:4165550199,2041`,
+      before === noteSay(true) && after.value === '416-555-0199 ,2041' && after.dial === 'Will dial: 416-555-0199, then extension 2041' && after.warn === null
+        && !!call && call.href === 'tel:4165550199,2041' && call.detail === '416-555-0199, then extension 2041', JSON.stringify({ before, after, call }));
+    await page.close();
   }
 
   // ── Typing in Settings: 'Will dial' and what to change follow the field as it changes, and so does
@@ -1409,7 +1454,7 @@ const sosStep = page => page.evaluate(() => {
     check("Settings, typing a number a key at a time ('(416) 555-0199', '416-555-0199 ext 12', '+44 (0)20 7946 0958' slowly, '+1 (416) 555-0199, 2041', '0470/12.34.56', '(00) 49 6221/12345'): nothing is said to be wrong on the way, and 'Will dial' shows it at the end, the focus in the field",
       wrong.length === 0, wrong.join(' | '));
     const held = [];
-    for (const [typed, say] of [['(416', DIAL_SAYS.bracket], ['416-555-0199 ext', DIAL_SAYS.blank], ['416-555-0199,', DIAL_SAYS.blank], ['41', DIAL_SAYS.short]]) {
+    for (const [typed, say] of [['(416', DIAL_SAYS.bracket], ['416-555-0199 ext', DIAL_SAYS.blankExt], ['416-555-0199,', DIAL_SAYS.blankComma], ['41', DIAL_SAYS.short]]) {
       await clear();
       await page.keyboard.type(typed, { delay: 120 });
       await page.waitForTimeout(500);

@@ -180,6 +180,143 @@ const SCRIPT = 'TITLE: Evening Unwind\n' + Array.from({ length: 8 }, (_, i) => `
   await panel.locator('.back-btn').click();
   check('closing it from Settings returns to Settings', await page.getByText('Daily reminder', { exact: true }).isVisible());
 
+  // ── Round 15 (r15-05): nothing in Voice & sounds moves when a sound is switched on or off, or while a
+  // slider is dragged. Each sound's Volume slider is always laid out, dimmed, 'Off' and taking no input
+  // while its sound is off; each slider's head is as tall whatever its value. With real touches (CDP,
+  // radius 1 and 16), from Settings, the Meditate card and the player, in Android's fonts, at 360x640
+  // 100% and 200%, 320x640 130%, 412x915 200%, 393x851 and 412x915 85%: a switch tapped, then the next
+  // switch where it was 300, 700 or 1000ms later: the next sound on, the first sound's volume as it
+  // was, and no switch moved by either tap (nor by 'Turn all sounds off'). At 200% every slider dragged
+  // from end to end stays where it was on the screen.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const touch = async (cdp, x, y, r) => {
+      const p = { x, y, radiusX: r, radiusY: r, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await new Promise(res => setTimeout(res, 40));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const SIZES = [[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 2], [393, 851, 0.85], [412, 915, 0.85]];
+    const wrong = [], moved = [], offState = [], dragged = [];
+    let pairs = 0, drags = 0;
+    for (const [w, h, text] of SIZES) for (const way of ['Settings', 'Meditate', 'the player']) {
+      const size = `${w}x${h} ${Math.round(text * 100)}% from ${way}`;
+      const c = await C.openScene(browser, { id: 'v', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE, sounds: {} }, 'ac-meditations': C.MEDITATIONS.slice(0, 1) } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), sp = c.page;
+      try {
+        await s.load();
+        await sp.evaluate(() => document.fonts.ready);
+        const cdp = await c.context.newCDPSession(sp);
+        if (way === 'Settings') {
+          await s.tap(sp.getByRole('button', { name: 'Settings', exact: true }));
+          await sp.locator('#open-voice').waitFor();
+          await sp.locator('#open-voice').evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await sp.waitForTimeout(200);
+          await s.tap(sp.locator('#open-voice'));
+        } else {
+          await s.tab('Meditate');
+          if (way === 'Meditate') await s.tap(sp.locator('.voice-card'));
+          else {
+            await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+            const play = sp.locator('.saved-med .saved-med-main').first();
+            await play.evaluate(e => e.scrollIntoView({ block: 'center' }));
+            await sp.waitForTimeout(200);
+            await s.tap(play);
+            await sp.locator('.player-voice-btn').waitFor();
+            await sp.waitForTimeout(900);
+            await s.tap(sp.locator('.player-voice-btn'));
+          }
+        }
+        await sp.locator('.voice-panel').waitFor();
+        await sp.waitForTimeout(900);
+        const state = () => sp.evaluate(() => {
+          const panel = document.querySelector('.voice-panel');
+          const sw = [...panel.querySelectorAll('.sound-row [role="switch"]')];
+          const stored = JSON.parse(localStorage.getItem('ac-settings')).sounds || {};
+          const LAYERS = { Rain: 'rain', Ocean: 'ocean', Stream: 'stream', Wind: 'wind', 'Singing bowls': 'bowls', Drone: 'drone', 'Brown noise': 'brown', 'Pink noise': 'pink', 'White noise': 'white' };
+          const ids = sw.map(b => LAYERS[b.getAttribute('aria-label')]);
+          return {
+            tops: sw.map(b => Math.round(b.getBoundingClientRect().top * 10) / 10),
+            on: sw.map(b => b.getAttribute('aria-checked') === 'true'),
+            ids,
+            volumes: ids.map(id => (stored[id] ? stored[id].volume : null)),
+            centres: sw.map(b => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }),
+            sliders: sw.map(b => {
+              const i = b.closest('.sound-row').querySelector('input.slider');
+              return i ? { disabled: i.disabled, aria: i.getAttribute('aria-disabled'), text: i.closest('.slider-row').querySelector('.slider-value').textContent.match(/(?:Off|\d+%)$/)?.[0], valuetext: i.getAttribute('aria-valuetext') } : null;
+            }),
+          };
+        });
+        const same = (a, b) => a.every((t, i) => Math.abs(t - b[i]) <= 0.5);
+        // (Off: every Volume slider laid out, disabled, 'Off'; a touch on one changes nothing.)
+        let st = await state();
+        if (st.sliders.some(x => !x || !x.disabled || x.aria !== 'true' || x.text !== 'Off' || x.valuetext !== 'Off')) offState.push(`${size}: ${JSON.stringify(st.sliders[0])}`);
+        for (const r of [16, 1]) {
+          for (const [k, gap] of [[0, 300], [2, 700], [4, 1000]]) {
+            await sp.locator('.voice-panel .sound-row [role="switch"]').nth(k + 1).evaluate(e => e.scrollIntoView({ block: 'center' }));
+            await sp.waitForTimeout(200);
+            const before = await state();
+            const [x1, y1] = before.centres[k], [x2, y2] = before.centres[k + 1];
+            await touch(cdp, x1, y1, r);
+            await sp.waitForTimeout(gap);
+            const mid = await state();
+            await touch(cdp, x2, y2, r);
+            await sp.waitForTimeout(250);
+            const after = await state();
+            pairs++;
+            const at = `${size}, radius ${r}: ${before.ids[k]} then ${before.ids[k + 1]} where it was ${gap}ms later`;
+            if (!after.on[k] || !after.on[k + 1] || after.volumes[k] !== 0.5) wrong.push(`${at}: on ${JSON.stringify(after.on.slice(k, k + 2))}, ${before.ids[k]}'s volume ${after.volumes[k]}`);
+            if (!same(before.tops, mid.tops) || !same(mid.tops, after.tops)) moved.push(`${at}: switch tops ${JSON.stringify(before.tops)} -> ${JSON.stringify(mid.tops)} -> ${JSON.stringify(after.tops)}`);
+          }
+          st = await state();
+          await sp.locator('.voice-panel').getByRole('button', { name: 'Turn all sounds off' }).evaluate(e => e.click());
+          await sp.waitForTimeout(250);
+          const off = await state();
+          if (off.on.some(Boolean) || !same(st.tops, off.tops)) moved.push(`${size}: 'Turn all sounds off' ${off.on.some(Boolean) ? 'left a sound on' : `moved the switches ${JSON.stringify(st.tops)} -> ${JSON.stringify(off.tops)}`}`);
+        }
+        // At 200%: every slider dragged end to end, from Settings (a sound on, for its Volume).
+        if (text === 2 && way === 'Settings') {
+          await sp.locator('.voice-panel .sound-row [role="switch"]').first().evaluate(e => e.click());
+          await sp.waitForTimeout(200);
+          for (const id of ['voice-softness', 'voice-speed', 'voice-pauses', 'voice-space', 'sound-rain']) {
+            const input = sp.locator(`#${id}`);
+            await input.evaluate(e => e.scrollIntoView({ block: 'center' }));
+            await sp.waitForTimeout(200);
+            const box = await input.boundingBox();
+            const y = box.y + box.height / 2, from = box.x + 6, to = box.x + box.width - 6;
+            const seen = [];
+            const now = () => input.evaluate(e => ({ top: Math.round(e.getBoundingClientRect().top * 10) / 10, value: Number(e.value), min: Number(e.min), max: Number(e.max) }));
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y, radiusX: 8, radiusY: 8, force: 1, id: 1 }] });
+            await sp.waitForTimeout(60);
+            seen.push(await now());
+            for (let i = 1; i <= 24; i++) {
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + (to - from) * i / 24, y, radiusX: 8, radiusY: 8, force: 1, id: 1 }] });
+              await sp.waitForTimeout(30);
+              seen.push(await now());
+            }
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            drags++;
+            const tops = seen.map(q => q.top), values = seen.map(q => q.value);
+            if (Math.max(...tops) - Math.min(...tops) > 0.5 || values[0] > seen[0].min + 0.11 || values[values.length - 1] < seen[0].max - 0.11) {
+              dragged.push(`${size} #${id}: tops ${[...new Set(tops)].join('/')}, values ${values[0]}..${values[values.length - 1]}`);
+            }
+            await sp.waitForTimeout(300);
+          }
+        }
+        if (c.errors.length) wrong.push(`${size}: page errors ${c.errors.join('; ')}`);
+      } catch (e) {
+        wrong.push(`${size}: ${e.message.split('\n')[0]}`);
+      }
+      await c.context.close();
+    }
+    check(`Voice & sounds: with every sound off, each sound's Volume slider is still laid out, dimmed and disabled (aria-disabled), showing and read as 'Off' (${SIZES.length * 3} openings)`, offState.length === 0, offState.slice(0, 6).join(' | '));
+    check(`Voice & sounds: a sound switched on, then the next switch tapped where it was 300, 700 or 1000ms later (real touches, radius 16 and 1; from Settings, the Meditate card and the player; 360x640 100% and 200%, 320x640 130%, 412x915 200%, 393x851 and 412x915 85%, Android's fonts) turns the next sound on and leaves the first one's volume as it was (${pairs} pairs)`, pairs > 100 && wrong.length === 0, wrong.slice(0, 6).join(' | '));
+    check(`Voice & sounds: no switch moves when a sound is switched on or off, or when 'Turn all sounds off' is tapped (${pairs} pairs)`, pairs > 100 && moved.length === 0, moved.slice(0, 6).join(' | '));
+    check(`Voice & sounds at 200% (360x640, 412x915): Softness, Speaking speed, Silences between lines, Room echo and a sound's Volume, each dragged from end to end with a finger, stay where they are on the screen, the value following the finger (${drags} drags)`, drags === 10 && dragged.length === 0, dragged.join(' | '));
+  }
+
   check('no page errors', errors.length === 0, errors.join('; '));
   console.log(results.join('\n'));
   await browser.close();
