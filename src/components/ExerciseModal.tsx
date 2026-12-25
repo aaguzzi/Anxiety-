@@ -61,9 +61,16 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
   const [ended, setEnded] = useState(false);
   // The end of a breathing exercise's page, after the ACT card (PageEndContext).
   const [pageEnd, setPageEnd] = useState<HTMLDivElement | null>(null);
+  // The note under the title ('You're back where you left off', 'Answers cleared.').
+  const noteRef = useRef<HTMLDivElement>(null);
   const reachedEnd = useCallback(() => {
-    // From its closing screen on, nothing of this exercise is kept for next time.
+    // From its closing screen on, nothing of this exercise is kept for next time. The note under the
+    // title goes with the screen it was about, at once: the closing screen (CompletionScreen) calls
+    // this before its opening place is worked out (MainAction), so that is worked out for the page
+    // without the note, and nothing moves after it (the note's room would otherwise go in the next
+    // render, scrolling the closing screen into its title).
     draft.current.end();
+    if (noteRef.current) noteRef.current.style.display = 'none';
     setEnded(true);
     if (counted.current) return;
     counted.current = true;
@@ -77,7 +84,12 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
   // focused, focus goes to the exercise's title. A quick second tap where the first was is not
   // taken: 'Undo' just after 'Start again' (STEP_AGAIN_MS), and 'Start again' just after 'Undo'
   // (LONG_HOLD_MS, as for what cannot be undone just after the tap that brought it).
+  // Once Undo has gone (`cleared`, until Undo is used), the note keeps its room for the rest of this
+  // opening, 'Answers cleared.' as it was (not read out again) and the button's room unseen, so
+  // nothing below it moves up under the finger at the first answer or as the time runs out. It goes
+  // with the closing screen (reachedEnd).
   const [undo, setUndo] = useState<Record<string, unknown> | null>(null);
+  const [cleared, setCleared] = useState(false);
   const noteBtn = useRef<HTMLButtonElement>(null);
   const tapHold = useTapHold();
   const focusTitle = () => titleRef.current?.focus({ preventScroll: true });
@@ -86,6 +98,7 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
     const kept = opening.draft.kept();
     opening.draft.end();
     setUndo(kept);
+    setCleared(true);
     setOpening(o => ({ n: o.n + 1, draft: new Draft(exercise.id, true, () => setUndo(null)) }));
     noteBtn.current?.focus({ preventScroll: true });
   };
@@ -96,6 +109,7 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
     opening.draft.end();
     keepAgain(exercise.id, undo);
     setUndo(null);
+    setCleared(false);
     setOpening(o => ({ n: o.n + 1, draft: new Draft(exercise.id) }));
     focusTitle();
   };
@@ -148,20 +162,24 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
           {/* Straight under the title and subtitle, so it is on the first screen at any text size: the
               person learns at once that their answers were kept, and can start again from there (and
               undo that, just after). Read out as it changes. */}
-          {(opening.draft.restored || undo) && !ended && (
-            <div className="draft-note" role="status" {...tapHold.hold}>
-              <p className="steady-room" data-room={undo ? "You're back where you left off." : 'Answers cleared.'}>
-                <span>{undo ? 'Answers cleared.' : "You're back where you left off."}</span>
+          {(opening.draft.restored || undo || cleared) && !ended && (
+            <div className="draft-note" role="status" ref={noteRef} {...tapHold.hold}>
+              <p className="steady-room" data-room={undo || cleared ? "You're back where you left off." : 'Answers cleared.'}>
+                <span>{undo || cleared ? 'Answers cleared.' : "You're back where you left off."}</span>
               </p>
+              {/* After Undo's time (or the first new answer), its room alone: unseen, not read out
+                  and not reachable. */}
               <button
                 type="button"
-                className="btn btn-ghost"
+                className={`btn btn-ghost${cleared && !undo ? ' draft-note-spent' : ''}`}
                 ref={noteBtn}
-                data-irreversible={undo ? undefined : ''}
-                onClick={undo ? undoStartAgain : startAgain}
+                data-irreversible={undo || cleared ? undefined : ''}
+                aria-hidden={cleared && !undo ? true : undefined}
+                tabIndex={cleared && !undo ? -1 : undefined}
+                onClick={undo ? undoStartAgain : cleared ? undefined : startAgain}
               >
-                <span className="steady-room" data-room={undo ? 'Start again' : 'Undo'}>
-                  <span>{undo ? 'Undo' : 'Start again'}</span>
+                <span className="steady-room" data-room={undo || cleared ? 'Start again' : 'Undo'}>
+                  <span>{undo || cleared ? 'Undo' : 'Start again'}</span>
                 </span>
               </button>
             </div>

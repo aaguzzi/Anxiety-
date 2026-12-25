@@ -462,11 +462,25 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     const p = parts(), f = p?.wrap.parentElement;
     if (!p || !f) return;
     const { sc, view } = p, s = st.current;
+    // Where something else on the page changes in the same frame after this (it shrinks, and the
+    // browser takes the scroll back as far as it then can), the place it leaves cutting through what
+    // is above the end screen (a scroll smaller than the exercise's title is tall, into it) goes on
+    // back to where nothing is cut (its top), before the screen is drawn.
+    const settle = () => {
+      const placed = sc.scrollTop;
+      requestAnimationFrame(() => {
+        const now = sc.scrollTop;
+        if (!f.isConnected || Math.abs(now - placed) < 1) return;
+        const stops = cleanStops(sc, f);
+        if (!stops.clean(now)) sc.scrollTop = stops.before(now);
+      });
+    };
     const to = Math.round(sc.scrollTop + f.getBoundingClientRect().top - view.top);
     const max = Math.floor(sc.scrollHeight - sc.clientHeight);
     if (to <= max) {
       sc.scrollTop = to;
       s.reach = null;
+      settle();
       return;
     }
     // (Laid out as it would open there: `from` is not there to tell yet as the screen first appears.)
@@ -475,6 +489,7 @@ export function useMainAction(wrapRef: RefObject<HTMLElement>, gap: number, { wo
     const whole = Array.from(p.bar.querySelectorAll('button, a')).filter(b => getComputedStyle(b).visibility === 'visible')
       .every(b => { const r = b.getBoundingClientRect(); return r.top >= view.top - 0.5 && r.bottom <= view.bottom + 0.5; });
     if (!whole && sc.scrollTop < max && cleanStops(sc, f, null, true).clean(max)) at(max);
+    settle();
   };
 
   // A step opens with its words in view above the bar, and the bar on the same spot as on every other

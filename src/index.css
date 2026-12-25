@@ -1067,15 +1067,23 @@ html, body, #root {
 .domain-card[aria-disabled="true"] .domain-emoji { opacity: 0.5; filter: grayscale(1); }
 
 /* Why a fourth area tapped is not chosen, straight above Continue (read out as it comes); no room at
-   all while there is nothing to say. */
+   all while there is nothing to say. Where its place is below the screen as it comes, it is held at
+   the bottom of the exercise's screen, across it, over the cards, so it is seen where the tap was
+   seen (the cards are not scrolled, so none moves under a second tap); scrolled to, it rests above
+   Continue. Its words are where they were (the padding is taken back from its margins). */
 .values-full {
-  margin: -12px 0 16px;
+  position: sticky;
+  bottom: var(--action-bottom, 0px); /* the bottom of the screen, below the scroll area's end room */
+  z-index: 1;
+  margin: -20px -24px 8px;
+  padding: 8px 24px;
+  background: var(--bg);
   font-size: 14px;
   color: var(--text-2);
   line-height: 1.5;
   text-align: center;
 }
-.values-full:empty { margin: 0; }
+.values-full:empty { position: static; margin: 0; padding: 0; }
 
 .domain-emoji {
   font-size: 26px;
@@ -1360,6 +1368,8 @@ html, body, #root {
 
 .draft-note p { flex: 1 1 10em; margin: 0; }
 .draft-note .btn { min-height: 44px; padding: 10px 16px; margin-right: -16px; }
+/* Undo once its time is over: its room kept, unseen (ExerciseModal). */
+.draft-note .btn.draft-note-spent { visibility: hidden; }
 /* Its sentence and its button keep the room of what they change to ('Answers cleared.' and 'Undo',
    just after 'Start again', and back: ExerciseModal), so the button stays where it was tapped. */
 .steady-room { display: inline-grid; }
@@ -1988,7 +1998,8 @@ html, body, #root {
    words go past the bar's ends, so it is never drawn over a word. They take no room, so nothing moves
    when they come and go, and the arrow is not read out or tapped. */
 .sos-more .sos-main-bar { box-shadow: inset 0 1px 0 var(--more-line); }
-.sos-more .sos-main-bar::after {
+.sos-more .sos-main-bar::after,
+.sos-footer.sos-more::after {
   content: '';
   position: absolute;
   right: -17px; /* its middle 12px past the bar's end (the middle of the scroll area's 24px margin) */
@@ -2000,6 +2011,11 @@ html, body, #root {
   transform: rotate(45deg);
   pointer-events: none;
 }
+/* A step with no bar ('Get help'): the same line along the top of the 988 footer (its own top border,
+   drawn in the line's colour), with the arrow at its right end, in the margin beside the step's words
+   (its middle 12px from the screen's edge, its tip level with the line). */
+.sos-footer.sos-more { position: relative; border-top-color: var(--more-line); }
+.sos-footer.sos-more::after { right: 7px; bottom: calc(100% + 3px); }
 
 /* 'Chest pain, trouble breathing, or not safe? Call 911': a quiet line, not a button, under the
    breathing and 8px above 'Skip breathing', so a thumb that lands a little high on Skip does not open
@@ -3845,7 +3861,8 @@ span.chip { cursor: default; }
 
 .player-sounds {
   width: 100%;
-  margin-top: 6px;
+  /* --lift: room the player adds above the sounds for a short line, to keep them where they were. */
+  margin-top: calc(6px + var(--lift, 0px));
   padding-bottom: 16px;
 }
 

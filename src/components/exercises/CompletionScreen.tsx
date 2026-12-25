@@ -45,16 +45,27 @@ function offsetInScroll(el: HTMLElement | null) {
  */
 export default function CompletionScreen({ children, actions, gap = 24 }: { children: ReactNode; actions: ReactNode; gap?: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const reachedEnd = useReachedEnd();
-  useLayoutEffect(() => {
-    reachedEnd();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="completion-screen" ref={ref}>
+      <ReachEnd />
       {children}
       <MainAction className="completion-actions" gap={gap} from={ref} opens>{actions}</MainAction>
     </div>
   );
+}
+
+/**
+ * Counts the practice as the closing screen comes. First in it, so this is done before its
+ * MainAction works out where the screen opens (layout effects run in order, children first), and
+ * that is worked out for the page as it then is (ExerciseModal takes away the note under the
+ * exercise's title here).
+ */
+function ReachEnd() {
+  const reachedEnd = useReachedEnd();
+  useLayoutEffect(() => {
+    reachedEnd();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }
 
 /**

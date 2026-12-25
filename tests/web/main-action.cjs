@@ -32,7 +32,10 @@
 // at 150-200%, and seventeen sizes besides), in Android's fonts; and every closing screen on the ten
 // sizes at 130-170% where its ACT card opened cut between its lines, at 412x915 at 100%, and on a
 // sweep of heights from 781 to 964 at 393 and 412 wide at 100% (every 6px for One Small Step's and
-// Coming Back to Now's, every 30px for the others). And Welcome as it opens while Android's fonts
+// Coming Back to Now's, every 30px for the others); and the eight written exercises' closing screens
+// opened again with what was written kept (round 15: the note under the title going as the closing
+// screen came left it scrolled 9px into the title at 85%), at 85% and 90% on 393-432 wide phones and
+// 100% and 200% on 360x640, each counting the practice once. And Welcome as it opens while Android's fonts
 // are still coming in, reload after reload: the same as once laid out afresh.
 // And the check-in's three questions (round 14), each as it opens and then on 45 sizes (320-432 wide,
 // 568-960 high) as the window changes, at their top, half way and at their end, at 85-200% text in
@@ -366,6 +369,17 @@ const EXERCISES = [
     const step = ['One Small Step', 'Coming Back to Now'].includes(title) ? 1 : 5;
     for (let i = 0; i <= 30; i += step) items.push({ kind: 'exercise', title, w: 393, h: 781 + 6 * i, k: 1, android: i % 2 === 1, ends: true }, { kind: 'exercise', title, w: 412, h: 784 + 6 * i, k: 1, android: i % 2 === 0, ends: true });
   }
+  // Closing screens of written exercises opened again with what was written kept ('You're back where
+  // you left off' and 'Start again' under the title, which go as the closing screen comes): at
+  // Android's Small text (85%) and 90% on 393-432 wide phones, where Name the Story's and One Small
+  // Step's once opened scrolled 9px into the exercise's title (round 15), in Android's fonts and the
+  // test browser's, and at 100% and 200% on 360x640.
+  const REOPEN = ['5-4-3-2-1 Grounding', 'Leaves on a Stream', 'Thought Labeling', 'Name the Story', 'Make Room', 'Soften and Allow', 'Coming Back to Now', 'One Small Step'];
+  for (const title of REOPEN) {
+    for (const [w, h, k, android] of [[393, 851, 0.85, true], [393, 851, 0.85, false], [412, 915, 0.85, true], [432, 960, 0.85, true], [393, 851, 0.9, true], [412, 915, 0.9, false], [360, 640, 1, true], [360, 640, 2, true]]) {
+      items.push({ kind: 'exercise', title, w, h, k, android, ends: true, reopen: true });
+    }
+  }
   // The check-in's questions: one run for each text size, in Android's fonts and at three of them in
   // the test browser's.
   QT.forEach((k, n) => items.push({ kind: 'questions', w: 360, h: 640, k, android: true, n }));
@@ -381,7 +395,7 @@ const EXERCISES = [
   const queue = [...groups.values()].sort((a, b) => b.length - a.length);
 
   const one = async (page, s, it) => {
-    const where = `${it.title ? it.title + ' ' : ''}${it.w}x${it.h} ${Math.round(it.k * 100)}%${it.android ? ' (Android fonts)' : ''}`;
+    const where = `${it.title ? it.title + ' ' : ''}${it.reopen ? 'opened again ' : ''}${it.w}x${it.h} ${Math.round(it.k * 100)}%${it.android ? ' (Android fonts)' : ''}`;
     await page.setViewportSize({ width: it.w, height: it.h });
     if (it.kind === 'welcome') {
       await page.reload();
@@ -454,6 +468,18 @@ const EXERCISES = [
     } else {
       const [title, finish] = EXERCISES.find(e => e[0] === it.title);
       await s.openExercise(title);
+      if (it.reopen) {
+        // Something written, left with the round button, and opened again: it carries on from there.
+        await s.ov().locator('textarea, input[type="text"], input:not([type])').first().fill('Something kept');
+        await s.wait(60);
+        await click(s, s.ov().locator('.back-btn'));
+        await page.locator('.exercise-modal').waitFor({ state: 'detached' });
+        await s.openExercise(title);
+        await s.ov().locator('.draft-note').waitFor();
+        await s.wait(300);
+      }
+      const practices = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('ac-history') || '{}')).flat().length);
+      const before = it.reopen ? await practices() : 0;
       if (!it.ends) {
         await s.wait(450);
         const first = await page.evaluate(judge, { wrap: '.exercise-modal .exercise-scroll .main-action', scroller: '.exercise-modal .exercise-scroll' });
@@ -468,10 +494,13 @@ const EXERCISES = [
         const end = await page.evaluate(judge, { wrap: '.exercise-modal .completion-screen .main-action', edges: true });
         tally(end.m);
         add("An exercise's closing screen", where, end.out);
+        // (Opened again: the closing screen counts the practice once, as a first opening's does.)
+        if (it.reopen && (await practices()) !== before + 1) add("An exercise's closing screen", where, [`${(await practices()) - before} practices counted at its closing screen, not 1`]);
         if (end.out.length) await page.screenshot({ path: `${OUT}/ma-${title.replace(/\W+/g, '')}-${it.w}x${it.h}-${Math.round(it.k * 100)}${it.android ? 'a' : ''}.png` });
       }
       await click(s, s.ov().locator('.back-btn'));
       await page.locator('.exercise-modal').waitFor({ state: 'detached' });
+      if (it.reopen && (await practices()) !== before + 1) add("An exercise's closing screen", where, [`${(await practices()) - before} practices counted once left, not 1`]);
     }
   };
 
@@ -541,7 +570,7 @@ const EXERCISES = [
   check(`Welcome on 192 sizes (320-412 wide, 568-915 high, 100-200% text) and 55 more in Android's fonts (among them every height of 393x602-606 and 360x642-646 at 150%, 412x642-646, 393x750-754 and 412x750-754 at 180%, 360x808-812 at 200%, where 'this device.' and 'treatment.' were faded whole): 'Get started' whole, or the screen says it goes on; the fade on no whole line and on no letters whole on the screen, solid only over a label whose letters are cut; the arrow on no letter, and where it would end a whole line like a caret, a line across the bottom that it ends; nothing cut at the top`, say('Welcome').length === 0, `${say('Welcome').length} wrong: ${say('Welcome').slice(0, 4).join(' | ')}`);
   check("… the check-in's first step on the same sizes and 25 more: Continue whole above the tab bar, or the screen says it goes on (not solid over a 'Continue' whose letters are whole above the tab bar, as at 320x640 130%, 360x700 and 393x700 150%; 'answer. Just notice.' not faded, nor the arrow after it like a caret, at 320x581-585 180% and 320x632-637 200%)", say("The check-in's first step").length === 0, `${say("The check-in's first step").length} wrong: ${say("The check-in's first step").slice(0, 4).join(' | ')}`);
   check("… every exercise's first step (eleven sizes each, thirteen where it has a closing screen): nothing cut at the top as it opens; where it has a main action (The Observer Self, the Brief Body Scan), it whole or the screen saying it goes on, its fade on no whole line and its arrows on no letter", say("An exercise's first step").length === 0, `${say("An exercise's first step").length} wrong: ${say("An exercise's first step").slice(0, 4).join(' | ')}`);
-  check("… every exercise's closing screen (thirteen of them, Name the Story's since round 14: the sampled thirteen sizes, ten at 130-170% where the ACT card once opened cut between its lines, 412x915 at 100% in both fonts, and 393 and 412 wide at 100% every 30px from 781 and 784 to 964, every 6px for One Small Step's and Coming Back to Now's): Finish and 'Go again' whole, or the screen says it goes on; the fade on no whole line, the arrow on no letter; nothing cut at the top but a card's padding and border under its last line (no card showing some of its lines with others above the screen)", say("An exercise's closing screen").length === 0, `${say("An exercise's closing screen").length} wrong: ${say("An exercise's closing screen").slice(0, 4).join(' | ')}`);
+  check("… every exercise's closing screen (thirteen of them, Name the Story's since round 14: the sampled thirteen sizes, ten at 130-170% where the ACT card once opened cut between its lines, 412x915 at 100% in both fonts, and 393 and 412 wide at 100% every 30px from 781 and 784 to 964, every 6px for One Small Step's and Coming Back to Now's; and the eight written ones opened again with what was written kept, at 85% and 90% on 393-432 wide phones and at 100% and 200% on 360x640, each counting the practice once): Finish and 'Go again' whole, or the screen says it goes on; the fade on no whole line, the arrow on no letter; nothing cut at the top but a card's padding and border under its last line (no card showing some of its lines with others above the screen)", say("An exercise's closing screen").length === 0, `${say("An exercise's closing screen").length} wrong: ${say("An exercise's closing screen").slice(0, 4).join(' | ')}`);
   check("… the player's closing screen (thirteen sizes): the same", say("The player's closing screen").length === 0, say("The player's closing screen").slice(0, 4).join(' | '));
   check('… every screen reached (and the sweep sees the main button held and the screen saying it goes on below, each many times, with the line across the bottom at least ten times)', say('Runs').length === 0 && counts.cued >= 40 && counts.pinned >= 100 && counts.ruled >= 10, `${JSON.stringify(counts)} ${say('Runs').slice(0, 4).join(' | ')}`);
   check("Welcome as it opens while Android's fonts come in (340x588 at 130%, 340x798 at 170%, six reloads each): the fade, solid or not, and the line across the bottom as when laid out afresh", late.length === 0, late.slice(0, 4).join(' | '));

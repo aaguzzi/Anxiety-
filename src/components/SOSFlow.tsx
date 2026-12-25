@@ -233,20 +233,21 @@ function ringClear(ink: Ink[] | null, cx: number, cy: number, r: number) {
  * fade's middle, where the page colour over it is the stronger), or a line after the bar below the
  * screen. Lines, not boxes: the padding or line spacing of a box that reaches under the bar, or the
  * tail of a 'g' at the fade's foot, is not something to read. Words not shown (the room kept for the
- * longest of several) do not count.
+ * longest of several) do not count. A step with no bar ('Get help', 'How are you now?'): a line below
+ * the screen, under the 988 footer (and see useMoreBelow).
  */
-function unread(sc: HTMLElement, bar: HTMLElement) {
-  const b = bar.getBoundingClientRect();
-  const fade = parseFloat(getComputedStyle(bar, '::before').height) || 0;
+function unread(sc: HTMLElement, bar: HTMLElement | null) {
+  const b = bar?.getBoundingClientRect();
+  const fade = bar ? parseFloat(getComputedStyle(bar, '::before').height) || 0 : 0;
   const end = sc.getBoundingClientRect().bottom;
   const texts = document.createTreeWalker(sc, NodeFilter.SHOW_TEXT);
   for (let t: Node | null; (t = texts.nextNode());) {
     const el = t.parentElement;
-    if (!el || bar.contains(el) || !t.textContent?.trim()) continue;
+    if (!el || bar?.contains(el) || !t.textContent?.trim()) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility !== 'visible') continue;
-    const before = !!(el.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const edge = before ? b.top - fade / 2 : end;
+    const before = !!bar && !!(el.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const edge = before && b ? b.top - fade / 2 : end;
     const words = document.createRange();
     words.selectNodeContents(t);
     const down = descent(cs);
@@ -260,18 +261,29 @@ function unread(sc: HTMLElement, bar: HTMLElement) {
 /**
  * Whether a step goes on under its pinned bar (or below the screen, under it) in words that cannot be
  * read there (see unread), kept up to date as it scrolls, as anything in it changes size and as its
- * lines come in: the bar then has a line along its top, so a screen that goes on does not look
- * complete where the words happen to be cut between two lines (the fade then has nothing to fade). At
- * the end of the scroll, or where every line can be read, no line.
+ * lines come in: the bar then has a line along its top ('bar'), so a screen that goes on does not
+ * look complete where the words happen to be cut between two lines (the fade then has nothing to
+ * fade). A step with no bar, whose list (Get help's ways to reach someone, or the answers to 'How are
+ * you now?') can end between two cards with more below, the same along the top of the 988 footer
+ * ('footer'), while a line of it cannot be read there or a card or button of it is not whole above the
+ * footer, as for the check-in's answers (MainAction's MoreBelow). At the end of the scroll, or where
+ * every line can be read (and, with no bar, every card and button is whole), no line ('').
  */
 function useMoreBelow(scrollRef: RefObject<HTMLDivElement>, key: string) {
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState<'' | 'bar' | 'footer'>('');
   useLayoutEffect(() => {
     const sc = scrollRef.current;
     if (!sc) return;
     const check = () => {
       const bar = sc.querySelector<HTMLElement>('.sos-main-bar');
-      setMore(!!bar && unread(sc, bar));
+      if (bar) { setMore(unread(sc, bar) ? 'bar' : ''); return; }
+      const end = sc.getBoundingClientRect().bottom;
+      const atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
+      const cut = Array.from(sc.querySelectorAll('a, button')).some(b => {
+        const r = b.getBoundingClientRect();
+        return r.height > 0 && r.bottom > end + 1 && getComputedStyle(b).visibility === 'visible';
+      });
+      setMore(!atEnd && (cut || unread(sc, null)) ? 'footer' : '');
     };
     check();
     // Border boxes: a change of padding alone (the breathing step's .sos-head-room as the window
@@ -384,7 +396,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
           )}
         </div>
 
-        <div className={`exercise-scroll${more ? ' sos-more' : ''}${step === 'breathe' ? tightClass(room.tight) + (room.headRoom ? ` ${HEAD_ROOM}` : '') : ''}`} ref={scrollRef} onClickCapture={holdSecondTap}>
+        <div className={`exercise-scroll${more === 'bar' ? ' sos-more' : ''}${step === 'breathe' ? tightClass(room.tight) + (room.headRoom ? ` ${HEAD_ROOM}` : '') : ''}`} ref={scrollRef} onClickCapture={holdSecondTap}>
           {step === 'breathe' && (
             <>
               <div className="sos-heading sos-breathe-heading" {...heading}>This feeling will pass.</div>
@@ -496,7 +508,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
         {/* Outside the scrolling area, on every step including 'Get help', so a person can always reach
             someone in one tap. One line at any text size ('Call 988' alone when the rest would wrap), so
             it takes as little as it can from the step above it. */}
-        <div className="sos-footer">
+        <div className={`sos-footer${more === 'footer' ? ' sos-more' : ''}`}>
           <a className="btn btn-outline w-full sos-footer-btn" href="tel:988">
             <span><PhoneIcon />Call 988<span className="sos-footer-more"> · talk to someone now</span></span>
           </a>

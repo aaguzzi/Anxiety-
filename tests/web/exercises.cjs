@@ -1744,7 +1744,15 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
   //      the exercise's title and 'You're back where you left off' again. A quick second tap where
   //      Start again was takes nothing (Undo 200ms after it, Start again 300ms and 1200ms after
   //      Undo), one 1600ms after Undo is taken; a new answer takes Undo away (nothing else moves),
-  //      and so do 10 seconds, focus then going from Undo to the title.
+  //      and so do 10 seconds, focus then going from Undo to the title; 'Answers cleared.' and Undo's
+  //      room (unseen, not read out or reached) stay until the closing screen (round 15: the note
+  //      going took 48-146px from above everything under it, so a tap meant for one card or row
+  //      landed on another), so the first card or field under it stays within 1px across the first
+  //      answer and across the 10 seconds, and a second tap 250ms after the first answer, where the
+  //      next card was, chooses that card.
+  //    - Values Compass: the line saying why a fourth area is not chosen is seen where the tap was
+  //      seen: where its place above Continue is below the screen, it is held at the bottom of the
+  //      screen (round 15), the cards not moving.
   //    - Name the Story: 'I practiced the phrase' opens a closing screen (as Thought Labeling's) with
   //      the phrase and what to do with it, and Finish; the practice counted once, Finish leaving,
   //      and the next opening new.
@@ -1842,6 +1850,8 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       if (!n) return null;
       const b = n.querySelector('button'), r = b.getBoundingClientRect(), a = document.activeElement;
       return { role: n.getAttribute('role'), said: n.querySelector('p').textContent, button: b.textContent, at: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+        // Undo once its time is over: its room alone, not seen, read out or reached.
+        unseen: getComputedStyle(b).visibility === 'hidden' && b.getAttribute('aria-hidden') === 'true' && b.tabIndex === -1,
         focus: a === b ? 'the button' : a && a.classList.contains('exercise-title') ? 'the title' : a ? a.tagName.toLowerCase() + (a.className ? '.' + String(a.className).split(' ')[0] : '') : 'none' };
     });
     const undo = [];
@@ -1872,11 +1882,15 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
           await s.openExercise(title);
           await s.wait(300);
           if (await shown(page) !== kept) undo.push(`${title}: after Undo, left and opened again, not as it was`);
-          // Cleared for good this time, by a new answer given while Undo shows.
+          // Cleared for good this time, by a new answer given while Undo shows: Undo goes, its room and
+          // 'Answers cleared.' stay (round 15), so nothing below moves.
           await s.ov().getByRole('button', { name: 'Start again' }).evaluate(e => e.click());
           await s.wait(150);
           await answered(s, title);
-          if (await note(page)) undo.push(`${title}: Undo still there after a new answer: ${JSON.stringify(await note(page))}`);
+          const spent = await note(page);
+          // (Its size and place across: the answer's field may have scrolled the screen.)
+          const room = a => a && [a[0], a[2], a[3]].join();
+          if (!spent || spent.said !== 'Answers cleared.' || !spent.unseen || room(spent.at) !== room(before.at)) undo.push(`${title}: after a new answer: ${JSON.stringify(spent)}`);
           await leave(s);
         } catch (e) {
           undo.push(`${title}: ${String(e.message).split('\n')[0]}`);
@@ -1886,7 +1900,7 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       for (const e of c.errors) errors.push(e);
       await c.context.close();
     }
-    check("'Start again' on each of the nine written exercises opened again (360x640): every answer cleared, and in the note's place 'Answers cleared.' with Undo (a status), on the spot Start again was, focused; Undo puts every answer and the step back as they were (still so when left and opened again), with focus on the exercise's title and the note as before; a new answer takes Undo away",
+    check("'Start again' on each of the nine written exercises opened again (360x640): every answer cleared, and in the note's place 'Answers cleared.' with Undo (a status), on the spot Start again was, focused; Undo puts every answer and the step back as they were (still so when left and opened again), with focus on the exercise's title and the note as before; a new answer takes Undo away, its room and 'Answers cleared.' staying",
       undo.length === 0, undo.slice(0, 4).join(' | '));
 
     // Quick second taps, and the 10 seconds, at large text too.
@@ -1919,18 +1933,175 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
         await page.touchscreen.tap(at.x, at.y);
         await s.wait(200);
         if ((await note(page) || {}).button !== 'Undo') quick.push(`${where}: Start again 1600ms after Undo not taken`);
-        // Left to itself, focused, Undo goes after 10 seconds, and focus to the title.
+        // Left to itself, focused, Undo goes after 10 seconds (its room and 'Answers cleared.' stay),
+        // and focus to the title.
         await s.wait(10200);
-        const gone = await page.evaluate(() => ({ note: !!document.querySelector('.exercise-modal .draft-note'), title: !!document.activeElement && document.activeElement.classList.contains('exercise-title'), value: document.querySelector('.exercise-modal .label-input').value }));
-        if (gone.note || !gone.title || gone.value !== '') quick.push(`${where}: 10 seconds after Start again: ${JSON.stringify(gone)}`);
+        const gone = await page.evaluate(() => ({ title: !!document.activeElement && document.activeElement.classList.contains('exercise-title'), value: document.querySelector('.exercise-modal .label-input').value }));
+        const after = await note(page);
+        if (!after || !after.unseen || after.said !== 'Answers cleared.' || !gone.title || gone.value !== '') quick.push(`${where}: 10 seconds after Start again: ${JSON.stringify({ ...gone, note: after })}`);
       } catch (e) {
         quick.push(`${where}: ${String(e.message).split('\n')[0]}`);
       }
       for (const e of c.errors) errors.push(e);
       await c.context.close();
     }
-    check("… a quick second tap where Start again was (200ms) or where Undo was (300ms, 1200ms) takes nothing, Undo 700ms after Start again and Start again 1600ms after Undo are taken; left alone, Undo goes after 10 seconds with focus on the title (360x640 at 100% and 200%, 412x915 at 200%, 320x640 at 130%)",
+    check("… a quick second tap where Start again was (200ms) or where Undo was (300ms, 1200ms) takes nothing, Undo 700ms after Start again and Start again 1600ms after Undo are taken; left alone, Undo goes after 10 seconds (its room staying, unseen and unreachable) with focus on the title (360x640 at 100% and 200%, 412x915 at 200%, 320x640 at 130%)",
       quick.length === 0, quick.slice(0, 4).join(' | '));
+
+    // Values Compass: the line saying why a fourth is not chosen, on the screen as the tap is made
+    // (round 15: its place above Continue was below the screen, so nothing seemed to happen). A
+    // finger's tap on each of the five dimmed cards with the card near the top, in the middle and near
+    // the bottom of the screen, and on the fourth card with the screen not scrolled where it is in
+    // view: the line whole in the exercise's screen, the card where it was, three still chosen. Where
+    // the whole step is on the screen, the line is in its place above Continue.
+    const seenAt = [];
+    let fourthTaps = 0;
+    for (const [w, h, k] of [[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 2], [320, 568, 2], [360, 780, 1.5], [393, 851, 0.85], [412, 915, 0.9]]) {
+      const where = `${w}x${h} ${Math.round(k * 100)}%`;
+      const { c, s, page } = await scene(w, h, k);
+      const card = name => page.evaluate(name => {
+        const b = [...document.querySelectorAll('.exercise-modal .domain-card')].find(e => e.querySelector('.domain-name').textContent.replace(/\u00ad/g, '') === name);
+        const r = b.getBoundingClientRect();
+        return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, top: r.top, bottom: r.bottom };
+      }, name);
+      const after = () => page.evaluate(() => {
+        const sc = document.querySelector('.exercise-modal .exercise-scroll'), v = sc.getBoundingClientRect();
+        const line = sc.querySelector('.values-full'), r = line.getBoundingClientRect();
+        const cont = [...sc.querySelectorAll('button')].find(b => /^Continue/.test(b.textContent)).getBoundingClientRect();
+        return { said: line.textContent, whole: r.height > 0 && r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5, box: [Math.round(r.top), Math.round(r.bottom)], view: [Math.round(v.top), Math.round(v.bottom)],
+          inPlace: r.bottom <= cont.top + 0.5 && cont.top - r.bottom < 16, chosen: [...sc.querySelectorAll('.domain-card[aria-pressed="true"]')].length, fits: sc.scrollHeight <= sc.clientHeight + 1 };
+      });
+      try {
+        await s.openExercise('Values Compass');
+        await s.wait(300);
+        // The first three, and the fourth card where it is in view as the step opens.
+        const names = ['Relationships', 'Health', 'Work & Career', 'Personal Growth'];
+        const opened = await Promise.all(names.map(card));
+        const view = await page.evaluate(() => { const v = document.querySelector('.exercise-modal .exercise-scroll').getBoundingClientRect(); return [v.top, v.bottom]; });
+        const unscrolled = opened.every(b => b.top >= view[0] && b.bottom <= view[1]);
+        for (const d of names.slice(0, 3)) {
+          if (unscrolled) await page.touchscreen.tap((await card(d)).x, (await card(d)).y);
+          else await touch(page, s.ov().locator('.domain-card', { hasText: d }));
+          await s.wait(300);
+        }
+        await s.wait(300);
+        const cases = [];
+        if (unscrolled) cases.push({ name: 'Personal Growth', at: null });
+        for (const name of ['Personal Growth', 'Fun & Creativity', 'Community', 'Family', 'Meaning & Spirit']) for (const at of [0.2, 0.5, 0.8]) cases.push({ name, at });
+        for (const { name, at } of cases) {
+          // The line cleared first (an area taken off and put back), then the card put where it is to be.
+          if ((await after()).said) {
+            for (let i = 0; i < 2; i++) {
+              await page.evaluate(() => [...document.querySelectorAll('.exercise-modal .domain-card')].find(e => e.textContent.includes('Health')).click());
+              await s.wait(120);
+            }
+          }
+          if (at !== null) {
+            await page.evaluate(([name, at]) => {
+              const sc = document.querySelector('.exercise-modal .exercise-scroll'), v = sc.getBoundingClientRect();
+              const b = [...sc.querySelectorAll('.domain-card')].find(e => e.querySelector('.domain-name').textContent.replace(/\u00ad/g, '') === name).getBoundingClientRect();
+              sc.scrollTop += (b.top + b.bottom) / 2 - (v.top + at * (v.bottom - v.top));
+            }, [name, at]);
+            await s.wait(150);
+          }
+          const b = await card(name);
+          if (b.top < view[0] || b.bottom > view[1]) continue; // (not wholly on the screen there: the scroll ends first)
+          if ((await after()).said) seenAt.push(`${where}: the line still showed before the tap on ${name}`);
+          await page.touchscreen.tap(b.x, b.y);
+          await s.wait(300);
+          fourthTaps++;
+          const m = await after(), moved = (await card(name)).top - b.top;
+          const what = `${where}, ${name} ${at === null ? 'as the step opened' : `${Math.round(at * 100)}% down`}`;
+          if (!m.said || !m.whole) seenAt.push(`${what}: the line ${m.said ? `at ${m.box} on a screen ${m.view}` : 'not shown'}`);
+          if (Math.abs(moved) > 0.5) seenAt.push(`${what}: the card moved ${Math.round(moved)}px`);
+          if (m.chosen !== 3) seenAt.push(`${what}: ${m.chosen} chosen`);
+          if (m.fits && !m.inPlace) seenAt.push(`${what}: the step fits the screen but the line is not in its place above Continue`);
+          if (w === 360 && k === 1 && at === null) await page.screenshot({ path: `${OUT}/e15-values-fourth-held-360-100.png` });
+        }
+      } catch (e) {
+        seenAt.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("Values Compass: a finger's tap on a dimmed fourth area (each of the five, near the top, in the middle and near the bottom of the screen, and the fourth card as the step opens where it is in view) shows why at once, the line whole on the screen (held at its bottom where its place above Continue is below it), the card not moving and three still chosen (360x640 at 100% and 200%, 320x640 at 130%, 412x915 at 200%, 320x568 at 200%, 360x780 at 150%, 393x851 at 85%, 412x915 at 90%)",
+      seenAt.length === 0 && fourthTaps >= 80, `${fourthTaps} taps; ${seenAt.slice(0, 5).join(' | ')}`);
+
+    // After 'Start again', nothing moves (round 15): Values Compass, the first answer given while Undo
+    // shows and a second tap 250ms later where the next card was (it chooses that card); left alone
+    // for 11 seconds, the screen at its top; and 5-4-3-2-1, the first letter typed in the first field.
+    const still = [];
+    for (const [w, h, k] of [[360, 640, 1], [360, 640, 2], [393, 851, 0.85], [412, 915, 0.85], [360, 640, 1.3], [393, 851, 0.9]]) {
+      const where = `${w}x${h} ${Math.round(k * 100)}%`;
+      const { c, s, page } = await scene(w, h, k);
+      const tops = () => page.evaluate(() => {
+        const sc = document.querySelector('.exercise-modal .exercise-scroll');
+        const out = { scroll: sc.scrollTop };
+        for (const e of sc.querySelectorAll('.exercise-rationale, .domain-card, .sense-input')) {
+          const name = e.classList.contains('exercise-rationale') ? 'ACT card' : e.classList.contains('sense-input') ? `field ${Object.keys(out).filter(k => k.startsWith('field')).length + 1}` : e.querySelector('.domain-name').textContent.replace(/\u00ad/g, '');
+          const r = e.getBoundingClientRect();
+          out[name] = { top: r.top, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+        }
+        return out;
+      });
+      const moved = (a, b, names) => names.map(n => [n, b[n].top - a[n].top]).filter(([, d]) => Math.abs(d) > 1).map(([n, d]) => `${n} ${Math.round(d)}px`);
+      const reopenCleared = async (title, keep) => {
+        await s.openExercise(title);
+        await s.wait(300);
+        await keep();
+        await leave(s);
+        await s.openExercise(title);
+        await s.ov().locator('.draft-note').waitFor();
+        await s.wait(600);
+        await touch(page, s.ov().getByRole('button', { name: 'Start again' }));
+        await s.wait(700);
+      };
+      try {
+        // The first answer, then a second tap where Health was.
+        await reopenCleared('Values Compass', () => s.ov().locator('.domain-card', { hasText: 'Relationships' }).evaluate(e => e.click()));
+        await page.evaluate(() => { const r = document.querySelector('.exercise-modal .domain-card'), sc = r.closest('.exercise-scroll'); const v = sc.getBoundingClientRect(), b = r.getBoundingClientRect(); if (b.bottom + b.height + 12 > v.bottom) sc.scrollTop += b.top - v.top - 8; });
+        await s.wait(200);
+        const a = await tops();
+        await page.touchscreen.tap(a.Relationships.x, a.Relationships.y);
+        await s.wait(250);
+        const b = await tops();
+        await page.touchscreen.tap(a.Health.x, a.Health.y);
+        await s.wait(300);
+        const chosen = await page.evaluate(() => [...document.querySelectorAll('.exercise-modal .domain-card[aria-pressed="true"]')].map(e => e.querySelector('.domain-name').textContent.replace(/\u00ad/g, '')));
+        const m1 = moved(a, b, ['ACT card', 'Relationships', 'Health']);
+        if (m1.length) still.push(`${where}, Values Compass, the first answer: ${m1.join(', ')} (scrolled ${Math.round(a.scroll)})`);
+        if (JSON.stringify(chosen) !== JSON.stringify(['Relationships', 'Health'])) still.push(`${where}, Values Compass: a second tap 250ms after the first answer, where Health was, left ${JSON.stringify(chosen)}`);
+        const n = await note(page);
+        if (!n || n.said !== 'Answers cleared.' || !n.unseen) still.push(`${where}, Values Compass, after the first answer: ${JSON.stringify(n)}`);
+        await leave(s);
+        // Left alone: the 10 seconds run out, the screen at its top.
+        await reopenCleared('Values Compass', () => s.ov().locator('.domain-card', { hasText: 'Relationships' }).evaluate(e => e.click()));
+        const t0 = await tops();
+        await s.wait(10600);
+        const t1 = await tops();
+        const m2 = moved(t0, t1, ['ACT card', 'Relationships', 'Health']);
+        if (m2.length || t0.scroll !== 0) still.push(`${where}, Values Compass, 10s after Start again: ${m2.join(', ') || 'nothing moved'} (scrolled ${Math.round(t0.scroll)})`);
+        await leave(s);
+        // 5-4-3-2-1: the first letter in the first field.
+        await reopenCleared('5-4-3-2-1 Grounding', () => s.ov().locator('.sense-input').first().fill('The lamp'));
+        const field = s.ov().locator('.sense-input').first();
+        await touch(page, field);
+        await s.wait(200);
+        const g0 = await tops();
+        await page.keyboard.type('T');
+        await s.wait(250);
+        const g1 = await tops();
+        const m3 = moved(g0, g1, ['field 1', 'field 2']);
+        if (m3.length) still.push(`${where}, 5-4-3-2-1, the first letter: ${m3.join(', ')}`);
+        await leave(s);
+      } catch (e) {
+        still.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check("After 'Start again', nothing under the note moves (within 1px): not at the first answer, given while Undo shows (Values Compass, and a second tap 250ms later where Health was chooses Health; 5-4-3-2-1's first letter), nor when Undo's 10 seconds run out with the screen at its top; 'Answers cleared.' stays, Undo's room unseen (360x640 at 100%, 130% and 200%, 393x851 at 85% and 90%, 412x915 at 85%)",
+      still.length === 0, still.slice(0, 5).join(' | '));
 
     // Name the Story's closing screen.
     const story = [];

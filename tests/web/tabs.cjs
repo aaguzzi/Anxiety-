@@ -23,7 +23,8 @@ const fs = require('fs');
 //   question opens (a quick second tap on 'Close SOS' there does not take it, and a quick double tap
 //   on it goes back one question); the phone's Back steps back a question, and from the first to the
 //   level step, before it leaves; a check-in left part way by the tab bar is kept (the question it
-//   was on, its answers and level) until it is saved or taken again;
+//   was on, its answers and level) until it is saved or taken again; a note typed on the results is
+//   saved without a tap as the field is left, as the results go and before 'Take the check-in again';
 // - SOS on the four tabs: the same pill in the same top-right corner, on none of a tab's words or
 //   controls as it opens at 100-200% text and 320-412 wide, and the tabs' first lines where they were
 //   at normal size; a quick second tap on 'Close SOS' over a scrolled tab opens nothing;
@@ -976,6 +977,112 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     await c.context.close();
     check("Check-in: the phone's Back steps back a question, and from the first to the level step, keeping the answers and the level, then leaves for Home; over SOS it closes SOS first; on the results it leaves for Home; '← Back' does the same, also tapped before the next question has come, but not with a quick second tap on 'Close SOS' (150-500ms); on the level step Back is unseen and unreachable, and the progress holds still",
       wrong.length === 0, wrong.join('; '));
+  }
+
+  // ── Check-in results: a note typed but not saved is kept (round 15: it was thrown away without a
+  //    word on leaving). With real touchscreen taps and typing, at 360x640 100% and 412x915 200%: the
+  //    note is saved as the field is left (a tap elsewhere, the SOS pill, a practice), as the results
+  //    go (the phone's Back, with the keyboard put away first and the field still focused; another
+  //    tab), and before 'Take the check-in again' starts a new one, which does not have it; 'Save
+  //    note' then reads 'Note saved ✓'. Tapped, 'Save note' still saves. Nothing is saved for a field
+  //    left empty.
+  {
+    const C = require('../layout/capture.cjs');
+    const wrong = [];
+    let runs = 0;
+    const NOTE = 'Argument with my sister before work';
+    for (const [w, h, k] of [[360, 640, 1], [412, 915, 2]]) {
+      for (const how of ['Back', 'tab', 'tap elsewhere', 'SOS', 'practice', 'again', 'Save note', 'empty']) {
+        const c = await C.openScene(browser, { id: 'c', w, h, text: k }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+        const s = C.sceneApi(c), page = c.page;
+        const where = `${w}x${h} ${k * 100}%, ${how}`;
+        const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('ac-checkins') || '[]'));
+        const tapOn = async loc => {
+          await loc.evaluate(el => el.scrollIntoView({ block: 'center' }));
+          await page.waitForTimeout(150);
+          const r = await loc.boundingBox();
+          await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+        };
+        try {
+          await s.load();
+          await s.tab('Check-In');
+          await page.waitForTimeout(READ_MS);
+          await tapOn(s.btn('Continue'));
+          for (const a of ['Caught in anxious thoughts', 'Racing or looping thoughts', 'To get distance from my thoughts']) {
+            await page.waitForTimeout(READ_MS);
+            await tapOn(page.locator('.option-btn', { hasText: a }));
+          }
+          await page.getByText("Here's what might help").waitFor();
+          await page.waitForTimeout(READ_MS);
+          const field = page.locator('.results-wrap textarea');
+          await tapOn(field);
+          // The keyboard comes up (the web view gets shorter), the note is typed, and the keyboard is
+          // put away (the phone's own Back, or its key), the field still focused.
+          await page.setViewportSize({ width: w, height: Math.round(h * 0.55) });
+          await page.waitForTimeout(250);
+          if (how !== 'empty') await page.keyboard.type(NOTE, { delay: 5 });
+          await page.waitForTimeout(150);
+          runs++;
+          if ((await saved())[0]?.note) wrong.push(`${where}: saved while still typing`);
+          await page.setViewportSize({ width: w, height: h });
+          await page.waitForTimeout(300);
+          if (!(await field.evaluate(el => el === document.activeElement))) wrong.push(`${where}: the field lost focus as the keyboard went (what this checks)`);
+          const button = page.locator('.results-wrap .btn-secondary');
+          if (how === 'Back') {
+            await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false }));
+            await page.waitForTimeout(300);
+            if (await page.locator('.nav-tab.active').textContent() !== 'Home') wrong.push(`${where}: the phone's Back did not leave for Home`);
+          } else if (how === 'tab') {
+            await tapOn(page.locator('.nav-tab', { hasText: 'Home' }));
+            await page.waitForTimeout(300);
+          } else if (how === 'tap elsewhere') {
+            await tapOn(page.locator('.results-title'));
+            await page.waitForTimeout(300);
+            if ((await button.textContent()).trim() !== 'Note saved ✓' || !(await button.isDisabled())) wrong.push(`${where}: the button reads '${(await button.textContent()).trim()}'`);
+          } else if (how === 'SOS') {
+            await page.touchscreen.tap(...await page.locator('.sos-fab').boundingBox().then(r => [r.x + r.width / 2, r.y + r.height / 2]));
+            await page.locator('.sos-overlay').waitFor();
+            await page.waitForTimeout(300);
+          } else if (how === 'practice') {
+            await tapOn(page.locator('.results-exercises .exercise-card').first());
+            await page.locator('.exercise-modal').waitFor();
+            await page.waitForTimeout(300);
+          } else if (how === 'again') {
+            await tapOn(s.btn('Take the check-in again'));
+            await page.waitForTimeout(300);
+          } else if (how === 'Save note') {
+            await tapOn(button);
+            await page.waitForTimeout(300);
+            if ((await button.textContent()).trim() !== 'Note saved ✓') wrong.push(`${where}: the button reads '${(await button.textContent()).trim()}'`);
+          } else if (how === 'empty') {
+            await tapOn(page.locator('.nav-tab', { hasText: 'Home' }));
+            await page.waitForTimeout(300);
+          }
+          const all = await saved();
+          const want = how === 'empty' ? undefined : NOTE;
+          if (all.length !== 1 || all[0].note !== want) wrong.push(`${where}: saved ${JSON.stringify(all.map(e => e.note ?? null))}, not ${JSON.stringify(want ?? null)}`);
+          if (how === 'again') {
+            // The new check-in starts without the note, and its own results' field is empty.
+            await page.waitForTimeout(READ_MS);
+            await tapOn(s.btn('Continue'));
+            for (const a of ['Caught in anxious thoughts', 'Racing or looping thoughts', 'To get distance from my thoughts']) {
+              await page.waitForTimeout(READ_MS);
+              await tapOn(page.locator('.option-btn', { hasText: a }));
+            }
+            await page.getByText("Here's what might help").waitFor();
+            await page.waitForTimeout(300);
+            const again = await saved();
+            if (again.length !== 2 || again.filter(e => e.note === NOTE).length !== 1 || await field.inputValue() !== '') wrong.push(`${where}: after the second check-in ${JSON.stringify(again.map(e => e.note ?? null))}, field '${await field.inputValue()}'`);
+          }
+        } catch (e) {
+          wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+        }
+        for (const e of c.errors) errors.push(e);
+        await c.context.close();
+      }
+    }
+    check("Check-in results: a note typed and not saved is kept as the field is left (a tap elsewhere, then 'Note saved ✓'; the SOS pill; a practice), as the results go (the phone's Back, another tab) and before 'Take the check-in again' (the new one without it); 'Save note' still saves; an empty field saves nothing (360x640 100%, 412x915 200%, real touchscreen taps and typing)",
+      wrong.length === 0 && runs === 16, `${runs} runs; ${wrong.join('; ')}`);
   }
 
   // ── Check-in: the SOS button is the pill in the top-right corner (a round one above the tab bar sat

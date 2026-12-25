@@ -63,6 +63,25 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   const [entryId, setEntryId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
+  // A note typed on the results is kept without a tap too: as the field is left, as the results go
+  // (Back, another tab), and before 'Take the check-in again' starts a new one; where it has words
+  // and is not what was last saved for this check-in. ('Save note' stays, and then reads 'Note
+  // saved ✓'.) The latest of each, for what happens as the results go.
+  const pending = useRef({ id: null as string | null, note: '', saved: '', update: onUpdateNote });
+  pending.current.id = entryId;
+  pending.current.note = note;
+  pending.current.update = onUpdateNote;
+  // Saves the note where it has something unsaved; says whether it is saved now.
+  const keepNote = () => {
+    const p = pending.current, words = p.note.trim();
+    if (!p.id || !words) return false;
+    if (words !== p.saved) {
+      p.update(p.id, words);
+      p.saved = words;
+    }
+    return true;
+  };
+  useEffect(() => () => { keepNote(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const submitted = useRef(false);
   const advancing = useRef(false);
   const advanceTimer = useRef(0);
@@ -194,13 +213,13 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   });
 
   function saveNote() {
-    if (!entryId) return;
-    onUpdateNote(entryId, note.trim());
-    setNoteSaved(true);
+    if (keepNote()) setNoteSaved(true);
   }
 
   function reset(e: MouseEvent) {
     movedAt.current = tapTime(e);
+    keepNote();
+    pending.current.saved = '';
     if (draft) draft.current = null;
     submitted.current = false;
     setHighDistress(false);
@@ -315,6 +334,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
             aria-describedby="note-help"
             value={note}
             onChange={e => { setNote(e.target.value); setNoteSaved(false); }}
+            onBlur={() => { if (keepNote()) setNoteSaved(true); }}
           />
           <button
             className="btn btn-secondary w-full mt-4"

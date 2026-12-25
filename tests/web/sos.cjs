@@ -30,7 +30,8 @@ const path = require('path');
 // 'Close SOS' in one place on every step, 'Get help'
 // included, the count inside the
 // breathing circle through a whole sigh at any text size, 988 pinned on 'Get
-// help' too, the SOS pill is in the top-right corner of the tabs (clear of Home's Settings, 'SOS'
+// help' too (with the same 'more below' line along its top, and its arrow, while the list of ways to
+// reach someone goes on below it, and only then), the SOS pill is in the top-right corner of the tabs (clear of Home's Settings, 'SOS'
 // inside it at any text size) and on Welcome, Settings, Check-in history and Voice & sounds, the tab
 // labels keep apart at large text, opening SOS from those screens closes them cleanly, and
 // opening it from an exercise pauses the exercise instead of letting it finish unseen. 'Sigh 1 of 3'
@@ -1189,6 +1190,79 @@ const sosStep = page => page.evaluate(() => {
     check("'Get help' lists Call 911 straight after Call 988 and Text 988", cards.indexOf('Call 911') === 3 && cards.indexOf('Text 988') === 2, JSON.stringify(cards));
     check("the trusted contact's card shows the number as it is written, then its extension", detail === '+1 (416) 555-0199, then extension 2041', detail);
     await page.close();
+  }
+
+  // ── 'Get help' says when its list goes on below (round 15: at 360x640 100% it ended between two
+  //    cards with Hope for Wellness, the tip and 'Breathe again' below, and nothing said so): the
+  //    same line as on the other steps, along the top of the 988 footer (3:1 on the page), with the
+  //    down arrow at its right end on no letter, while a card, a button or a line of the list is not
+  //    whole above the footer, and only then; gone at the end of the scroll. As it opens and scrolled
+  //    to its end a little at a time, with a trusted contact and without, 320-432 wide, 85-200% text,
+  //    in Android's fonts.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    let shown = 0, none = 0, looks = 0;
+    const look = (page, at) => page.evaluate(async at => {
+      const sc = document.querySelector('.sos-overlay .exercise-scroll'), f = document.querySelector('.sos-overlay .sos-footer');
+      if (at !== null) {
+        sc.scrollTop = at;
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      }
+      const edge = sc.getBoundingClientRect().bottom;
+      const atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
+      const cut = [...sc.querySelectorAll('a, button')].filter(b => getComputedStyle(b).visibility === 'visible' && b.getBoundingClientRect().height > 0 && b.getBoundingClientRect().bottom > edge + 1).map(b => b.textContent.trim().slice(0, 16));
+      const all = window.__glyphs(sc);
+      const lines = all.filter(g => g.base > edge + 0.5).map(g => g.ch).join('').slice(0, 16);
+      const vee = window.__vee(f);
+      const on = vee ? all.filter(g => g.b <= edge + 0.5 && window.__onVee(g, vee)).map(g => g.ch).join('') : '';
+      const parse = c => c.match(/[\d.]+/g).map(Number);
+      const lum = c => { const [r, g, b] = c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const line = parse(getComputedStyle(f).borderTopColor), bg = parse(getComputedStyle(f).backgroundColor);
+      const contrast = line.length > 3 && line[3] < 1 ? 1 : (Math.max(lum(line), lum(bg)) + 0.05) / (Math.min(lum(line), lum(bg)) + 0.05);
+      return { cue: f.classList.contains('sos-more'), contrast: Math.round(contrast * 100) / 100, arrow: !!vee, on, cut, lines, atEnd, max: sc.scrollHeight - sc.clientHeight };
+    }, at);
+    const RUNS = [];
+    for (const [w, h, k] of [[360, 640, 1], [360, 740, 1], [393, 851, 1], [412, 915, 1], [320, 568, 1], [320, 640, 1.3], [360, 640, 2], [412, 915, 2], [393, 851, 0.85], [412, 915, 0.85], [432, 960, 0.9]])
+      for (const contact of [false, true]) RUNS.push({ w, h, k, contact });
+    const one = async ({ w, h, k, contact }) => {
+      const storage = { 'ac-settings': { onboarded: true, ...(contact ? { contactName: 'Sam', contactPhone: '416-555-0199' } : {}) } };
+      const c = await C.openScene(browser, { id: 'g', w, h, text: k }, { seed: { storage } });
+      await c.page.addInitScript(AF.init, AF.css);
+      await c.page.addInitScript(GLYPHS);
+      const page = c.page, where = `${w}x${h} ${Math.round(k * 100)}%${contact ? ', with a contact' : ''}`;
+      try {
+        await page.goto(URL);
+        await page.locator('.nav').waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        await page.locator('.sos-fab').click();
+        await page.waitForTimeout(HELP_READY);
+        await page.locator('.sos-overlay .sos-help-btn').click();
+        await page.getByText("You don't have to do this alone").waitFor();
+        await page.waitForTimeout(400);
+        const first = await look(page, null);
+        if (w === 360 && h === 640 && k === 1 && !contact) await page.screenshot({ path: `${OUT}/s15-get-help-more-360-100.png` });
+        const seen = [{ at: 'as it opens', ...first }];
+        for (let y = 23; y < first.max + 23; y += 23) seen.push({ at: `scrolled to ${Math.min(y, first.max)}`, ...await look(page, Math.min(y, first.max)) });
+        if (first.cue) shown++; else none++;
+        for (const m of seen) {
+          looks++;
+          const want = !m.atEnd && (m.cut.length > 0 || m.lines.length > 0);
+          if (m.cue !== want) wrong.push(`${where}, ${m.at}: the line ${m.cue}, but ${m.atEnd ? 'at the end' : `below: ${JSON.stringify([...m.cut, m.lines])}`}`);
+          if (m.cue !== m.arrow) wrong.push(`${where}, ${m.at}: the line ${m.cue}, the arrow ${m.arrow}`);
+          if (m.cue && m.contrast < 3) wrong.push(`${where}, ${m.at}: the line is ${m.contrast}:1 on the page`);
+          if (m.on) wrong.push(`${where}, ${m.at}: the arrow is on '${m.on}'`);
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    for (let i = 0; i < RUNS.length; i += 6) await Promise.all(RUNS.slice(i, i + 6).map(one));
+    check(`'Get help' says its list goes on below: the line along the 988 footer's top (3:1) with its down arrow on no letter while a card, a button or a line is not whole above the footer, and only then, gone at the end of the scroll (${RUNS.length} phones and text sizes, with a contact and without, ${looks} looks)`,
+      wrong.length === 0 && shown >= 12 && none >= 4, `shown as it opens on ${shown}, not on ${none}; ${wrong.slice(0, 8).join('; ')}`);
   }
 
   // ── The trusted contact as saved, straight to 'Get help' without opening Settings, then in

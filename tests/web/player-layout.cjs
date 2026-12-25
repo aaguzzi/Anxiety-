@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 // fade over the row it cuts, with a down arrow in the right-hand margin; the finish and voice-error
 // screens at 200% say they go on below, and hold Finish and Play again at the bottom once their words
 // have ended; and once the listener has scrolled down to the background sounds, they stay where they
-// are on the screen from line to line.
+// are on the screen from line to line, also when only nudged there and the next line is shorter.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const URL = process.env.APP_URL || 'http://localhost:4173/';
@@ -663,6 +663,100 @@ const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
     }
     check("gone on down to the background sounds by hand (to the end, and part way), they stay where they are on the screen from line to line, within 1px (whole in the words' area when scrolled to the end), and a tap where Ocean was 250ms after the line changes takes Ocean: 360x640 and 412x915 at 200%, 320x640 at 130%, 360x640 at 100%, 393x851 and 432x960 at 85%, in Android's fonts",
       wrong.length === 0 && held >= 100 && scrolled >= 8, `${scrolled} scrolled to the sounds, ${held} line changes held, ${moved} moved; ${wrong.slice(0, 4).join(' | ')}`);
+  }
+
+  // ── Only nudged down to the background sounds (round 15: a finger drag of 45-60px while the first
+  //    line plays, which the words follow by 30-45px past the touch slop, enough to bring the lower
+  //    rows in view; the next, shorter line could not scroll the words back that far, so the sounds
+  //    jumped up 19-108px and a tap aimed at Ocean turned on 'Singing bowls'). At the phone's own
+  //    pace (3.5s a line and its real pauses, the clock running), with real CDP touch drags of 45 and
+  //    60px during line 0: every sound stays where it was after the drag, within 1px, those whole in
+  //    the words' area staying whole, through at least 5 line changes; and a CDP tap where Ocean was
+  //    (its middle in view), 250ms after the next line change, turns Ocean on. 'Panic, Right Now' and 'Body Scan' at
+  //    412x915 and 393x851 200%, 360x780 170% and 150%, 320x640 130%, in Android's fonts.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    let runs = 0, nudged = 0, changes = 0, taps = 0;
+    const look = page => page.evaluate(() => {
+      const body = document.querySelector('.player-body');
+      if (!body) return null;
+      const v = body.getBoundingClientRect();
+      return { scrollTop: body.scrollTop, line: window.__phone.session ? window.__phone.session.index : -1,
+        chips: [...body.querySelectorAll('.player-sounds .chip')].map(c => { const r = c.getBoundingClientRect(); return { name: c.textContent, top: r.top, inside: r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, reached: (r.top + r.bottom) / 2 < v.bottom - 4, on: c.getAttribute('aria-pressed') === 'true' }; }) };
+    });
+    const jobs = [];
+    for (const [w, h, k] of [[412, 915, 2], [393, 851, 2], [360, 780, 1.7], [360, 780, 1.5], [320, 640, 1.3]])
+      for (const med of ['Panic, Right Now', 'Body Scan']) for (const dy of [45, 60]) jobs.push({ w, h, k, med, dy });
+    const one = async ({ w, h, k, med, dy }) => {
+      const c = await C.openScene(browser, { id: 'p', w, h, text: k }, {});
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x${h} ${Math.round(k * 100)}%, '${med}', a ${dy}px drag`;
+      try {
+        const cdp = await c.context.newCDPSession(page);
+        const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, radiusX: 12, radiusY: 12 }] });
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tab('Meditate');
+        await s.phone(() => { window.__phone.config.lineMs = 3500; window.__phone.config.gapScale = 1; });
+        await page.locator('.saved-med-main', { hasText: med }).first().evaluate(b => { b.scrollIntoView({ block: 'center' }); b.click(); });
+        await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+        await page.waitForTimeout(600);
+        runs++;
+        // A finger drag up over the words, during the first line.
+        const box = await page.locator('.player-body').boundingBox();
+        const x = w / 2 - 40, y0 = box.y + box.height * 0.6;
+        await touch('touchStart', x, y0);
+        for (let i = 1; i <= 12; i++) { await touch('touchMove', x, y0 - dy * i / 12); await page.waitForTimeout(16); }
+        await page.waitForTimeout(80);
+        await touch('touchEnd');
+        await page.waitForTimeout(250);
+        const first = await look(page);
+        if (first.line !== 0) throw new Error(`the first line had already gone by the end of the drag (line ${first.line})`);
+        if (first.scrollTop < 1) throw new Error('the drag did not scroll the words (what this checks)');
+        nudged++;
+        const ocean = first.chips.find(ch => ch.name === 'Ocean');
+        if (!ocean.reached) throw new Error('Ocean not to be tapped after the drag (what this checks)');
+        // Every 100ms through 5 line changes.
+        let line = first.line, seen = 0, worst = null;
+        const end = Date.now() + 60000;
+        while (seen < 5 && Date.now() < end) {
+          await page.waitForTimeout(100);
+          const now = await look(page);
+          if (!now) throw new Error('the player went');
+          for (const [j, ch] of now.chips.entries()) {
+            const d = ch.top - first.chips[j].top;
+            if ((Math.abs(d) > 1 || (first.chips[j].inside && !ch.inside)) && !worst) worst = `line ${now.line + 1}: '${ch.name}' moved ${Math.round(d)}px${ch.inside ? '' : ", out of the words' area"}`;
+          }
+          if (now.line !== line) { seen++; changes++; line = now.line; }
+        }
+        if (seen < 5) wrong.push(`${where}: only ${seen} line changes seen`);
+        if (worst) wrong.push(`${where}, ${worst}`);
+        // A tap where Ocean was, 250ms after the next line change.
+        await s.until(l => window.__phone.session.index !== l, line, 20000);
+        await page.waitForTimeout(250);
+        await touch('touchStart', ocean.x, ocean.y);
+        await page.waitForTimeout(70);
+        await touch('touchEnd');
+        await page.waitForTimeout(300);
+        const after = await look(page);
+        const on = after.chips.filter(ch => ch.on).map(ch => ch.name);
+        const was = first.chips.filter(ch => ch.on).map(ch => ch.name);
+        taps++;
+        if (!on.includes('Ocean') || on.length !== was.length + 1) wrong.push(`${where}: a tap where Ocean was, 250ms after a line change, left on ${JSON.stringify(on)} (before: ${JSON.stringify(was)})`);
+        if (w === 412 && med === 'Panic, Right Now' && dy === 45) await page.screenshot({ path: `${OUT}/p15-sounds-nudged-412-200.png` });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 5 }, async () => { while (next < jobs.length) await one(jobs[next++]); }));
+    check("nudged down to the background sounds by a finger drag of 45-60px during the first line, at the phone's own pace: every sound stays where it was, within 1px, through 5 line changes, and a tap where Ocean was 250ms after a line change turns Ocean on ('Panic, Right Now' and 'Body Scan' at 412x915 and 393x851 200%, 360x780 170% and 150%, 320x640 130%, in Android's fonts)",
+      wrong.length === 0 && nudged === jobs.length && changes >= 5 * jobs.length && taps === jobs.length, `${runs} runs, ${nudged} nudged, ${changes} line changes, ${taps} taps; ${wrong.slice(0, 4).join(' | ')}`);
   }
 
   // ── The finish and voice-error screens at 200% on 360x640: Finish (or 'Choose another voice') is

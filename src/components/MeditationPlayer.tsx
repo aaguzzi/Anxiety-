@@ -111,6 +111,9 @@ export default function MeditationPlayer({
   // Empty room added below the words (after the sounds) for the line on screen, so that the words can
   // stay clear of the title where they would otherwise not reach far enough down (see placeWords).
   const padRef = useRef(0);
+  // Empty room added above the sounds (under the words) for the line on screen, so that the sounds can
+  // stay where the listener found them when the words above them are shorter than that place needs.
+  const liftRef = useRef(0);
   // Reaching the end counts once per opening.
   const countedRef = useRef(false);
 
@@ -516,8 +519,10 @@ export default function MeditationPlayer({
    * the bottom of the area fades. When the listener scrolls the words, they are left where the
    * listener put them until the next line, which again opens at its start, unless they have gone on
    * down to the sounds: then the sounds stay where they are on the screen from line to line (the
-   * words scrolled by as much as the new line moves them, with empty room after them where they
-   * would otherwise not reach), so a finger on its way to one does not find the words there instead.
+   * words scrolled by as much as the new line moves them, with empty room after the sounds where the
+   * words would otherwise not reach that far down, and empty room above the sounds, under the words,
+   * where a shorter line would need them scrolled back past their top), so a finger on its way to one
+   * does not find the words, or another sound, there instead.
    */
   function placeWords() {
     const body = bodyRef.current, caption = captionRef.current;
@@ -534,10 +539,15 @@ export default function MeditationPlayer({
     // can need the words scrolled on a small screen at large text.
     const afterPreparing = fresh && !busy && placedRef.current.startsWith('busy');
     placedRef.current = line;
-    // Each line starts without the room the last one may have needed below the words.
+    // Each line starts without the room the last one may have needed below the words (or above the
+    // sounds).
     if (fresh && padRef.current) {
       padRef.current = 0;
       body.style.paddingBottom = '';
+    }
+    if (fresh && liftRef.current) {
+      liftRef.current = 0;
+      soundsRef.current?.style.removeProperty('--lift');
     }
     // Where the words are now: after a line shorter than the last, the phone has already scrolled
     // them back as far as the shorter words need, which can be to a place inside the title.
@@ -552,9 +562,17 @@ export default function MeditationPlayer({
       // At the sounds: the words go up or down by as much as the new line moves the sounds. (Where the
       // words below do not reach far enough down for that, empty room after the sounds; the words'
       // own spare room, which the sounds sit under where everything fits, gives way to it first, so
-      // the sounds' place is taken again from it.)
+      // the sounds' place is taken again from it. Where the new line is shorter than the last by more
+      // than the words are scrolled, they cannot go back far enough: empty room above the sounds, as
+      // much as is short, keeps the sounds where they were.)
       const at = soundsAtRef.current;
       let to = top + soundsTop(body, sounds) - at;
+      // (The words' spare room, where everything fits, takes the first of it: so again until done.)
+      for (let i = 0; i < 3 && to < -0.5; i++) {
+        liftRef.current += Math.ceil(-to);
+        sounds.style.setProperty('--lift', `${liftRef.current}px`);
+        to = top + soundsTop(body, sounds) - at;
+      }
       const max = body.scrollHeight - room;
       if (to > max + 0.5) {
         padRef.current += Math.ceil(to - max);
@@ -674,6 +692,7 @@ export default function MeditationPlayer({
       soundsAtRef.current = null;
       placedRef.current = '';
       padRef.current = 0;
+      liftRef.current = 0;
     };
   }, [ended]);
 
