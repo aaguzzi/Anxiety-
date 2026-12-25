@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Settings } from '../types';
 import { applyReminder, remindersSupported, ReminderResult } from '../lib/reminders';
 import { formatTime12 } from '../lib/dates';
@@ -61,6 +61,32 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
   // The warning and 'Keep only …' give way to the one line of 'Will dial', and what is below comes up
   // under the finger (Crisis support's 'Call 988'): a quick second tap there is not taken.
   const tapHold = useTapHold();
+  // The keyboard is up while the number is typed or pasted, and the warning comes under the field:
+  // when it first shows (it did not before this change), its first line is brought into view above
+  // the keyboard, by as little as that takes, the field's top kept under the top bar. Not the rest of
+  // it nor 'Keep only …' (at large text they can't be in view with the field): they are there once the
+  // keyboard is put away. Later changes, while it shows, move nothing.
+  const warned = !!dial && !dial.ok;
+  const warnRef = useRef<HTMLParagraphElement>(null);
+  const wasWarned = useRef(warned);
+  useLayoutEffect(() => {
+    const before = wasWarned.current;
+    wasWarned.current = warned;
+    const field = phoneRef.current, warn = warnRef.current;
+    if (!warned || before || !field || !warn || document.activeElement !== field) return;
+    const scroller = field.closest<HTMLElement>('.settings-scroll');
+    if (!scroller) return;
+    const lines = document.createRange();
+    lines.selectNodeContents(warn);
+    const first = lines.getClientRects()[0];
+    if (!first) return;
+    const vv = window.visualViewport;
+    const view = scroller.getBoundingClientRect();
+    const bottom = Math.min(view.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight);
+    const need = first.bottom + 4 - bottom; // with a little of the warning's own padding under it
+    const room = field.getBoundingClientRect().top - view.top; // the field's top stays under the top bar
+    if (need > 0 && room > 0) scroller.scrollTop += Math.min(need, room);
+  }, [warned]);
 
   return (
     <div className="exercise-overlay">
@@ -72,7 +98,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
             </svg>
           </button>
         </div>
-        <div className="exercise-scroll" {...tapHold.hold}>
+        <div className="exercise-scroll settings-scroll" {...tapHold.hold}>
           <div className="exercise-title mb-6">Settings</div>
 
           <div className="settings-section">
@@ -148,7 +174,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
               )}
               {/* Anything but one phone number is not dialled: say what to change, plainly, and offer the
                   number found, in full, to keep (never a part to delete). */}
-              {dial && !dial.ok && <p id="contact-warn" className="contact-warn">{dialProblem(settings.contactPhone)}</p>}
+              {dial && !dial.ok && <p id="contact-warn" ref={warnRef} className="contact-warn">{dialProblem(settings.contactPhone)}</p>}
               {dial && !dial.ok && keep.length > 0 && (
                 <div className="contact-keep">
                   {keep.map(k => (

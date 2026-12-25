@@ -146,14 +146,17 @@ html, body, #root {
 
 .nav-tab {
   /* At large text (see the @container rule below for other sizes): sized from the label, with the
-     spare width shared out evenly, so the labels keep even gaps instead of running into each other.
-     Only when even that does not fit does 'Check-In' break at its hyphen. */
+     spare width shared out evenly, so the labels keep even gaps instead of running into each other,
+     and at least 3px beside each, so 6px between them and 3px from the screen's edges. Where even
+     that does not fit (about 320-340 wide at 190-200% text, by the font), the tabs narrow alike and
+     the labels are drawn smaller to fit (.nav-label). */
   flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 6px 0;
+  padding: 6px 3px;
   text-align: center;
   line-height: 1.2;
   background: none;
@@ -171,7 +174,16 @@ html, body, #root {
    336px at 150% and 448px at 200%. Past that (large text), the tabs are sized from their labels as
    above. A WebView without container queries (before Chrome 105) keeps the label-sized tabs. */
 @container (min-width: 14em) {
-  .nav-tab { flex: 1 1 0; min-width: max-content; }
+  .nav-tab { flex: 1 1 0; min-width: max-content; padding-inline: 0; }
+}
+
+/* A label is one line ('Check-In' never takes a second, which would make the bar taller), drawn
+   smaller where four of them do not fit with their gaps (--nav-fit, from Navigation): a transform,
+   which the phone's text size does not undo, from the top, so it stays just under its icon. */
+.nav-label {
+  white-space: nowrap;
+  transform: scale(var(--nav-fit, 1));
+  transform-origin: 50% 0;
 }
 
 .nav-tab.active { color: var(--cat-defusion-ink); }
@@ -599,6 +611,16 @@ html, body, #root {
   transform: translate(-50%, -50%) scale(var(--count-fit, 1));
   margin: 0;
   pointer-events: none;
+}
+/* In the Toolbox the count in the ring is sized to the ring at rest, not the circle (ringRoom), so
+   the circle's 2px edge would run through the digit's strokes while the circle is small: a halo
+   round them (a 1px outline and a soft glow) in the circle's fill as it shows on the page (its colour
+   at 35%, 0x59, over the page) breaks the edge where it meets them, and is not seen over the fill.
+   The count keeps its size. Not in SOS, where the count is inside the edge. */
+.breathing-stage > .breathing-count-halo {
+  --count-halo: color-mix(in srgb, var(--circle-color) 34.9%, var(--bg));
+  text-shadow: 1px 0 var(--count-halo), -1px 0 var(--count-halo), 0 1px var(--count-halo), 0 -1px var(--count-halo),
+    0 0 2px var(--count-halo), 0 0 4px var(--count-halo);
 }
 /* What waits unseen is measured in place, inside the scene. */
 .breathing-scene { position: relative; }
@@ -2156,6 +2178,11 @@ html, body, #root {
    field is not one phone number, what to change. Both wrap inside the card at any width and text
    size, a long run of digits too. */
 .contact-dial { overflow-wrap: anywhere; }
+/* When the keyboard opens, the phone scrolls the field being typed in into view: as on the tabs
+   (.screen), this leaves the room just below it in view too, where what SOS will dial, or what to
+   change, shows as the number is typed. At most 45% of the screen, so the field still fits above it
+   on a short screen at large text. */
+.settings-scroll { scroll-padding-bottom: min(calc(65px + 1.5em), 45%); }
 .contact-warn {
   margin-top: 8px;
   padding: 8px 12px;

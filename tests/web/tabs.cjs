@@ -45,7 +45,9 @@ const fs = require('fs');
 //   line keeping one height, so the chips and the list never move under the finger as a filter is
 //   tapped at large text; Meditate's 'Anything to include or leave out?' wraps and grows, its example
 //   and a long note whole at 100-200% text on 320-412 wide phones;
-// - the tab bar: four equal tabs at normal and 130% text;
+// - the tab bar: four equal tabs at normal and 130% text; at 320-360 wide and 100-200% text its labels
+//   6px or more apart, inside their tabs, on one line, drawn smaller only where four do not fit (by
+//   just that), and a tap on each going to its tab;
 // - Check-in history: by month, with a summary, 60 at a time; at 200% the part that stays at the top
 //   is one short line; 'Go to a month' reaches an older month at once, and once the picker has
 //   scrolled away, the same in the top bar brings it back; after the last 'Show older check-ins'
@@ -1747,6 +1749,67 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     check(`${w} wide, ${k * 100}% text: the four tabs are equal and their icons evenly spaced`,
       Math.max(...m.map(t => t.w)) - Math.min(...m.map(t => t.w)) <= 1 && Math.max(...spacing) - Math.min(...spacing) <= 1, { widths: m.map(t => t.w), spacing });
     await page.close();
+  }
+
+  // ── The tab bar's labels at large text, in Android's fonts and the test browser's, at 320, 340 and
+  //    360 wide and 100-200% text (the layout capture's text size): 6px or more between neighbours as
+  //    drawn, each inside its own tab and the screen, on one line ('Check-In' not broken at its
+  //    hyphen), drawn smaller only where the four with 6px between them would not fit, and then by
+  //    just that, all alike; and at 190-200% a real tap on each label goes to its tab.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    let n = 0, smaller = 0;
+    for (const android of [true, false]) for (const w of [320, 340, 360]) for (const text of [1, 1.3, 1.7, 1.9, 2]) {
+      const c = await C.openScene(browser, { id: 'n', w, h: 640, text }, { seed: { storage: { 'ac-settings': { onboarded: true } } } });
+      if (android) await c.page.addInitScript(AF.init, AF.css);
+      const page = c.page;
+      const where = `${w} wide, ${Math.round(text * 100)}%, ${android ? "Android's fonts" : 'test fonts'}`;
+      try {
+        await C.sceneApi(c).load();
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(100);
+        const m = await page.evaluate(() => [...document.querySelectorAll('.nav-tab')].map(t => {
+          const label = t.querySelector('.nav-label'), r = document.createRange();
+          r.selectNodeContents(label);
+          const ink = r.getBoundingClientRect(), tab = t.getBoundingClientRect();
+          const tf = getComputedStyle(label).transform, scale = tf.startsWith('matrix(') ? parseFloat(tf.slice(7)) : 1;
+          return { name: label.textContent, left: ink.left, right: ink.right, tabLeft: tab.left, tabRight: tab.right, scale, natural: ink.width / scale,
+            lines: new Set([...r.getClientRects()].map(x => Math.round(x.top))).size, x: (ink.left + ink.right) / 2, y: (ink.top + ink.bottom) / 2 };
+        }));
+        const gaps = m.slice(1).map((l, i) => +(l.left - m[i].right).toFixed(1));
+        const scales = m.map(l => l.scale);
+        // Where the four as laid out, with 6px between them and 3px at the screen's edges, are wider than the bar.
+        const need = m.reduce((s, l) => s + l.natural, 0) + 4 * 6;
+        const fitted = scales[0] < 1;
+        if (fitted) smaller++;
+        const fails = [];
+        if (gaps.some(g => g < 5.9)) fails.push('gaps');
+        if (m.some(l => l.left < l.tabLeft - 0.5 || l.right > l.tabRight + 0.5)) fails.push('outside its tab');
+        if (m[0].left < 0 || m[3].right > w) fails.push('outside the screen');
+        if (m.some(l => l.lines !== 1)) fails.push('two lines');
+        if (scales.some(s => s !== scales[0])) fails.push('not alike');
+        if (fitted !== need > w + 0.5) fails.push(fitted ? 'smaller where it fits' : 'not smaller where it does not fit');
+        if (fitted && Math.max(...gaps) > 7.5) fails.push('smaller than it needs');
+        // At 190-200% (where they may be drawn smaller), a tap on each label, then the next, a moment apart.
+        for (const l of text >= 1.9 ? [...m.slice(1), m[0]] : []) {
+          await page.touchscreen.tap(l.x, l.y);
+          await page.waitForTimeout(500);
+          const active = await page.evaluate(() => document.querySelector('.nav-tab.active')?.textContent.trim());
+          if (active !== l.name) fails.push(`a tap on ${l.name} went to ${active}`);
+        }
+        n++;
+        if (fails.length) wrong.push(`${where}: ${fails.join(', ')} ${JSON.stringify({ gaps, scales, edges: [+m[0].left.toFixed(1), +(w - m[3].right).toFixed(1)], need: Math.round(need) })}`);
+        if (android && w === 320 && text === 2) await page.screenshot({ path: `${OUT}/t08-tab-bar-320-200.png` });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      } finally {
+        await c.context.close();
+      }
+    }
+    check(`The tab bar at 320, 340 and 360 wide and 100-200% text (${n} cases, in Android's fonts and the test browser's): its labels 6px or more apart, each inside its tab and the screen, on one line, drawn smaller (in ${smaller}) only where four do not fit with their gaps, alike and by just that, and at 190-200% a tap on each going to its tab`,
+      n === 30 && smaller > 0 && wrong.length === 0, wrong.join(' | '));
   }
 
   // ── Check-in history: by month, with a summary, 60 at a time

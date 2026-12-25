@@ -10,7 +10,8 @@ const path = require('path');
 // which digits are the number (two for two numbers; none where a digit would be left out, a group
 // may be the note's, or for keypad letters or hours): tapping it puts that number in the field,
 // 'Will dial' shows it and takes the focus, and Get help then calls it. All inside the card at 320 and 360 wide at 100%
-// and 200% text, a long number, two buttons and the longest message included. Also:
+// and 200% text, a long number, two buttons and the longest message included; with the keyboard up,
+// the warning's first line comes into view above it as a number with a note is pasted. Also:
 // every SOS step fits the screen at 200% text on a 320/360-wide phone (no sideways panning, the
 // breathing circle and 988 on the first screen, 'Get help' a full-size target apart from 'Skip', each
 // step's way on in full view above the one-line 988 footer, Next in one place from 5 to 1), the
@@ -1341,6 +1342,86 @@ const sosStep = page => page.evaluate(() => {
     await page.close();
   }
 
+  // ── Typing in Settings with the keyboard up. The stand-in for the keyboard: the field tapped (a real
+  //    touchscreen tap) where it is, the window then made 53% as high, the field brought into view as
+  //    Chrome does (centred if it is out of view); or the field left just above the keyboard, as a
+  //    phone that brings it only just into view does. Then '416 555 0199 mobile' is pasted. The
+  //    warning's first line is in view above the keyboard and the field's top is still under the top
+  //    bar; more typing then moves nothing. Also on a phone whose own scrolling leaves no room under the
+  //    field (the scroller's scroll-padding taken away): the app brings that line into view itself,
+  //    by just what it takes. At 360x640 at 100% and 200% text, the field tapped near the bottom, in
+  //    the middle and near the top of the screen, and just above the keyboard at 412x915 and 320x568
+  //    at 200%, in Android's fonts. ('Keep only …' is not asked for: at large text it can't be in view
+  //    with the field; it is there once the keyboard is put away.)
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    let n = 0;
+    const cases = [];
+    for (const [w, h, text] of [[360, 640, 1], [360, 640, 2]]) for (const at of ['bottom', 'middle', 'top', 'edge']) cases.push([w, h, text, at]);
+    for (const [w, h, text] of [[412, 915, 2], [320, 568, 2]]) cases.push([w, h, text, 'edge']);
+    for (const [w, h, text, at] of cases) for (const room of [true, false]) {
+      const c = await C.openScene(browser, { id: 'k', w, h, text }, { seed: { storage: { 'ac-settings': { onboarded: true, contactName: 'Mum' } } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const where = `${w}x${h}, ${text * 100}%, the field ${at === 'edge' ? 'just above the keyboard' : `tapped at the ${at}`}${room ? '' : ', no room left by the phone'}`;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        if (!room) await page.addStyleTag({ content: '.settings-scroll { scroll-padding-bottom: 0 !important; }' });
+        await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
+        await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+        await page.waitForTimeout(300);
+        await page.evaluate(at => {
+          const f = document.querySelector('input[aria-label="Phone number"]'), sc = f.closest('.exercise-scroll');
+          const r = f.getBoundingClientRect(), v = sc.getBoundingClientRect();
+          const want = at === 'bottom' ? v.bottom - 8 - r.height : at === 'top' ? v.top + 12 : (v.top + v.bottom - r.height) / 2;
+          sc.scrollTop += r.top - want;
+        }, at);
+        await page.waitForTimeout(100);
+        const box = await page.getByRole('textbox', { name: 'Phone number' }).boundingBox();
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+        await page.waitForTimeout(100);
+        await page.setViewportSize({ width: w, height: Math.round(h * 0.53) });
+        await page.waitForTimeout(200);
+        await page.evaluate(edge => {
+          const f = document.activeElement;
+          if (edge) f.closest('.exercise-scroll').scrollTop += f.getBoundingClientRect().bottom - (innerHeight - 2);
+          else f.scrollIntoViewIfNeeded(true);
+        }, at === 'edge');
+        await page.waitForTimeout(100);
+        const fieldAt = () => page.evaluate(() => document.querySelector('input[aria-label="Phone number"]').getBoundingClientRect().top);
+        const before = await fieldAt();
+        await page.keyboard.insertText('416 555 0199 mobile');
+        await page.waitForTimeout(200);
+        const m = await page.evaluate(() => {
+          const f = document.querySelector('input[aria-label="Phone number"]'), warn = document.querySelector('#contact-warn');
+          const r = document.createRange();
+          if (warn) r.selectNodeContents(warn);
+          const first = warn ? r.getClientRects()[0] : null;
+          return { focused: document.activeElement === f, value: f.value, field: Math.round(f.getBoundingClientRect().top * 10) / 10,
+            bar: Math.round(document.querySelector('.exercise-top-bar').getBoundingClientRect().bottom * 10) / 10,
+            line: first ? Math.round(first.bottom * 10) / 10 : null, view: Math.min(innerHeight, visualViewport.height), scroll: f.closest('.exercise-scroll').scrollTop };
+        });
+        await page.keyboard.insertText(', evenings');
+        await page.waitForTimeout(200);
+        const later = await page.evaluate(() => document.querySelector('.settings-scroll').scrollTop);
+        n++;
+        const moved = before - m.field;
+        if (!m.focused || m.value !== '416 555 0199 mobile' || m.line === null || m.line > m.view + 0.5 || m.field < m.bar - 0.5 || later !== m.scroll
+          || (!room && moved > 1 && m.line < m.view - 12)) wrong.push(`${where}: ${JSON.stringify({ ...m, moved: Math.round(moved), later })}`);
+        if (at === 'edge' && room && w === 360) await page.screenshot({ path: `${OUT}/s07-settings-keyboard-${text * 100}.png` });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      } finally {
+        await c.context.close();
+      }
+    }
+    check(`Settings with the keyboard up (${n} cases: 360x640 at 100% and 200%, the field tapped near the bottom, middle and top, or left just above the keyboard, also at 412x915 and 320x568 at 200%; with the phone leaving room under the field and without): pasting '416 555 0199 mobile' brings the warning's first line into view above the keyboard, by just what that takes where the app does it, the field's top still under the top bar, and more typing moves nothing`,
+      n === cases.length * 2 && wrong.length === 0, wrong.join(' | '));
+  }
+
   // ── The card at 320 and 360 wide, at 100% and 200% text: the longest message (letters, with the
   // keypad sentence), a note with the extension sentence, an extension that can't be read with a
   // button, two buttons, the longest button (19 digits without a space, then an extension), the hours
@@ -1823,10 +1904,10 @@ const sosStep = page => page.evaluate(() => {
       const nav = document.querySelector('.nav').getBoundingClientRect();
       const set = document.querySelector('.settings-btn').getBoundingClientRect();
       const hit = document.elementFromPoint((f.left + f.right) / 2, (f.top + f.bottom) / 2);
-      // Each tab label's own ink, from its text node.
+      // Each tab label's own ink, as drawn (smaller where four do not fit, see tabs.cjs).
       const labels = [...document.querySelectorAll('.nav-tab')].map(t => {
         const r = document.createRange();
-        r.selectNodeContents([...t.childNodes].find(n => n.nodeType === 3 && n.textContent.trim()));
+        r.selectNodeContents(t.querySelector('.nav-label'));
         const rects = [...r.getClientRects()];
         return { left: Math.min(...rects.map(x => x.left)), right: Math.max(...rects.map(x => x.right)), lines: rects.length };
       });
@@ -1836,10 +1917,10 @@ const sosStep = page => page.evaluate(() => {
     });
     if (k === 2 && w === 360) await page.screenshot({ path: `${OUT}/s03-home-${w}-200.png` });
     check(`${w} wide, ${k * 100}%: over the tabs SOS is the pill in the top-right corner, on top, with 'SOS' inside it and Settings just before it`, m.pill && m.onTop && m.fits && m.w >= 48 && m.toSettings >= 8 && m.settingsBelow, JSON.stringify(m));
-    // At 320 wide and 200% the four labels need nearly the whole width (in this machine's font; Android's
-    // Roboto is narrower): they must not run into each other. Where there is room, they keep a gap.
-    check(`${w} wide, ${k * 100}%: the tab labels ${w === 320 ? 'do not overlap' : 'keep apart'}`, m.gaps.every(g => g >= (w === 320 ? 0 : 6)), JSON.stringify(m));
-    if (w === 360) check(`360 wide, ${k * 100}%: each tab label stays on one line`, m.lines.every(n => n === 1), JSON.stringify(m.lines));
+    // At 320 wide and 200% the four labels are wider than the bar with their gaps (in this machine's
+    // font and in Android's): they are drawn smaller to keep apart, and 'Check-In' keeps to one line.
+    check(`${w} wide, ${k * 100}%: the tab labels keep apart, 6px or more`, m.gaps.every(g => g >= 6), JSON.stringify(m));
+    check(`${w} wide, ${k * 100}%: each tab label stays on one line`, m.lines.every(n => n === 1), JSON.stringify(m.lines));
     await page.close();
   }
 

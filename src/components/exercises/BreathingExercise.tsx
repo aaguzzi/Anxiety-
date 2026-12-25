@@ -526,8 +526,8 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
   const countdown = (inside: boolean) => (
     <div
       ref={inside ? ringCountRef : undefined}
-      className={`breathing-countdown${count > 0 ? '' : ' is-hidden'}`}
-      style={inside && countFit < 1 ? { '--count-fit': countFit } as React.CSSProperties : undefined}
+      className={`breathing-countdown${count > 0 ? '' : ' is-hidden'}${inside ? ' breathing-count-halo' : ''}`}
+      style={inside ? { '--circle-color': config.color, ...(countFit < 1 ? { '--count-fit': countFit } : {}) } as React.CSSProperties : undefined}
     >
       {Math.max(count, 0)}
     </div>
@@ -648,6 +648,8 @@ const SIGH_STEPS = [
 // What the breaths are, said just above Begin before it starts.
 const SIGH_READY = 'Two breaths in through your nose, then one long breath out.';
 const SIGH_PAUSED = 'Resume when you\'re ready. It starts again from the first inhale.';
+// The Sigh's green (Grounding's), for its circle, its ring and the halo of the count over them.
+const SIGH_COLOR = '#6B9E7A';
 // The circle at rest and breathed out, after the first inhale (about 80%), and full after the top-up,
 // so each of the two inhales visibly fills it.
 const SIGH_SIZES = [104, 128, 60];
@@ -782,7 +784,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
           style={{
             width: fit.ring(size),
             height: fit.ring(size),
-            color: '#6B9E7A',
+            color: SIGH_COLOR,
             transition,
           }}
         />
@@ -792,7 +794,7 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
           style={{
             width: fit.circle(size),
             height: fit.circle(size),
-            backgroundColor: '#6B9E7A59', // a soft fill (35%) inside a solid edge (3.98:1 on the page)
+            backgroundColor: SIGH_COLOR + '59', // a soft fill (35%) inside a solid edge (3.98:1 on the page)
             boxShadow: 'inset 0 0 0 2px #4E7F5C',
             transition,
           }}
@@ -804,8 +806,8 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
       {countInRing && (
         <div
           ref={ringCountRef}
-          className={`breathing-countdown${moving && count > 0 ? '' : ' is-hidden'}`}
-          style={countFit < 1 ? { '--count-fit': countFit } as React.CSSProperties : undefined}
+          className={`breathing-countdown${moving && count > 0 ? '' : ' is-hidden'}${autoStart ? '' : ' breathing-count-halo'}`}
+          style={{ ...(autoStart ? {} : { '--circle-color': SIGH_COLOR }), ...(countFit < 1 ? { '--count-fit': countFit } : {}) } as React.CSSProperties}
         >
           {Math.max(count, 0)}
         </div>
