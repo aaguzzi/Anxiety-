@@ -18,7 +18,7 @@ import Toolbox from './components/Toolbox';
 import ExerciseModal from './components/ExerciseModal';
 import SOSFlow from './components/SOSFlow';
 import { LONG_HOLD_MS, NEAR_PX, NO_TAP, SECOND_TAP_MS, STEP_AGAIN_MS, TapAt, tapTime } from './lib/taps';
-import SettingsView from './components/SettingsView';
+import SettingsView, { SettingsPlace } from './components/SettingsView';
 import HistoryView from './components/HistoryView';
 import WelcomeSheet from './components/WelcomeSheet';
 import Meditate from './components/Meditate';
@@ -60,8 +60,10 @@ export default function App() {
   const [activeMeditation, setActiveMeditation] = useState<Meditation | null>(null);
   const [writing, setWriting] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const [focusKey, setFocusKey] = useState(false);
-  // Voice & sounds can be opened from Settings; closing it goes back there.
-  const [voiceFromSettings, setVoiceFromSettings] = useState(false);
+  // Voice & sounds can be opened from Settings; closing it goes back there, to where Settings was
+  // (settingsReturn, taken by Settings as it opens again).
+  const [voiceFromSettings, setVoiceFromSettings] = useState<SettingsPlace | null>(null);
+  const settingsReturn = useRef<SettingsPlace | null>(null);
   // The meditation behind Voice & sounds has lines queued for the voice that a sample must not cancel.
   // Only the player knows; the other ways in (reachable under it by keyboard) assume there are.
   const [voiceKeepsQueue, setVoiceKeepsQueue] = useState(false);
@@ -152,8 +154,9 @@ export default function App() {
   }, [settings.sounds]);
 
   const closeVoice = useCallback(() => {
+    settingsReturn.current = voiceFromSettings;
     setOverlay(voiceFromSettings ? 'settings' : 'none');
-    setVoiceFromSettings(false);
+    setVoiceFromSettings(null);
   }, [voiceFromSettings]);
   const closeVoiceRef = useRef(closeVoice);
   closeVoiceRef.current = closeVoice;
@@ -191,7 +194,7 @@ export default function App() {
     if (!Capacitor.isNativePlatform()) return;
     const listener = LocalNotifications.addListener('localNotificationActionPerformed', () => {
       setOverlay('none');
-      setVoiceFromSettings(false);
+      setVoiceFromSettings(null);
       setActiveExercise(null);
       setActiveMeditation(null);
       setTab('home');
@@ -419,7 +422,7 @@ export default function App() {
           className={sosClass}
           onClick={() => {
             setActiveMeditation(null);
-            setVoiceFromSettings(false);
+            setVoiceFromSettings(null);
             setFocusKey(false);
             openSOS();
           }}
@@ -443,7 +446,8 @@ export default function App() {
           onDeleteAll={deleteAllData}
           focusKey={focusKey}
           update={update}
-          onOpenVoice={() => { setFocusKey(false); setVoiceFromSettings(true); setVoiceKeepsQueue(true); setOverlay('voice'); }}
+          onOpenVoice={place => { setFocusKey(false); setVoiceFromSettings(place); setVoiceKeepsQueue(true); setOverlay('voice'); }}
+          returnTo={settingsReturn}
           onClose={() => { setFocusKey(false); setOverlay('none'); }}
           backRef={settingsBack}
         />

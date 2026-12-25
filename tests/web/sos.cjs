@@ -62,6 +62,9 @@ const DIAL_SAYS = {
   other: "SOS can't call this yet: use only digits, spaces, dashes and brackets, with + at the start.",
   ext: "SOS can't call this yet: put the extension last, with nothing after it, like 416-555-0199 ext. 2041.",
   slash: "SOS can't call this yet: write the number with a space in place of the /.",
+  bracket: "SOS can't call this yet: a bracket is missing or extra. Check the ( and ) in the number.",
+  blank: "SOS can't call this yet: the extension has no digits. Add them at the end, or take the extension out.",
+  short: 'A phone number needs at least 3 digits.',
 };
 // A note (words, letters, other marks): one sentence, then how to write an extension where digits
 // end the field after a word or a mark, and how to type keypad letters where they may be the number's.
@@ -1226,6 +1229,14 @@ const sosStep = page => page.evaluate(() => {
     ['0412 345 678, 02 9876 5432', null, DIAL_SAYS.two, '0412 345 678'],
     ['0 61 51/12 34 56', null, DIAL_SAYS.slash, '0 61 51 12 34 56'],
     ['416 555 0199 647 555 0123', null, DIAL_SAYS.long],
+    // Round 14: a bracket missing or extra, an extension with no digits, one mark between the groups.
+    ['(416 555-0199', null, DIAL_SAYS.bracket, '(416) 555-0199'],
+    ['+1 (416) 555-0199)', null, DIAL_SAYS.bracket],
+    ['416-555-0199 ext.', null, DIAL_SAYS.blank, '416-555-0199 ext 2041'],
+    ['416 555 0199 #', null, DIAL_SAYS.blank],
+    ['+1\u00b7416\u00b7555\u00b70199', null, DIAL_SAYS.other],
+    ['(00) 49 6221/12345', 'tel:0049622112345', 'Will dial: (00) 49 6221/12345'],
+    ['(00-351) 912/345 678', 'tel:00351912345678', 'Will dial: (00-351) 912/345 678'],
     ['0470/12.34.56', 'tel:0470123456', 'Will dial: 0470/12.34.56'],
     ['0032 470/12.34.56', 'tel:0032470123456', 'Will dial: 0032 470/12.34.56'],
     ['0049 6221/12345', 'tel:0049622112345', 'Will dial: 0049 6221/12345'],
@@ -1272,7 +1283,7 @@ const sosStep = page => page.evaluate(() => {
       await page.getByRole('textbox', { name: 'Phone number' }).scrollIntoViewIfNeeded();
       const settingsNow = () => page.evaluate(() => {
         const d = document.querySelector('#contact-dial'), w = document.querySelector('#contact-warn');
-        const input = document.querySelector('input[aria-label="Phone number"]');
+        const input = document.querySelector('[aria-label="Phone number"]');
         const c = input.closest('.card').getBoundingClientRect();
         const inCard = e => { const r = e.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.bottom <= c.bottom + 0.5; };
         const card = input.closest('.card');
@@ -1319,19 +1330,21 @@ const sosStep = page => page.evaluate(() => {
   }
 
   // ── Typing in Settings: 'Will dial' and what to change follow the field as it changes, and so does
-  // what the field is read out with; the Name field is not touched.
+  // what the field is read out with; the Name field is not touched. (Round 14: '41', which more typing
+  // may still make one number, says nothing while it is typed, and what is wrong a second after.)
   {
     const page = await open(browser, 360, 640, errors);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
     const field = page.getByRole('textbox', { name: 'Phone number' });
     const seen = [];
-    for (const typed of ['416-555-0199 (Mon-Fri 9-5)', '416-555-0199 (Mon-Fri)', '12 Health', '41', '416-555-0199', '', '+1 (416) 555-0199 ext. 2041']) {
-      await field.fill(typed);
+    for (const [typed, wait] of [['416-555-0199 (Mon-Fri 9-5)', 0], ['416-555-0199 (Mon-Fri)', 0], ['12 Health', 0], ['41', 0], ['41', 1100], ['416-555-0199', 0], ['', 0], ['+1 (416) 555-0199 ext. 2041', 0]]) {
+      if (wait) await page.waitForTimeout(wait);
+      else await field.fill(typed);
       seen.push(await page.evaluate(() => ({
         dial: document.querySelector('#contact-dial')?.textContent.trim() ?? null, warn: document.querySelector('#contact-warn')?.textContent ?? null,
-        buttons: [...document.querySelector('input[aria-label="Phone number"]').closest('.card').querySelectorAll('button')].map(b => b.textContent),
-        describedBy: document.querySelector('input[aria-label="Phone number"]').getAttribute('aria-describedby'),
+        buttons: [...document.querySelector('[aria-label="Phone number"]').closest('.card').querySelectorAll('button')].map(b => b.textContent),
+        describedBy: document.querySelector('[aria-label="Phone number"]').getAttribute('aria-describedby'),
         name: document.querySelector('input[aria-label="Name"]').value,
       })));
     }
@@ -1339,14 +1352,168 @@ const sosStep = page => page.evaluate(() => {
       { dial: null, warn: noteSay(), describedBy: 'contact-warn' },
       { dial: null, warn: noteSay(), describedBy: 'contact-warn' },
       { dial: null, warn: noteSay(), describedBy: 'contact-warn' },
+      { dial: null, warn: null, describedBy: null },
       { dial: null, warn: 'A phone number needs at least 3 digits.', describedBy: 'contact-warn' },
       { dial: 'Will dial: 416-555-0199', warn: null, describedBy: 'contact-dial' },
       { dial: null, warn: null, describedBy: null },
       { dial: 'Will dial: +1 (416) 555-0199, then extension 2041', warn: null, describedBy: 'contact-dial' },
     ];
-    check("Settings: as the number is typed, 'Will dial' or what is wrong follows it, and the field is read out with whichever shows; no button comes up in the card ('416-555-0199 (Mon-Fri)' had 'Keep only 416-555-0199' in round 12); nothing changes the field but typing; the Name field stays as it was",
+    check("Settings: as the number is typed, 'Will dial' or what is wrong follows it ('41' saying nothing while it is typed, and that it needs 3 digits a second later), and the field is read out with whichever shows; no button comes up in the card ('416-555-0199 (Mon-Fri)' had 'Keep only 416-555-0199' in round 12); nothing changes the field but typing; the Name field stays as it was",
       seen.every((s, i) => s.dial === want[i].dial && s.warn === want[i].warn && s.buttons.length === 0 && s.describedBy === want[i].describedBy && s.name === 'Sam'), JSON.stringify(seen));
     await page.close();
+  }
+
+  // ── Round 14: typing a number a key at a time, Settings says nothing is wrong on the way where more
+  // typing may still make it one number (fewer than 3 digits, a '(' still open, an extension's mark or
+  // word waiting for its digits): not until a second goes by with no typing, or the field is left.
+  // What more typing can't mend ('416 555 0199 M…') shows at once. Enter puts the keyboard away, and
+  // a line break pasted in is a space.
+  {
+    const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Sam', contactPhone: '' } });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+    const field = page.getByRole('textbox', { name: 'Phone number' });
+    await field.scrollIntoViewIfNeeded();
+    // Each sentence of what is wrong as it comes up (or goes: null), with the field's value then.
+    await page.evaluate(() => {
+      window.__said = [];
+      let last = null;
+      new MutationObserver(() => {
+        const w = document.querySelector('#contact-warn'), say = w ? w.textContent : null;
+        if (say !== last) window.__said.push({ say, value: document.querySelector('[aria-label="Phone number"]').value });
+        last = say;
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    const now = () => page.evaluate(() => {
+      const f = document.querySelector('[aria-label="Phone number"]');
+      return { said: window.__said.splice(0), value: f.value, focused: document.activeElement === f, describedBy: f.getAttribute('aria-describedby'),
+        warn: document.querySelector('#contact-warn')?.textContent ?? null, dial: document.querySelector('#contact-dial')?.textContent.trim() ?? null };
+    });
+    const clear = async () => {
+      await field.click();
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.press('Backspace');
+      await page.waitForTimeout(1200);
+      await now();
+    };
+    const wrong = [];
+    for (const [typed, delay, dial] of [['(416) 555-0199', 150, 'Will dial: (416) 555-0199'], ['416-555-0199 ext 12', 150, 'Will dial: 416-555-0199, then extension 12'],
+      ['+44 (0)20 7946 0958', 400, 'Will dial: +44 20 7946 0958'], ['+1 (416) 555-0199, 2041', 150, 'Will dial: +1 (416) 555-0199, then extension 2041'],
+      ['0470/12.34.56', 150, 'Will dial: 0470/12.34.56'], ['(00) 49 6221/12345', 150, 'Will dial: (00) 49 6221/12345']]) {
+      await clear();
+      await page.keyboard.type(typed, { delay });
+      await page.waitForTimeout(1300);
+      const m = await now();
+      if (m.said.length || m.value !== typed || m.dial !== dial || !m.focused) wrong.push(`${typed} (a key every ${delay}ms): ${JSON.stringify(m)}`);
+    }
+    check("Settings, typing a number a key at a time ('(416) 555-0199', '416-555-0199 ext 12', '+44 (0)20 7946 0958' slowly, '+1 (416) 555-0199, 2041', '0470/12.34.56', '(00) 49 6221/12345'): nothing is said to be wrong on the way, and 'Will dial' shows it at the end, the focus in the field",
+      wrong.length === 0, wrong.join(' | '));
+    const held = [];
+    for (const [typed, say] of [['(416', DIAL_SAYS.bracket], ['416-555-0199 ext', DIAL_SAYS.blank], ['416-555-0199,', DIAL_SAYS.blank], ['41', DIAL_SAYS.short]]) {
+      await clear();
+      await page.keyboard.type(typed, { delay: 120 });
+      await page.waitForTimeout(500);
+      const soon = await now();
+      await page.waitForTimeout(700);
+      const later = await now();
+      if (soon.said.length || soon.warn !== null || later.warn !== say || later.describedBy !== 'contact-warn' || !later.focused) held.push(`${typed}: ${JSON.stringify({ soon, later })}`);
+    }
+    // Typing on from there: the sentence goes while more typing may still mend it, and the number shows.
+    await clear();
+    await page.keyboard.type('(416', { delay: 120 });
+    await page.waitForTimeout(1200);
+    await now();
+    await page.keyboard.type(') 555-0199', { delay: 120 });
+    await page.waitForTimeout(300);
+    const mended = await now();
+    if (mended.warn !== null || mended.dial !== 'Will dial: (416) 555-0199') held.push(`'(416' then ') 555-0199': ${JSON.stringify(mended)}`);
+    // Leaving the field says it at once.
+    await clear();
+    await page.keyboard.type('41', { delay: 120 });
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(150);
+    const left = await now();
+    if (left.warn !== DIAL_SAYS.short || left.focused) held.push(`'41' then Tab: ${JSON.stringify(left)}`);
+    check("Settings, typing: '(416', '416-555-0199 ext', '416-555-0199,' and '41' say nothing for half a second, and a second after the last key say what is wrong (a bracket missing, the extension's digits, 3 digits), read out with the field; typing ') 555-0199' after '(416' takes it away again and 'Will dial' shows the number; leaving the field with '41' in it says it at once",
+      held.length === 0, held.join(' | '));
+    await clear();
+    await page.keyboard.type('416 555 0199 Mum', { delay: 120 });
+    await page.waitForTimeout(200);
+    const note = await now();
+    check("Settings, typing '416 555 0199 Mum' a key at a time: what is wrong shows as soon as the 'M' is typed (more typing can't make it one number), not a second later",
+      note.said.length === 1 && note.said[0].say === noteSay() && note.said[0].value === '416 555 0199 M' && note.warn === noteSay(), JSON.stringify(note));
+    await clear();
+    await page.keyboard.insertText('416 555\n0199');
+    await page.waitForTimeout(100);
+    const pasted = await now();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    const entered = await now();
+    check("Settings: a line break pasted into the phone field is a space ('416 555 0199'), and Enter puts the keyboard away (the field is left, with no line break in it)",
+      pasted.value === '416 555 0199' && pasted.dial === 'Will dial: 416 555 0199' && !entered.focused && entered.value === '416 555 0199', JSON.stringify({ pasted, entered }));
+    await page.close();
+  }
+
+  // ── Round 14: the phone field shows all of what it holds, 1.15's saved notes too: a field that grows
+  // a line at a time (no part of the value scrolled out of sight sideways or below), still asking for
+  // the phone keypad, at 320, 360 and 412 wide and 100%, 130% and 200% text, in Android's fonts; the
+  // empty field as high as the Name field (44px at 100%).
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const VALUES = ['+44 20 7946 0958 (mobile, evenings)', '1-800-273-TALK ask for Dr Montgomery-Fitzgerald', '416 555 0199 mobile', '416-555-0199 ramal 2041',
+      '+1 (416) 555-0199 ext. 2041', '0011442079460958123,,20412041 Mum', 'Mum 416-555-0199, Dad 416-555-0200', '13 11 14 Lifeline (24/7, 365 days)', '06 12 34 56 78 Maman (soir)'];
+    const wrong = [];
+    let n = 0;
+    for (const [w, h] of [[320, 640], [360, 640], [412, 915]]) for (const text of [1, 1.3, 2]) {
+      const where = `${w}x${h} ${text * 100}%`;
+      const c = await C.openScene(browser, { id: 'f', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE, contactName: 'Sam', contactPhone: VALUES[0] } } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
+        await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+        await page.waitForTimeout(300);
+        const field = page.getByRole('textbox', { name: 'Phone number' });
+        const measure = () => page.evaluate(() => {
+          const f = document.querySelector('[aria-label="Phone number"]'), name = document.querySelector('input[aria-label="Name"]');
+          const card = f.closest('.card').getBoundingClientRect(), r = f.getBoundingClientRect();
+          return { tag: f.tagName, inputMode: f.inputMode, autocomplete: f.getAttribute('autocomplete'), enterKeyHint: f.enterKeyHint, maxLength: f.maxLength, value: f.value,
+            sideways: f.scrollWidth - f.clientWidth, below: f.scrollHeight - f.clientHeight, h: Math.round(r.height * 10) / 10, nameH: Math.round(name.getBoundingClientRect().height * 10) / 10,
+            inCard: r.left >= card.left - 0.5 && r.right <= card.right + 0.5, pageWider: document.documentElement.scrollWidth - innerWidth };
+        });
+        for (const v of VALUES) {
+          if (v !== VALUES[0]) {
+            await field.fill(v);
+            await page.keyboard.press('Tab');
+            await page.waitForTimeout(100);
+          }
+          const m = await measure();
+          n++;
+          if (m.tag !== 'TEXTAREA' || m.inputMode !== 'tel' || m.autocomplete !== 'tel' || m.enterKeyHint !== 'done' || m.maxLength !== 48 || m.value !== v
+            || m.sideways > 0 || m.below > 1 || !m.inCard || m.pageWider > 0) wrong.push(`${where} '${v}'${v === VALUES[0] ? ' (as saved)' : ''}: ${JSON.stringify(m)}`);
+        }
+        await field.fill('');
+        await page.keyboard.press('Tab');
+        await page.waitForTimeout(100);
+        const empty = await measure();
+        if (Math.abs(empty.h - empty.nameH) > 0.5 || (text === 1 && Math.round(empty.h) !== 44)) wrong.push(`${where} empty: ${JSON.stringify(empty)}`);
+        if (w === 360 && text === 2) {
+          await field.fill(VALUES[0]);
+          await page.keyboard.press('Tab');
+          await field.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: `${OUT}/s07-settings-field-whole-360-200.png` });
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      } finally {
+        await c.context.close();
+      }
+    }
+    check(`Settings' phone field shows all it holds (${n} values: 1.15's saved notes such as '+44 20 7946 0958 (mobile, evenings)', '1-800-273-TALK ask for Dr Montgomery-Fitzgerald', '416-555-0199 ramal 2041'; at 320, 360 and 412 wide, 100%, 130% and 200% text, Android's fonts): it grows a line at a time, nothing scrolled out of sight sideways or below, inside its card; it still asks for the phone keypad (inputmode tel, autocomplete tel, Enter 'done', 48 characters at most); empty, it is as high as the Name field, 44px at 100%`,
+      n === 81 && wrong.length === 0, wrong.join(' | '));
   }
 
   // ── Typing in Settings with the keyboard up. The stand-in for the keyboard: the field tapped (a real
@@ -1354,7 +1521,9 @@ const sosStep = page => page.evaluate(() => {
   //    Chrome does (centred if it is out of view); or the field left just above the keyboard, as a
   //    phone that brings it only just into view does. Then '416 555 0199 mobile' is pasted. The
   //    warning's first line is in view above the keyboard and the field's top is still under the top
-  //    bar; more typing then moves nothing. Also on a phone whose own scrolling leaves no room under the
+  //    bar; more typing then moves nothing (round 14: but where the field, which grows with what is in
+  //    it, takes a new line, the phone shows that line, the field's bottom staying where it was: the
+  //    screen moves up by just the new line, and the app adds nothing). Also on a phone whose own scrolling leaves no room under the
   //    field (the scroller's scroll-padding taken away): the app brings that line into view itself,
   //    by just what it takes. At 360x640 at 100% and 200% text, the field tapped near the bottom, in
   //    the middle and near the top of the screen, and just above the keyboard at 412x915 and 320x568
@@ -1381,7 +1550,7 @@ const sosStep = page => page.evaluate(() => {
         await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
         await page.waitForTimeout(300);
         await page.evaluate(at => {
-          const f = document.querySelector('input[aria-label="Phone number"]'), sc = f.closest('.exercise-scroll');
+          const f = document.querySelector('[aria-label="Phone number"]'), sc = f.closest('.exercise-scroll');
           const r = f.getBoundingClientRect(), v = sc.getBoundingClientRect();
           const want = at === 'bottom' ? v.bottom - 8 - r.height : at === 'top' ? v.top + 12 : (v.top + v.bottom - r.height) / 2;
           sc.scrollTop += r.top - want;
@@ -1398,26 +1567,34 @@ const sosStep = page => page.evaluate(() => {
           else f.scrollIntoViewIfNeeded(true);
         }, at === 'edge');
         await page.waitForTimeout(100);
-        const fieldAt = () => page.evaluate(() => document.querySelector('input[aria-label="Phone number"]').getBoundingClientRect().top);
+        const fieldAt = () => page.evaluate(() => document.querySelector('[aria-label="Phone number"]').getBoundingClientRect().top);
         const before = await fieldAt();
         await page.keyboard.insertText('416 555 0199 mobile');
         await page.waitForTimeout(200);
         const m = await page.evaluate(() => {
-          const f = document.querySelector('input[aria-label="Phone number"]'), warn = document.querySelector('#contact-warn');
+          const f = document.querySelector('[aria-label="Phone number"]'), warn = document.querySelector('#contact-warn');
           const r = document.createRange();
           if (warn) r.selectNodeContents(warn);
           const first = warn ? r.getClientRects()[0] : null;
           return { focused: document.activeElement === f, value: f.value, field: Math.round(f.getBoundingClientRect().top * 10) / 10,
+            height: f.getBoundingClientRect().height, fieldBottom: f.getBoundingClientRect().bottom,
             bar: Math.round(document.querySelector('.exercise-top-bar').getBoundingClientRect().bottom * 10) / 10,
             line: first ? Math.round(first.bottom * 10) / 10 : null, view: Math.min(innerHeight, visualViewport.height), scroll: f.closest('.exercise-scroll').scrollTop };
         });
         await page.keyboard.insertText(', evenings');
         await page.waitForTimeout(200);
-        const later = await page.evaluate(() => document.querySelector('.settings-scroll').scrollTop);
+        const after = await page.evaluate(() => {
+          const r = document.querySelector('[aria-label="Phone number"]').getBoundingClientRect();
+          return { scroll: document.querySelector('.settings-scroll').scrollTop, height: r.height, bottom: r.bottom };
+        });
+        const later = after.scroll, grew = after.height - m.height;
         n++;
         const moved = before - m.field;
-        if (!m.focused || m.value !== '416 555 0199 mobile' || m.line === null || m.line > m.view + 0.5 || m.field < m.bar - 0.5 || later !== m.scroll
-          || (!room && moved > 1 && m.line < m.view - 12)) wrong.push(`${where}: ${JSON.stringify({ ...m, moved: Math.round(moved), later })}`);
+        // More typing: nothing moves, or, where the field took a new line, the screen goes up by no more
+        // than that line, the field's bottom where it was.
+        const typedOn = later === m.scroll || (grew > 1 && later - m.scroll > 0 && later - m.scroll <= grew + 0.5 && Math.abs(after.bottom - m.fieldBottom) <= 1);
+        if (!m.focused || m.value !== '416 555 0199 mobile' || m.line === null || m.line > m.view + 0.5 || m.field < m.bar - 0.5 || !typedOn
+          || (!room && moved > 1 && m.line < m.view - 12)) wrong.push(`${where}: ${JSON.stringify({ ...m, moved: Math.round(moved), later, grew, after })}`);
         if (at === 'edge' && room && w === 360) await page.screenshot({ path: `${OUT}/s07-settings-keyboard-${text * 100}.png` });
       } catch (e) {
         wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
@@ -1425,7 +1602,7 @@ const sosStep = page => page.evaluate(() => {
         await c.context.close();
       }
     }
-    check(`Settings with the keyboard up (${n} cases: 360x640 at 100% and 200%, the field tapped near the bottom, middle and top, or left just above the keyboard, also at 412x915 and 320x568 at 200%; with the phone leaving room under the field and without): pasting '416 555 0199 mobile' brings the warning's first line into view above the keyboard, by just what that takes where the app does it, the field's top still under the top bar, and more typing moves nothing`,
+    check(`Settings with the keyboard up (${n} cases: 360x640 at 100% and 200%, the field tapped near the bottom, middle and top, or left just above the keyboard, also at 412x915 and 320x568 at 200%; with the phone leaving room under the field and without): pasting '416 555 0199 mobile' brings the warning's first line into view above the keyboard, by just what that takes where the app does it, the field's top still under the top bar, and more typing moves nothing (where the field takes a new line, just that line, its bottom staying put)`,
       n === cases.length * 2 && wrong.length === 0, wrong.join(' | '));
   }
 
@@ -1446,7 +1623,7 @@ const sosStep = page => page.evaluate(() => {
       await page.locator(kind === 'warn' ? '#contact-warn' : '#contact-dial').scrollIntoViewIfNeeded();
       const m = await page.evaluate(() => {
         const x = document.querySelector('#contact-warn') || document.querySelector('#contact-dial');
-        const input = document.querySelector('input[aria-label="Phone number"]');
+        const input = document.querySelector('[aria-label="Phone number"]');
         const card = input.closest('.card'), c = card.getBoundingClientRect(), cs = getComputedStyle(card);
         const box = { left: c.left + parseFloat(cs.paddingLeft), right: c.right - parseFloat(cs.paddingRight), bottom: c.bottom - parseFloat(cs.paddingBottom) };
         const r = x.getBoundingClientRect();

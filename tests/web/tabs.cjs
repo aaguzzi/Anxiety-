@@ -2033,6 +2033,120 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       wrong.length === 0 && taps >= 500 && erases === SIZES.length, wrong.slice(0, 6).join('; '));
   }
 
+  // ── Settings' daily reminder: the switch stays where it is when tapped (real touchscreen taps where
+  //    it first was: on, off, on), whatever the line under 'Recentering reminder' then says ('Reminder
+  //    set for 8:00 AM every day.', or, with notifications blocked, how to turn them on, the switch
+  //    staying off); its track on the title's first line. The Time row under it may move down: that is
+  //    the page's flow, not under the finger. At 320x640 130%, 360x640 100% and 200%, 412x915 200%, and
+  //    393-432 wide at 85% and 90%, Android's fonts.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    let n = 0;
+    for (const blocked of [false, true]) for (const [w, h, text] of [[320, 640, 1.3], [360, 640, 1], [360, 640, 2], [412, 915, 2], [393, 851, 0.85], [412, 915, 0.9], [432, 960, 0.85]]) {
+      const where = `${w}x${h} ${Math.round(text * 100)}%${blocked ? ', notifications blocked' : ''}`;
+      const seed = { storage: { 'ac-settings': { ...C.PHONE } } };
+      if (blocked) seed.replies = { 'LocalNotifications.checkPermissions': { data: { display: 'denied' } }, 'LocalNotifications.requestPermissions': { data: { display: 'denied' } } };
+      const c = await C.openScene(browser, { id: 'r', w, h, text }, { seed });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
+        await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+        await page.waitForTimeout(700);
+        const sw = page.getByRole('switch', { name: 'Daily reminder' });
+        const at = () => sw.evaluate(b => {
+          const r = b.getBoundingClientRect(), title = b.closest('.settings-row').querySelector('.settings-row-title');
+          // The title's first line: its top, and its line's height; the switch's track centred on it, or
+          // at its top where the switch is the taller.
+          const lh = parseFloat(getComputedStyle(title).lineHeight), t = title.getBoundingClientRect().top;
+          return { top: r.top, want: t + Math.max(0, (lh - r.height) / 2), on: b.getAttribute('aria-checked'),
+            status: b.closest('.settings-row').textContent.replace(/\s+/g, ' ').trim() };
+        });
+        const first = await at(), box = await sw.boundingBox(), seen = [first];
+        for (let k = 0; k < 3; k++) {
+          await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+          await page.waitForTimeout(500);
+          seen.push(await at());
+        }
+        n++;
+        const states = seen.map(x => x.on).join();
+        const moved = Math.max(...seen.map(x => Math.abs(x.top - first.top)));
+        const onLine = seen.every(x => Math.abs(x.top - x.want) <= 1);
+        const said = blocked ? /Notifications are blocked/.test(seen[1].status) : /Reminder set for 8:00 AM every day/.test(seen[1].status);
+        if (moved > 0.5 || !onLine || !said || states !== (blocked ? 'false,false,false,false' : 'false,true,false,true'))
+          wrong.push(`${where}: ${JSON.stringify({ states, moved: Math.round(moved * 10) / 10, onLine, said, tops: seen.map(x => Math.round(x.top * 10) / 10), status: seen[1].status.slice(0, 60) })}`);
+        if (blocked && w === 360 && text === 2) await page.screenshot({ path: `${OUT}/t-settings-reminder-blocked-360-200.png` });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      } finally {
+        for (const e of c.errors) errors.push(e);
+        await c.context.close();
+      }
+    }
+    check(`Settings' daily reminder (${n} sizes, notifications allowed and blocked; 320x640 130%, 360x640 100% and 200%, 412x915 200%, 393-432 wide at 85% and 90%, Android's fonts): tapped on, off and on where it first was, the switch does not move (within 0.5px), whatever the line under the title says; each tap takes (blocked: it stays off and says how to turn notifications on); its track on the title's first line`,
+      n === 14 && wrong.length === 0, wrong.join(' | '));
+  }
+
+  // ── Coming back to Settings from Voice & sounds (its back button, tapped or by the keyboard, or the
+  //    phone's Back): Settings is where it was (within 2px), with focus on 'Open Voice & sounds' (not
+  //    scrolled to for a finger). At 360x640 and 412x915 at 200%, 320x640 at 130% and 360x640 at 100%,
+  //    Android's fonts, the button 60% of the way down the screen.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    let n = 0;
+    for (const [w, h, text] of [[360, 640, 2], [412, 915, 2], [320, 640, 1.3], [360, 640, 1]]) for (const how of ['tap', 'keyboard', 'phone']) {
+      const where = `${w}x${h} ${Math.round(text * 100)}%, ${how === 'tap' ? 'its back button tapped' : how === 'keyboard' ? 'its back button by the keyboard' : "the phone's Back"}`;
+      const c = await C.openScene(browser, { id: 'v', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE } } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
+        await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+        await page.waitForTimeout(500);
+        const open = page.getByRole('button', { name: 'Open Voice & sounds' });
+        await open.evaluate(b => { const sc = b.closest('.settings-scroll'); sc.scrollTop += b.getBoundingClientRect().top - (sc.getBoundingClientRect().top + sc.clientHeight * 0.6); });
+        await page.waitForTimeout(150);
+        const place = () => page.evaluate(() => {
+          const sc = document.querySelector('.settings-scroll'), b = sc && [...sc.querySelectorAll('button')].find(x => x.textContent.trim() === 'Open Voice & sounds');
+          return sc && b ? { scroll: sc.scrollTop, top: b.getBoundingClientRect().top, focus: document.activeElement === b } : null;
+        });
+        const before = await place();
+        if (how === 'keyboard') {
+          await open.focus();
+          await page.keyboard.press('Enter');
+        } else await s.tap(open);
+        await page.locator('.voice-panel').waitFor();
+        await page.waitForTimeout(700);
+        if (how === 'phone') await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false }));
+        else if (how === 'keyboard') {
+          await page.locator('.voice-panel .back-btn').focus();
+          await page.keyboard.press('Enter');
+        } else await s.tap(page.locator('.voice-panel .back-btn'));
+        await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+        await page.waitForTimeout(400);
+        const after = await place();
+        n++;
+        if (!after || Math.abs(after.scroll - before.scroll) > 2 || Math.abs(after.top - before.top) > 2 || !after.focus)
+          wrong.push(`${where}: ${JSON.stringify({ before, after })}`);
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      } finally {
+        for (const e of c.errors) errors.push(e);
+        await c.context.close();
+      }
+    }
+    check(`Coming back to Settings from Voice & sounds (${n} ways and sizes: its back button tapped or by the keyboard, the phone's Back; 360x640 and 412x915 at 200%, 320x640 at 130%, 360x640 at 100%, Android's fonts): Settings is where it was, within 2px, with focus on 'Open Voice & sounds'`,
+      n === 12 && wrong.length === 0, wrong.join(' | '));
+  }
+
   // ── A quick second tap where the screen has just changed under the finger takes nothing (real
   //    touchscreen taps 150 and 400ms apart, at 360x640 100% and 412x915 200%, Android's fonts):
   //    - Meditate: Keep (the next meditation's play button or 'Show all' comes under it), Delete (the
@@ -2115,7 +2229,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         const b = page.getByRole('button', { name: 'Add API key' });
         await b.scrollIntoViewIfNeeded();
         return b;
-      }, m => m.overlays.join() === 'Settings' && m.focus !== 'INPUT'],
+      }, m => m.overlays.join() === 'Settings' && !/^(INPUT|TEXTAREA)\b/.test(m.focus)],
       ["an exercise's round close button", {}, async (s, page) => {
         await s.tab('Toolbox');
         await page.evaluate(() => { document.querySelector('.screen').scrollTop = 300; });

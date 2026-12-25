@@ -1,4 +1,4 @@
-import { KeyboardEvent, TextareaHTMLAttributes, useLayoutEffect, useRef } from 'react';
+import { KeyboardEvent, MutableRefObject, TextareaHTMLAttributes, useLayoutEffect, useRef } from 'react';
 
 // The browser sizes the field to what is in it (Chrome 123 and later); else it is done here.
 const SIZES_ITSELF = typeof CSS !== 'undefined' && !!CSS.supports?.('field-sizing', 'content');
@@ -8,6 +8,8 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChan
   onValue: (value: string) => void;
   /** What Enter does (the keyboard's Done or Next key); without it, Enter puts the keyboard away. */
   onEnter?: () => void;
+  /** The field itself, for whoever needs to measure or focus it. */
+  fieldRef?: MutableRefObject<HTMLTextAreaElement | null>;
 };
 
 /**
@@ -22,8 +24,9 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChan
  * the field it replaces (its own class: .label-input, .form-input and the like); .answer-field makes
  * it grow.
  */
-export default function AnswerField({ value, onValue, onEnter, onKeyDown, className, ...rest }: Props) {
-  const ref = useRef<HTMLTextAreaElement>(null);
+export default function AnswerField({ value, onValue, onEnter, onKeyDown, className, fieldRef, ...rest }: Props) {
+  const own = useRef<HTMLTextAreaElement | null>(null);
+  const ref = fieldRef ?? own;
   // What its height with nothing written was last measured for (width, font, placeholder, classes).
   const measured = useRef('');
 

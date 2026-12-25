@@ -16,9 +16,9 @@
 //   '(' and ')' anywhere between or around them. Brackets are matched, not nested, and hold only
 //   digits and those. One '/' between two digits, with at most 6 digits before it (a '(0)' not
 //   dialled and an exit code at the very start, '00' or '011' before a 1-9, bare or in brackets,
-//   aside: '0032 470/…', '(0049) 6221/…'), and 3 or more straight after it ('030/1234567', '+43
-//   664/1234567') or a group of 3 or more before it and 4 more digits after it ('0470/12.34.56',
-//   '089/12 34 56 78'); never '24/7'.
+//   aside: '0032 470/…', '(0049) 6221/…', '(00) 49 6221/…', '(00-351) 912/…'), and 3 or more
+//   straight after it ('030/1234567', '+43 664/1234567') or a group of 3 or more before it and 4
+//   more digits after it ('0470/12.34.56', '089/12 34 56 78'); never '24/7'.
 // - Every digit is dialled, in order, but for a '(0)' after '+' or '00' and the country code
 //   ('+44 (0)20 7946 0958' dials +442079460958): the trunk 0 written for people at home.
 // - At least 3 digits; at most 15 after '+', and 19 otherwise (room for an exit code: 00, 011, 0011).
@@ -34,9 +34,11 @@
 // extension. Anything else is not dialled, and dialProblem says in one sentence what is wrong. It
 // never names a part to delete, and nothing is put in the field's place: which digits are a note's
 // can't be told from the text, so the person edits the field, and 'Will dial' shows what it then
-// dials. tests/web/dial.cjs checks all of this.
+// dials. While it is typed, dialUnfinished says when more typing may still make it one number ('(416',
+// '416-555-0199 ex'), and Settings waits for a pause before saying what is wrong. tests/web/dial.cjs
+// checks all of this.
 
-export type Problem = 'note' | 'hours' | 'slash' | 'ext' | 'two' | 'long' | 'short' | 'other';
+export type Problem = 'bracket' | 'blank' | 'note' | 'hours' | 'slash' | 'ext' | 'two' | 'long' | 'short' | 'other';
 
 export type Reading =
   | {
@@ -100,6 +102,10 @@ const MARKS = new RegExp(String.raw`${WORD}(?=\d)`, 'giu');
 const LAST_MARK = new RegExp(String.raw`${WORD}${DIGITS}(?: *\))?$`, 'iuy');
 const COMMAS = new RegExp(String.raw`[,;]+ *(?:${WORD})?(?=\d)`, 'giu');
 const LAST_COMMA = new RegExp(String.raw`[,;]+ *(?:${WORD})?${DIGITS}$`, 'iuy');
+// An extension's mark at the end, with no digits after it: '416-555-0199,', '416-555-0199 ext.'; or,
+// as it is typed, the start of an extension word: 'e', 'ex', 'exte', 'ext n'.
+const BLANK = new RegExp(String.raw`(?:[,;]+ *(?:${WORD})?|${WORD})$`, 'iu');
+const TYPED = new RegExp(String.raw`(?:[,;]+ *)?(?:(?<!\p{L})e(?:x(?:t(?:e(?:n(?:s(?:i(?:on?)?)?)?)?)?)?)?|(?<!\p{L})ext(?:ension|n)?(?: *\.? *x)? *\.? *n)$`, 'iu');
 
 /** Reads the field: the number to dial, or why there is none. null when the field is empty. */
 export function readDial(raw: string): Reading | null {
@@ -186,10 +192,11 @@ function count(p: string): number {
 }
 /**
  * How many digits an exit code at the very start of p takes up, for the 6 before a '/': '00' or '011'
- * before a 1-9, bare or with the country's first digit in brackets ('0032 470/…', '(0049) 6221/…'; not
- * '(011) 4567/…', a number that starts 011).
+ * before a 1-9, bare or in brackets, with the country's first digit in them or after them, ' ', '-'
+ * or '.' between ('0032 470/…', '(0049) 6221/…', '(00) 49 6221/…', '(00-351) 912/…', '(011-49) 6221/…';
+ * not '(011) 4567/…', a number that starts 011).
  */
-const lead = (p: string) => ((/^0|^\( *0(?:0|11) *[1-9]/.test(p) && p.replace(/\D/g, '').match(/^(?:00|011)(?=[1-9])/)) || [''])[0].length;
+const lead = (p: string) => ((/^0|^\( *0[ .-]*(?:0|1[ .-]*1)[ .-]*[1-9]|^\( *0[ .-]*0 *\)[ .-]*[1-9]/.test(p) && p.replace(/\D/g, '').match(/^(?:00|011)(?=[1-9])/)) || [''])[0].length;
 /** The digits before a '/', as its 6 count them: but a '(0)' after '+' or '00', and an exit code. */
 const upTo = (p: string) => count(p) - lead(p);
 
@@ -209,8 +216,12 @@ function why(t: string, at: (a: number, b: number) => string): Why {
   if (kindOf === 'slash') return { problem: kindOf, group: '', keypad: false, extension: false };
   const { found, all } = candidates(t, mk);
   // (Marks and digits only, but a number among them: the rest is a note, '416 555 0199 (9:00)',
-  // '211 (8:00-20:00)', '988 24*7', not a mark inside the number, '416_555_0199', '*988'.)
-  const problem = kindOf === 'other' && (found.some(f => f.digits >= 7) || found.length && !all) ? 'note' : kindOf;
+  // '211 (8:00-20:00)', '988 24*7'; not a mark inside the number, '416_555_0199', '*988', nor one
+  // mark, the same each time, between every two groups of the number, which ends in 3 digits or
+  // more: '1_800_273_8255', '+1·416·555·0199', '+44 · 20 · 7946 · 0958'; not '1737*24*7'.)
+  const p = bodyOf(t), sep = /\d{3}$/.test(p) && p.match(/^\+?\d+( ?[^\d\s().,;:\/+-] ?)\d/u);
+  const marked = !!sep && p.split(sep[1]).every(g => /^\+?\d+$/.test(g));
+  const problem = kindOf === 'other' && (found.some(f => f.digits >= 7) || found.length && !all && !marked) ? 'note' : kindOf;
   return { problem, group: at(a, b), keypad: kindOf === 'note' && keys(t, mk), extension: problem === 'note' && extEnd(mk, found) };
 }
 
@@ -219,15 +230,36 @@ const looks = (p: string, i: number) => /^\d{3}/.test(p.slice(i + 1)) || /(?:\d-
 // A note's '/', with the rest of its group: '24/7', '7/24', '24/24', '365/24', '9/5', '(24/7', '24/7,'.
 const NOTE_SLASH = /^\(?(?:(?:24|7|365)\/(?:24|7|365)|\d\/\d)\)?[,;.]?$/;
 
+/** The number: all of the field but an extension at the end. */
+function bodyOf(t: string): string {
+  const end = t.match(EXT_END);
+  return end ? t.slice(0, end.index).replace(/[ .-]+$/, '') : t;
+}
+
+/** How many '(' are still open at the field's end; -1 when a ')' comes with none open. */
+function brackets(t: string): number {
+  let open = 0;
+  for (const c of t) if ((open += c === '(' ? 1 : c === ')' ? -1 : 0) < 0) break;
+  return open;
+}
+
+/** One number, and after it an extension's mark (BLANK) or the start of one (TYPED), and no digits after that. */
+function blank(t: string, mark: RegExp): boolean {
+  const m = t.match(mark), n = m && one(t.slice(0, m.index).replace(/[ .-]+$/, ''));
+  return !!n && !n.ext;
+}
+
 /** Why the field is not one number, the first of these that applies; for 'hours', where its group is. */
 function kind(t: string, mk: string): [Problem, number, number] {
+  // Brackets that do not pair up, the field one number without them: '(416 555-0199', '416) 555-0199'.
+  if (brackets(t) && one(t.replace(/[()]/g, ''))) return ['bracket', 0, 0];
+  // An extension's mark with no digits after it, after one number: '416-555-0199,', '416-555-0199 x'.
+  if (blank(t, BLANK)) return ['blank', 0, 0];
   // A note: letters, but for an extension word before its digits ('ext no. 2041', '0199 x22').
   if (/\p{L}/u.test(mk)) return ['note', 0, 0];
   // An extension word with something after it, or a second one.
   if ([...t.matchAll(MARKS)].some(m => (LAST_MARK.lastIndex = m.index!, !LAST_MARK.test(t)))) return ['ext', 0, 0];
-  // The number: all of the field but an extension at the end.
-  const end = t.match(EXT_END);
-  const body = end ? t.slice(0, end.index).replace(/[ .-]+$/, '') : t;
+  const body = bodyOf(t);
   // A '/' between two digits that the number can't hold: one inside it, after at most 6 digits
   // ('0 61 51/12 34 56', '06/20 123 4567': digits before and after it, or a 0 first), but not a
   // note's ('24/7', '9/5', '988 24/7 116 123').
@@ -379,6 +411,10 @@ export function dialProblem(raw: string): string {
   const r = readDial(raw);
   if (!r || r.ok) return '';
   switch (r.problem) {
+    case 'bracket':
+      return "SOS can't call this yet: a bracket is missing or extra. Check the ( and ) in the number.";
+    case 'blank':
+      return "SOS can't call this yet: the extension has no digits. Add them at the end, or take the extension out.";
     case 'note':
       return "SOS can't call this yet: keep only the phone number here. Notes such as opening hours can go in the Name field."
         + (r.extension ? " If it has an extension, write ext before the extension's digits." : '')
@@ -399,4 +435,17 @@ export function dialProblem(raw: string): string {
     default:
       return "SOS can't call this yet: use only digits, spaces, dashes and brackets, with + at the start.";
   }
+}
+
+/**
+ * The field is not one number yet, but more typing may make it one (Settings waits for a pause in the
+ * typing before it says what is wrong): fewer than 3 digits; a '(' still open ('(416'); a few more
+ * digits would make it one ('030/', '416-555-0199,', '416-555-0199 ext', '03ー'); or an extension word
+ * is being typed after one ('416-555-0199 ex', '416-555-0199 ext n').
+ */
+export function dialUnfinished(raw: string): boolean {
+  const r = readDial(raw);
+  if (!r || r.ok) return false;
+  const t = plain(normalise(raw));
+  return r.problem === 'short' || brackets(t) > 0 || !!readDial(raw + '0000')?.ok || blank(t, TYPED);
 }

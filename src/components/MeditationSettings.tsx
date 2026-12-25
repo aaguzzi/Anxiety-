@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { MouseEvent, useState } from 'react';
 import { Settings } from '../types';
 
 interface Props {
   settings: Settings;
   onChange: (update: (prev: Settings) => Settings) => void;
-  onOpenVoice: () => void;
+  onOpenVoice: (e: MouseEvent<HTMLButtonElement>) => void;
 }
 
 export default function MeditationSettings({ settings, onChange, onOpenVoice }: Props) {
@@ -19,7 +19,7 @@ export default function MeditationSettings({ settings, onChange, onOpenVoice }: 
           The voice, its pace and the background sounds have their own screen. It also opens from the Meditate tab
           and from any meditation while it plays.
         </p>
-        <button className="btn btn-outline w-full" onClick={onOpenVoice}>Open Voice &amp; sounds</button>
+        <button id="open-voice" className="btn btn-outline w-full" onClick={onOpenVoice}>Open Voice &amp; sounds</button>
       </div>
 
       <div className="section-label mt-6" id="custom-meditations">Custom meditations</div>

@@ -3,13 +3,22 @@ import { Settings } from '../types';
 import { applyReminder, remindersSupported, ReminderResult } from '../lib/reminders';
 import { formatTime12 } from '../lib/dates';
 import CrisisLines from './CrisisLines';
-import { dialProblem, readDial, showDial } from '../lib/phone';
+import { dialProblem, dialUnfinished, readDial, showDial } from '../lib/phone';
 import MeditationSettings from './MeditationSettings';
+import AnswerField from './exercises/AnswerField';
 import { AppUpdate } from '../lib/update';
 import { APP_VERSION_NAME } from '../version';
 import { LONG_HOLD_MS, NEAR_PX, NO_TAP, secondTap, TapAt, tapAt, useTapHold } from '../lib/taps';
 
 export const PRIVACY_URL = 'https://d2l5gmsioco5hq.cloudfront.net/privacy.html';
+
+/** Where Settings was when it opened Voice & sounds: 'Open Voice & sounds' that far below the top of
+    the screen, and whether a finger (or a mouse) pressed it. */
+export interface SettingsPlace { top: number; finger: boolean }
+
+// How long typing in the phone field stops before what is wrong with the number is said of what more
+// typing may still make one number.
+const TYPING_PAUSE_MS = 1000;
 
 interface Props {
   settings: Settings;
@@ -18,14 +27,16 @@ interface Props {
   /** Scroll straight to the API key field. */
   focusKey?: boolean;
   update?: AppUpdate | null;
-  onOpenVoice: () => void;
+  onOpenVoice: (place: SettingsPlace) => void;
+  /** Coming back from Voice & sounds: where Settings was then (taken, once, as Settings opens). */
+  returnTo?: MutableRefObject<SettingsPlace | null>;
   onClose: () => void;
   /** What Settings does first with the phone's Back, if anything (returns true): while 'Delete all my
       data' asks, Back is Cancel. Otherwise Back closes Settings (App.tsx). */
   backRef?: MutableRefObject<(() => boolean) | null>;
 }
 
-export default function SettingsView({ settings, onChange, onDeleteAll, focusKey, update, onOpenVoice, onClose, backRef }: Props) {
+export default function SettingsView({ settings, onChange, onDeleteAll, focusKey, update, onOpenVoice, returnTo, onClose, backRef }: Props) {
   const [status, setStatus] = useState<ReminderResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -34,6 +45,22 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
   useEffect(() => {
     if (focusKey) document.getElementById('custom-meditations')?.scrollIntoView();
   }, [focusKey]);
+
+  // Back from Voice & sounds, Settings is where it was, 'Open Voice & sounds' where it was on the
+  // screen and focused (as Settings is drawn again, what is above it may have changed: the reminder's
+  // status), so the person goes on from there; a screen reader, from that button.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const openVoice = (e: MouseEvent<HTMLButtonElement>) => {
+    const scroller = scrollRef.current;
+    onOpenVoice({ top: scroller ? e.currentTarget.getBoundingClientRect().top - scroller.getBoundingClientRect().top : 0, finger: e.detail > 0 });
+  };
+  useLayoutEffect(() => {
+    const place = returnTo?.current, scroller = scrollRef.current, button = document.getElementById('open-voice');
+    if (!returnTo || !place || !scroller || !button) return;
+    returnTo.current = null;
+    scroller.scrollTop += button.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.top;
+    button.focus({ preventScroll: place.finger });
+  }, []);
 
   async function updateReminder(enabled: boolean, time: string) {
     setBusy(true);
@@ -51,15 +78,32 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
     : settings.reminderEnabled ? `Reminder set for ${formatTime12(settings.reminderTime)} every day.`
     : 'Off';
   // The contact's number: dialled as written when it is one number, or what to change when it is not
-  // (the person changes it; nothing is put in the field for them).
+  // (the person changes it; nothing is put in the field for them). The field shows all of it, a line
+  // more for each line it wraps onto (AnswerField), so a note written after the number is in view.
   const dial = readDial(settings.contactPhone);
-  const phoneRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLTextAreaElement | null>(null);
+  // While the number is typed, what is wrong is not said of what more typing may still make one
+  // number ('(416', '416-555-0199 ex', a 2-digit start), until the typing stops for TYPING_PAUSE_MS
+  // or the field is left.
+  const [typing, setTyping] = useState(false);
+  const typingTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(typingTimer.current), []);
+  const typePhone = (v: string) => {
+    window.clearTimeout(typingTimer.current);
+    setTyping(true);
+    typingTimer.current = window.setTimeout(() => setTyping(false), TYPING_PAUSE_MS);
+    onChange(prev => ({ ...prev, contactPhone: v }));
+  };
+  const leavePhone = () => {
+    window.clearTimeout(typingTimer.current);
+    setTyping(false);
+  };
   // The keyboard is up while the number is typed or pasted, and the warning comes under the field:
   // when it first shows (it did not before this change), its first line is brought into view above
   // the keyboard, by as little as that takes, the field's top kept under the top bar. Not the rest of
   // it (at large text it can't be in view with the field): it is there once the keyboard is put away.
   // Later changes, while it shows, move nothing.
-  const warned = !!dial && !dial.ok;
+  const warned = !!dial && !dial.ok && !(typing && dialUnfinished(settings.contactPhone));
   const warnRef = useRef<HTMLParagraphElement>(null);
   const wasWarned = useRef(warned);
   useLayoutEffect(() => {
@@ -186,7 +230,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
             </svg>
           </button>
         </div>
-        <div className="exercise-scroll settings-scroll">
+        <div ref={scrollRef} className="exercise-scroll settings-scroll">
           <div className="exercise-title mb-6">Settings</div>
 
           <div className="settings-section">
@@ -194,7 +238,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
             <div className="card settings-card">
               {supported ? (
                 <>
-                  <div className="settings-row">
+                  <div className="settings-row settings-row-switch">
                     <div>
                       <div className="settings-row-title">Recentering reminder</div>
                       <div className="settings-row-sub">{statusText}</div>
@@ -228,7 +272,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
             </div>
           </div>
 
-          <MeditationSettings settings={settings} onChange={onChange} onOpenVoice={onOpenVoice} />
+          <MeditationSettings settings={settings} onChange={onChange} onOpenVoice={openVoice} />
 
           <div className="settings-section">
             <div className="section-label">Trusted contact</div>
@@ -243,16 +287,19 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
                 value={settings.contactName}
                 onChange={e => { const v = e.target.value; onChange(prev => ({ ...prev, contactName: v })); }}
               />
-              <input
-                ref={phoneRef}
-                type="tel"
+              <AnswerField
+                fieldRef={phoneRef}
+                inputMode="tel"
+                autoComplete="tel"
+                spellCheck={false}
                 className="form-input w-full"
                 placeholder="Phone number"
                 aria-label="Phone number"
-                aria-describedby={dial ? (dial.ok ? 'contact-dial' : 'contact-warn') : undefined}
+                aria-describedby={dial?.ok ? 'contact-dial' : warned ? 'contact-warn' : undefined}
                 maxLength={48}
                 value={settings.contactPhone}
-                onChange={e => { const v = e.target.value; onChange(prev => ({ ...prev, contactPhone: v })); }}
+                onValue={typePhone}
+                onBlur={leavePhone}
               />
               {/* What SOS will dial, as it is written, so it is checked now and not in a crisis. */}
               {dial?.ok && (
@@ -262,7 +309,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
               )}
               {/* Anything but one phone number is not dialled: say what to change, plainly (never a part
                   to delete). The person's own edit then shows in 'Will dial'. */}
-              {dial && !dial.ok && <p id="contact-warn" ref={warnRef} className="contact-warn">{dialProblem(settings.contactPhone)}</p>}
+              {warned && <p id="contact-warn" ref={warnRef} className="contact-warn">{dialProblem(settings.contactPhone)}</p>}
             </div>
           </div>
 
