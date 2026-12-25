@@ -3,11 +3,10 @@ import { Settings } from '../types';
 import { applyReminder, remindersSupported, ReminderResult } from '../lib/reminders';
 import { formatTime12 } from '../lib/dates';
 import CrisisLines from './CrisisLines';
-import { dialKeep, dialProblem, readDial, showDial } from '../lib/phone';
+import { dialProblem, readDial, showDial } from '../lib/phone';
 import MeditationSettings from './MeditationSettings';
 import { AppUpdate } from '../lib/update';
 import { APP_VERSION_NAME } from '../version';
-import { useTapHold } from '../lib/taps';
 
 export const PRIVACY_URL = 'https://d2l5gmsioco5hq.cloudfront.net/privacy.html';
 
@@ -47,25 +46,15 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
     status === 'denied' ? 'Notifications are blocked. Turn them on in Android Settings → Apps → Anxiety Companion → Notifications.'
     : settings.reminderEnabled ? `Reminder set for ${formatTime12(settings.reminderTime)} every day.`
     : 'Off';
-  // The contact's number: dialled as written when it is one number, or what to change when it is not,
-  // with the number it holds, whole, to keep in its place (seen before it is used).
+  // The contact's number: dialled as written when it is one number, or what to change when it is not
+  // (the person changes it; nothing is put in the field for them).
   const dial = readDial(settings.contactPhone);
-  const keep = dialKeep(settings.contactPhone);
-  // After 'Keep only …' sets the field, focus goes to what it will now dial (the button is gone).
   const phoneRef = useRef<HTMLInputElement>(null);
-  const dialRef = useRef<HTMLDivElement>(null);
-  const [kept, setKept] = useState(0);
-  useEffect(() => {
-    if (kept) (dialRef.current ?? phoneRef.current)?.focus();
-  }, [kept]);
-  // The warning and 'Keep only …' give way to the one line of 'Will dial', and what is below comes up
-  // under the finger (Crisis support's 'Call 988'): a quick second tap there is not taken.
-  const tapHold = useTapHold();
   // The keyboard is up while the number is typed or pasted, and the warning comes under the field:
   // when it first shows (it did not before this change), its first line is brought into view above
   // the keyboard, by as little as that takes, the field's top kept under the top bar. Not the rest of
-  // it nor 'Keep only …' (at large text they can't be in view with the field): they are there once the
-  // keyboard is put away. Later changes, while it shows, move nothing.
+  // it (at large text it can't be in view with the field): it is there once the keyboard is put away.
+  // Later changes, while it shows, move nothing.
   const warned = !!dial && !dial.ok;
   const warnRef = useRef<HTMLParagraphElement>(null);
   const wasWarned = useRef(warned);
@@ -98,7 +87,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
             </svg>
           </button>
         </div>
-        <div className="exercise-scroll settings-scroll" {...tapHold.hold}>
+        <div className="exercise-scroll settings-scroll">
           <div className="exercise-title mb-6">Settings</div>
 
           <div className="settings-section">
@@ -168,32 +157,13 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
               />
               {/* What SOS will dial, as it is written, so it is checked now and not in a crisis. */}
               {dial?.ok && (
-                <div id="contact-dial" ref={dialRef} tabIndex={-1} className="settings-row-sub mt-2 contact-dial">
+                <div id="contact-dial" className="settings-row-sub mt-2 contact-dial">
                   Will dial: <strong>{showDial(settings.contactPhone)}</strong>
                 </div>
               )}
-              {/* Anything but one phone number is not dialled: say what to change, plainly, and offer the
-                  number found, in full, to keep (never a part to delete). */}
+              {/* Anything but one phone number is not dialled: say what to change, plainly (never a part
+                  to delete). The person's own edit then shows in 'Will dial'. */}
               {dial && !dial.ok && <p id="contact-warn" ref={warnRef} className="contact-warn">{dialProblem(settings.contactPhone)}</p>}
-              {dial && !dial.ok && keep.length > 0 && (
-                <div className="contact-keep">
-                  {keep.map(k => (
-                    <button
-                      key={k.value}
-                      type="button"
-                      className="btn btn-outline w-full"
-                      onClick={e => { tapHold.moved(e); onChange(prev => ({ ...prev, contactPhone: k.value })); setKept(n => n + 1); }}
-                    >
-                      <span>
-                        {k.verb}{' '}
-                        <span className="contact-keep-number">
-                          {k.value.split(' ').map((g, i) => <span key={i}>{i > 0 && ' '}<span className="contact-keep-group">{g}</span></span>)}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
 

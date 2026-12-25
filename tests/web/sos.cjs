@@ -6,12 +6,12 @@ const path = require('path');
 // 'as written' text as Settings' 'Will dial'; anything else in the field gives no call link, only
 // "Your trusted contact's number can't be called from here yet. Fix it in Settings." and no other
 // warning; with no number, the tip to add one. In Settings, 'Will dial' or what to change, read out
-// with the field, and the number the field holds on a 'Keep only …' button where it leaves no doubt
-// which digits are the number (two for two numbers; none where a digit would be left out, a group
-// may be the note's, or for keypad letters or hours): tapping it puts that number in the field,
-// 'Will dial' shows it and takes the focus, and Get help then calls it. All inside the card at 320 and 360 wide at 100%
-// and 200% text, a long number, two buttons and the longest message included; with the keyboard up,
-// the warning's first line comes into view above it as a number with a note is pasted. Also:
+// with the field, and nothing to put in the field's place (no 'Keep only …' or 'Use …' button, round
+// 13: which digits are a note's can't be told from the text): the person types the number, the
+// warning goes, 'Will dial' shows it, the focus stays in the field, and Get help then calls it. All
+// inside the card at 320 and 360 wide at 100% and 200% text, a long number and the longest message
+// included; with the keyboard up, the warning's first line comes into view above it as a number with
+// a note is pasted. Also:
 // every SOS step fits the screen at 200% text on a 320/360-wide phone (no sideways panning, the
 // breathing circle and 988 on the first screen, 'Get help' a full-size target apart from 'Skip', each
 // step's way on in full view above the one-line 988 footer, Next in one place from 5 to 1), the
@@ -1188,19 +1188,27 @@ const sosStep = page => page.evaluate(() => {
   // same text on 'Get help' as in 'Will dial'. Anything else (a name, hours, letters, a slash with
   // spaces, two numbers), saved by an earlier version or not, is not dialled: 'Get help' has no call
   // link for it and only says to fix it in Settings (988 and 911 as they are, no other warning), and
-  // Settings shows no 'Will dial' but what is wrong, read out with the field, and the number it holds
-  // on a button. Tapping the first button puts that number in the field: 'Will dial' shows it, with
-  // the focus, the warning and the buttons go, and Get help then calls it. With no number, the tip.
+  // Settings shows no 'Will dial' but what is wrong, read out with the field, and no button in the
+  // card ('Keep only …' and 'Use …' are gone, round 13, round 12's inputs that had one included).
+  // Typing the number alone in the field then takes the warning away and 'Will dial' shows it, the
+  // focus staying in the field, and Get help calls it. With no number, the tip.
   const GET_HELP_TIP = "Tip: add a trusted contact in Settings so they're one tap away here.";
-  for (const [saved, href, said, keep = [], verb = 'Keep only'] of [
-    // [as saved, tel: link (null: not dialled), 'Will dial: …' or what Settings says, the numbers on its buttons]
-    // (A button only where no digit of the field is left out and no group of the number may be the
-    // note's: '211 (United Way)', 'Mum (02) 9876 5432'; none for '116 123 (24/7)' or '… Maman'.)
-    ['211 (United Way)', null, noteSay(), ['211']],
-    ['Mum (02) 9876 5432', null, noteSay(), ['(02) 9876 5432']],
-    ['Cell #416-555-0199', null, noteSay(), ['416-555-0199']],
-    ['Lifeline 13 11 14', null, noteSay(), ['13 11 14']],
-    ['416-555-0199 ext 2041#', null, DIAL_SAYS.ext, ['416-555-0199 ext 2041']],
+  for (const [saved, href, said, plain = null] of [
+    // [as saved, tel: link (null: not dialled), 'Will dial: …' or what Settings says, the number then typed in its place]
+    ['211 (United Way)', null, noteSay(), '211'],
+    ['Mum (02) 9876 5432', null, noteSay(), '(02) 9876 5432'],
+    ['9.00-17.00: 416 555 0199', null, noteSay(), '416 555 0199'],
+    ['Cell #416-555-0199', null, noteSay(), '416-555-0199'],
+    ['Lifeline 13 11 14', null, noteSay()],
+    ['416-555-0199 ext 2041#', null, DIAL_SAYS.ext, '416-555-0199 ext 2041'],
+    ['988 24 hours', null, noteSay(), '988'],
+    ['416-555-0199, 24 hours', null, noteSay()],
+    ['1 800 273 Talk (Lifeline)', null, noteSay(false, true), '1 800 273 8255'],
+    ['211 (8:00-20:00)', null, noteSay()],
+    ['*67 988', null, DIAL_SAYS.other],
+    ['*988', null, DIAL_SAYS.other],
+    ['(0049) 6221/12345', 'tel:0049622112345', 'Will dial: (0049) 6221/12345'],
+    ['(011) 4567-8901', 'tel:01145678901', 'Will dial: (011) 4567-8901'],
     ['116 123 (24/7)', null, noteSay()],
     ['416-555-0199 24x7', null, noteSay()],
     ['06 12 34 56 78 Maman', null, noteSay()],
@@ -1215,8 +1223,8 @@ const sosStep = page => page.evaluate(() => {
     ['Call or text 988, 24/7', null, noteSay()],
     ['13 Park Rd, 0412 345 678', null, noteSay()],
     ['0 61 51/12 34 56 Maman', null, noteSay()],
-    ['0412 345 678, 02 9876 5432', null, DIAL_SAYS.two, ['0412 345 678', '02 9876 5432']],
-    ['0 61 51/12 34 56', null, DIAL_SAYS.slash, ['0 61 51 12 34 56'], 'Use'],
+    ['0412 345 678, 02 9876 5432', null, DIAL_SAYS.two, '0412 345 678'],
+    ['0 61 51/12 34 56', null, DIAL_SAYS.slash, '0 61 51 12 34 56'],
     ['416 555 0199 647 555 0123', null, DIAL_SAYS.long],
     ['0470/12.34.56', 'tel:0470123456', 'Will dial: 0470/12.34.56'],
     ['0032 470/12.34.56', 'tel:0032470123456', 'Will dial: 0032 470/12.34.56'],
@@ -1267,31 +1275,30 @@ const sosStep = page => page.evaluate(() => {
         const input = document.querySelector('input[aria-label="Phone number"]');
         const c = input.closest('.card').getBoundingClientRect();
         const inCard = e => { const r = e.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.bottom <= c.bottom + 0.5; };
-        const buttons = [...input.closest('.card').querySelectorAll('.contact-keep button')];
+        const card = input.closest('.card');
         return { dial: d ? d.textContent.trim() : null, warn: w ? w.textContent : null, value: input.value,
-          buttons: buttons.map(b => b.textContent), names: buttons.map(b => b.getAttribute('aria-label') ?? b.textContent),
-          inCard: (!d || inCard(d)) && (!w || inCard(w)) && buttons.every(inCard), tall: buttons.every(b => b.getBoundingClientRect().height >= 44 - 0.5),
-          below: buttons.every(b => w && b.getBoundingClientRect().top >= w.getBoundingClientRect().bottom - 0.5),
-          focused: document.activeElement === d && !!d, describedBy: input.getAttribute('aria-describedby'), pageWider: document.documentElement.scrollWidth - innerWidth };
+          buttons: [...card.querySelectorAll('button, [role="button"]')].map(b => b.textContent.trim()), offers: /Keep only|\bUse\b/.test(card.textContent),
+          inCard: (!d || inCard(d)) && (!w || inCard(w)), shown: d ? d.querySelector('strong').textContent : null,
+          focused: document.activeElement === input, describedBy: input.getAttribute('aria-describedby'), pageWider: document.documentElement.scrollWidth - innerWidth };
       });
       const m = await settingsNow();
       await page.screenshot({ path: `${OUT}/s06-settings-${saved.replace(/\W+/g, '_') || 'none'}-${k * 100}.png` });
-      const buttons = keep.map(n => `${verb} ${n}`);
-      check(`Settings at ${k * 100}%: '${saved || '(nothing)'}' ${!saved ? 'says nothing under the field' : href ? `says "${said}", no warning` : `shows no "Will dial", says what is wrong${keep.length ? `, and offers ${buttons.map(b => `'${b}'`).join(' and ')} under it` : ', and offers no number'}`}, inside its card, read out with the field`,
+      check(`Settings at ${k * 100}%: '${saved || '(nothing)'}' ${!saved ? 'says nothing under the field' : href ? `says "${said}", no warning` : 'shows no "Will dial", says what is wrong'}, inside its card, read out with the field, and offers nothing in its place (no button in the card)`,
         (!saved ? m.dial === null && m.warn === null && m.describedBy === null
           : href ? m.dial === said && m.warn === null && m.describedBy === 'contact-dial'
             : m.dial === null && m.warn === said && m.describedBy === 'contact-warn')
-        && JSON.stringify(m.buttons) === JSON.stringify(buttons) && JSON.stringify(m.names) === JSON.stringify(buttons) && m.tall && m.below
-        && m.inCard && m.pageWider <= 0, JSON.stringify(m));
-      if (keep.length) {
-        // Tap the first button: the field holds that number, 'Will dial' shows it (with the focus),
-        // and the warning and the buttons are gone; then Get help calls it.
-        await page.locator('.contact-keep button').first().click();
+        && m.buttons.length === 0 && !m.offers && m.inCard && m.pageWider <= 0, JSON.stringify(m));
+      if (plain) {
+        // The person types the number alone in the field: the warning goes, 'Will dial' shows it, the
+        // focus stays in the field (nothing moves it), and Get help then calls it.
+        const field = page.getByRole('textbox', { name: 'Phone number' });
+        await field.click();
+        await page.keyboard.press('ControlOrMeta+A');
+        await page.keyboard.insertText(plain);
         await page.waitForTimeout(100);
         const after = await settingsNow();
-        const shownNow = await page.evaluate(() => document.querySelector('#contact-dial strong')?.textContent ?? null);
-        check(`Settings at ${k * 100}%: tapping '${buttons[0]}' puts '${keep[0]}' in the field, 'Will dial' shows it and takes the focus, the warning and the buttons go`,
-          after.value === keep[0] && after.dial !== null && after.dial.startsWith('Will dial: ') && after.warn === null && after.buttons.length === 0
+        check(`Settings at ${k * 100}%: typing '${plain}' in place of '${saved}' takes the warning away and 'Will dial' shows it, the focus still in the field, no button in the card`,
+          after.value === plain && after.dial === `Will dial: ${after.shown}` && after.warn === null && after.buttons.length === 0
             && after.focused && after.describedBy === 'contact-dial' && after.pageWider <= 0, JSON.stringify(after));
         await page.getByRole('button', { name: 'Go back' }).click();
         await page.locator('.sos-fab').click();
@@ -1303,9 +1310,9 @@ const sosStep = page => page.evaluate(() => {
           return { href: card ? card.getAttribute('href') : null, detail: card ? card.querySelector('.support-detail').textContent.trim() : null,
             captions: [...o.querySelectorAll('.caption-text')].map(c => c.textContent.trim()) };
         });
-        const digits = keep[0].split(/ ?ext ?|,/)[0].replace(/\D/g, '');
-        check(`after that, SOS > Get help at ${k * 100}% calls '${keep[0]}' (its card showing what 'Will dial' showed), with no line to fix it`,
-          call.href !== null && call.href.replace(/^tel:\+?/, '').startsWith(digits) && call.detail === shownNow && !call.captions.includes(CANT_CALL), JSON.stringify(call));
+        const digits = plain.replace(/ ?ext ?/, ',').replace(/[^\d,]/g, '');
+        check(`after that, SOS > Get help at ${k * 100}% calls '${plain}' (tel:${digits}, its card showing what 'Will dial' showed), with no line to fix it`,
+          call.href === `tel:${digits}` && call.detail === after.shown && !call.captions.includes(CANT_CALL), JSON.stringify(call));
       }
       await page.close();
     }
@@ -1323,22 +1330,22 @@ const sosStep = page => page.evaluate(() => {
       await field.fill(typed);
       seen.push(await page.evaluate(() => ({
         dial: document.querySelector('#contact-dial')?.textContent.trim() ?? null, warn: document.querySelector('#contact-warn')?.textContent ?? null,
-        keep: [...document.querySelectorAll('.contact-keep button')].map(b => b.textContent),
+        buttons: [...document.querySelector('input[aria-label="Phone number"]').closest('.card').querySelectorAll('button')].map(b => b.textContent),
         describedBy: document.querySelector('input[aria-label="Phone number"]').getAttribute('aria-describedby'),
         name: document.querySelector('input[aria-label="Name"]').value,
       })));
     }
     const want = [
-      { dial: null, warn: noteSay(), keep: [], describedBy: 'contact-warn' },
-      { dial: null, warn: noteSay(), keep: ['Keep only 416-555-0199'], describedBy: 'contact-warn' },
-      { dial: null, warn: noteSay(), keep: [], describedBy: 'contact-warn' },
-      { dial: null, warn: 'A phone number needs at least 3 digits.', keep: [], describedBy: 'contact-warn' },
-      { dial: 'Will dial: 416-555-0199', warn: null, keep: [], describedBy: 'contact-dial' },
-      { dial: null, warn: null, keep: [], describedBy: null },
-      { dial: 'Will dial: +1 (416) 555-0199, then extension 2041', warn: null, keep: [], describedBy: 'contact-dial' },
+      { dial: null, warn: noteSay(), describedBy: 'contact-warn' },
+      { dial: null, warn: noteSay(), describedBy: 'contact-warn' },
+      { dial: null, warn: noteSay(), describedBy: 'contact-warn' },
+      { dial: null, warn: 'A phone number needs at least 3 digits.', describedBy: 'contact-warn' },
+      { dial: 'Will dial: 416-555-0199', warn: null, describedBy: 'contact-dial' },
+      { dial: null, warn: null, describedBy: null },
+      { dial: 'Will dial: +1 (416) 555-0199, then extension 2041', warn: null, describedBy: 'contact-dial' },
     ];
-    check("Settings: as the number is typed, 'Will dial' or what is wrong (and the number to keep) follows it, and the field is read out with whichever shows; nothing changes the field but typing; the Name field stays as it was",
-      seen.every((s, i) => s.dial === want[i].dial && s.warn === want[i].warn && JSON.stringify(s.keep) === JSON.stringify(want[i].keep) && s.describedBy === want[i].describedBy && s.name === 'Sam'), JSON.stringify(seen));
+    check("Settings: as the number is typed, 'Will dial' or what is wrong follows it, and the field is read out with whichever shows; no button comes up in the card ('416-555-0199 (Mon-Fri)' had 'Keep only 416-555-0199' in round 12); nothing changes the field but typing; the Name field stays as it was",
+      seen.every((s, i) => s.dial === want[i].dial && s.warn === want[i].warn && s.buttons.length === 0 && s.describedBy === want[i].describedBy && s.name === 'Sam'), JSON.stringify(seen));
     await page.close();
   }
 
@@ -1351,8 +1358,8 @@ const sosStep = page => page.evaluate(() => {
   //    field (the scroller's scroll-padding taken away): the app brings that line into view itself,
   //    by just what it takes. At 360x640 at 100% and 200% text, the field tapped near the bottom, in
   //    the middle and near the top of the screen, and just above the keyboard at 412x915 and 320x568
-  //    at 200%, in Android's fonts. ('Keep only …' is not asked for: at large text it can't be in view
-  //    with the field; it is there once the keyboard is put away.)
+  //    at 200%, in Android's fonts. (The rest of the warning is not asked for: at large text it can't
+  //    be in view with the field; it is there once the keyboard is put away.)
   {
     const C = require('../layout/capture.cjs');
     const AF = require('./android-fonts.cjs');
@@ -1423,16 +1430,15 @@ const sosStep = page => page.evaluate(() => {
   }
 
   // ── The card at 320 and 360 wide, at 100% and 200% text: the longest message (letters, with the
-  // keypad sentence), a note with the extension sentence, an extension that can't be read with a
-  // button, two buttons, the longest button (19 digits without a space, then an extension), the hours
-  // question, and the longest 'Will dial', inside the card's padding, under the field (the buttons
-  // under the warning, stacked, 44px tall or more, each group of the number on one line unless it is
-  // longer than one), none of their words cut off, the page not wider than the screen.
+  // keypad sentence), a note with the extension sentence, an extension that can't be read, two
+  // numbers, a long number with a note, the hours question, and the longest 'Will dial', inside the
+  // card's padding, under the field, none of their words cut off, the page not wider than the
+  // screen, and no button in the card (round 12 had one or two for some of these).
   for (const [w, k] of [[320, 1], [320, 2], [360, 1], [360, 2]]) {
-    // [as saved, what shows, how many buttons]
-    for (const [saved, kind, count] of [['1-800-273-TALK ask for Dr Montgomery-Fitzgerald', 'warn', 0], ['06 12 34 56 78 x12', 'warn', 0],
-      ['416-555-0199 ext 2041#', 'warn', 1], ['+7 495 123 12-12', 'warn', 0], ['+44 (0) 20 7946 0958 or +1 (416) 555-0199 ext. 2041', 'warn', 2],
-      ['0011442079460958123,,20412041 Mum', 'warn', 1], ['0011442079460958123,,20412041', 'dial', 0], ['+1 (416) 555-0199 ext. 2041', 'dial', 0]]) {
+    // [as saved, what shows]
+    for (const [saved, kind] of [['1-800-273-TALK ask for Dr Montgomery-Fitzgerald', 'warn'], ['06 12 34 56 78 x12', 'warn'],
+      ['416-555-0199 ext 2041#', 'warn'], ['+7 495 123 12-12', 'warn'], ['+44 (0) 20 7946 0958 or +1 (416) 555-0199 ext. 2041', 'warn'],
+      ['0011442079460958123,,20412041 Mum', 'warn'], ['1 800 273 Talk (Lifeline)', 'warn'], ['0011442079460958123,,20412041', 'dial'], ['+1 (416) 555-0199 ext. 2041', 'dial']]) {
       const page = await open(browser, w, 640, errors, { settings: { onboarded: true, contactName: 'Alexandra Montgomery-Fitzgerald', contactPhone: saved } });
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
@@ -1448,32 +1454,16 @@ const sosStep = page => page.evaluate(() => {
         const range = document.createRange();
         range.selectNodeContents(x);
         const runsOut = [...range.getClientRects()].some(l => l.right > r.right + 0.5 || l.left < r.left - 0.5);
-        // The buttons: under the warning, one under the other, inside the padding, 44px or more, their
-        // labels inside them.
-        const buttons = [...card.querySelectorAll('.contact-keep button')].map(b => {
-          const br = b.getBoundingClientRect(), lr = document.createRange();
-          lr.selectNodeContents(b);
-          const lines = [...lr.getClientRects()];
-          // (Each group of the number on one line, unless it is too long for a line of its own.)
-          const label = b.firstElementChild.getBoundingClientRect().width;
-          const split = [...b.querySelectorAll('.contact-keep-group')].filter(g => {
-            const gr = document.createRange();
-            gr.selectNodeContents(g);
-            return new Set([...gr.getClientRects()].map(l => Math.round(l.top))).size > 1 && g.getBoundingClientRect().width < label - 1;
-          }).map(g => g.textContent);
-          return { top: br.top, bottom: br.bottom, height: br.height, inside: br.left >= box.left - 0.5 && br.right <= box.right + 0.5 && br.bottom <= box.bottom + 0.5,
-            whole: b.scrollWidth <= b.clientWidth + 1 && lines.every(l => l.right <= br.right + 0.5 && l.left >= br.left - 0.5 && l.bottom <= br.bottom + 0.5), split, text: b.textContent };
-        });
-        const stacked = buttons.every((b, i) => b.top >= (i ? buttons[i - 1].bottom : r.bottom) - 0.5);
+        const buttons = [...card.querySelectorAll('button, [role="button"]')].map(b => b.textContent.trim());
         return { id: x.id, text: x.textContent, inside: r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5,
           whole: x.scrollWidth <= x.clientWidth + 1 && x.scrollHeight <= x.clientHeight + 1 && !runsOut,
           under: r.top >= input.getBoundingClientRect().bottom - 0.5, pageWider: document.documentElement.scrollWidth - innerWidth,
-          describedBy: input.getAttribute('aria-describedby'), buttons, stacked };
+          describedBy: input.getAttribute('aria-describedby'), buttons };
       });
       await page.screenshot({ path: `${OUT}/s07-settings-contact-${kind}-${saved.length}-${w}-${k * 100}.png` });
-      check(`Settings at ${w} wide, ${k * 100}%: '${saved}' ${kind === 'warn' ? 'says what to change' : "shows 'Will dial'"} under the field, inside its card, none of it cut off, no group of a number on a button split over two lines where it fits on one`,
+      check(`Settings at ${w} wide, ${k * 100}%: '${saved}' ${kind === 'warn' ? 'says what to change' : "shows 'Will dial'"} under the field, inside its card, none of it cut off, and no button in the card`,
         m.id === (kind === 'warn' ? 'contact-warn' : 'contact-dial') && m.describedBy === m.id && m.inside && m.whole && m.under && m.pageWider <= 0
-          && m.stacked && m.buttons.every(b => b.inside && b.whole && !b.split.length && b.height >= 44 - 0.5) && m.buttons.length === count, JSON.stringify(m));
+          && m.buttons.length === 0, JSON.stringify(m));
       await page.close();
     }
   }

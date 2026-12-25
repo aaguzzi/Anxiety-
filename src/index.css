@@ -2194,24 +2194,6 @@ html, body, #root {
   line-height: 1.5;
   overflow-wrap: break-word;
 }
-.contact-dial:focus { outline: none; }
-/* Under the warning, 'Keep only <the number found>' (one, or two stacked): a secondary button, not the
-   navy main action, 44px tall or more. Its label wraps at spaces: each group of the number is kept
-   whole on its line ('555-0199', not '555-' and '0199'), and only a group too long for a line of
-   its own breaks, after a '-' or else anywhere, rather than run out of the card. */
-.contact-keep {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-.contact-keep .btn {
-  min-height: 44px;
-  padding: 10px 16px;
-  font-size: 15px;
-}
-.contact-keep-number { overflow-wrap: anywhere; }
-.contact-keep-group { display: inline-block; max-width: 100%; }
 
 /* A 50x30 track to see (drawn by ::before) in a button 44px tall to tap. */
 .switch {

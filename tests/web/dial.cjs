@@ -5,68 +5,61 @@ const path = require('path');
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 // The trusted contact's number (src/lib/phone.ts) is dialled exactly as it is written, or not at all.
 //
-// The contract, from round 9 with rounds 10 to 12's changes (the parser that read a number out of
+// The contract, from round 9 with rounds 10 to 13's changes (the parser that read a number out of
 // free text is gone): after NFKC, with format characters taken out, every space ' ' and every dash
 // '-' ('ー' between two digits too), trimmed, and the digits of every script read as 0-9, the field
 // is one number when it is an optional '+' at the very start ('(+44) 20…' too), then digits, with
 // ' ', '-', '.', '(' and ')' between or around them (brackets matched, not nested, holding only
 // digits and those; one '/' between two digits, after at most 6 digits (a '(0)' not dialled and an
-// exit code at the very start, '00' or '011' before a 1-9, aside: '0032 470/12.34.56'), and before 3
-// or more, or after a group of 3 or more ('-' inside it too) and before 4 or more: '0470/12.34.56'),
-// 3 to 15 digits after '+' or 3 to 19 otherwise, its first or last group not like hours ('9-5',
-// '24-7', '9.5') beside another group, and then, if wanted, an extension: a run of ',' or ';' or
-// 'ext', 'extn' or 'extension' (after a comma too; 'ext x' too), or 'x' or '#' after a group of 3 or
-// more digits ('x' after a comma too); after the word '.', 'no.', 'nr.' or '#', and ':' or '-', if
+// exit code at the very start, '00' or '011' before a 1-9, bare or in a bracket with the country
+// code's first digit, aside: '0032 470/12.34.56', '(0049) 6221/12345'), and before 3 or more, or
+// after a group of 3 or more ('-' inside it too) and before 4 or more: '0470/12.34.56'), 3 to 15
+// digits after '+' or 3 to 19 otherwise, its first or last group not like hours ('9-5', '24-7',
+// '9.5') beside another group, and then, if wanted, an extension: a run of ',' or ';' or 'ext',
+// 'extn' or 'extension' (after a comma too; 'ext x' too), or 'x' or '#' after a group of 3 or more
+// digits ('x' after a comma too); after the word '.', 'no.', 'nr.' or '#', and ':' or '-', if
 // wanted; one group of digits (',' allowed inside it) and a '.', and nothing after it; or all of it
 // in brackets. Every digit is dialled, in order, but a '(0)' after '+' or '00' and the country code.
 // The extension is sent after a pause: tel:<number>,<extension>, a run of ',' as typed, ';' as ','.
 // 'Will dial' shows the number as written but the '(0)' and a ' ', '-' or '.' before the extension.
 //
 // Anything else is not dialled, and Settings says in one sentence what is wrong, never naming a part
-// to delete. Where the field leaves no doubt which digits are the number, it offers that number on a
-// button ('Keep only 416-555-0199'), and otherwise none (round 12): the runs of number characters
-// (digits, ' ', '-', '.', '(', ')', '+', '/', ',', ';' and extension words before their digits; a
-// bracket with no partner ends one) that read as one number, or the parts one splits into at a
-// spaced '/', a ',' or ';' before a space or a spaced dash, each read as one; offered only when every
-// digit of the field is in one, there are one or two of 7 digits or more or one of 3 to 6, none
-// starts right after an extension word, and none has a first or last group beside a note that the
-// number may do without (1-2 digits with 6 left, '416 555 0199 24 hours'; 3 or more with 10 left, an
-// exit code not counted, or 6 in pairs: '0412 345 678 365 days', '13 11 14 365 days'; a first group
-// that starts with 0, + or ( or is 1 is the number's); and none where the letters may be keypad
-// letters.
+// to delete, and offers nothing in the field's place (round 13: no 'Keep only …' or 'Use …'; the
+// person edits the field, and 'Will dial' shows the result). Where the sentence would be 'use only
+// digits…', it is the note's when a number is among the marks and digits (a run of number
+// characters, digits, ' ', '-', '.', '(', ')', '+', '/', ',', ';' and extension words before their
+// digits, a bracket with no partner ending one, that reads as one number, or splits into parts that
+// each do at a spaced '/', a ',' or ';' before a space or a spaced dash) and it has 7 digits or more
+// or a digit of the field is in no such number ('211 (8:00-20:00)', '988 24*7'; not '416_555_0199'
+// or '*988'). The keypad sentence is added where the letters may be the number's own, in or right
+// before a bracket too ('1 800 273 Talk (Lifeline)', '0800 (LIFELINE)'), but not after a digit and
+// a mark ('416-555-0199(cell)').
 //
 // Checked here:
 // 1. A table of inputs that are one number: their exact tel: link and what 'Will dial' shows
 //    (extensions in every form, '(0)', '/', full-width digits and other scripts' digits, every kind
 //    of space and dash, soft hyphens and zero-width characters), and the digit limits.
-// 2. The sentence and the buttons Settings shows for each kind of input that is not one number, with
-//    every input in the round-11 and round-12 reports (r11-01, r12-01) and every example in the
-//    round-12 notes; and that tapping each button leaves a field that dials the number shown on it,
-//    every digit as written.
+// 2. The sentence Settings shows for each kind of input that is not one number, with every input in
+//    the round-11 to round-13 reports (r11-01, r12-01, r13-01) and every example in the round-12 and
+//    round-13 notes; and that phone.ts has nothing to offer in the field's place.
 // 3. Every way of writing a mobile and a landline in 31 countries, and the helplines, that the old
 //    generator wrote (from abroad after '+', '00', '011', '0011', '010' or '001', at home with every
 //    separator, the area code in brackets or not, the trunk 0 kept in every way), alone and with an
 //    extension in each form, dials '+' (where written) and exactly the digits written; the only
 //    digit taken out is the 0 of a '(0)' after '+' or '00'. The few that are refused (a group like
 //    hours, an 'x' after fewer than 3 digits, a '/' the number can't hold) say so. So does each with
-//    a '/' inside it.
+//    a '/' inside it, the exit code and country code in brackets too ('(0049) 6221/12345').
 // 4. Every other input is one of two things: not dialled at all, or, when it is made only of number
 //    characters, dialled with exactly the digits written, in order (never some of them, never
 //    reordered, nothing added). Over every input of the old corpus, all of the old generator's
 //    (each number with every note after it, every note before it and a second number), every note
 //    the old property test built (opening hours from their parts, counts, 24/7 in every form, names
 //    and words, extension phrases, second numbers, before and after the number, with every joiner,
-//    sampled over every shape of number), and every input in the round-8 to round-12 issue files.
-//    On each, phone.ts also agrees with the contract written here by hand, apart from it: whether it
-//    dials, what it dials, what 'Will dial' shows, which sentence Settings shows, whether the letters
-//    may be keypad letters, and the buttons, exactly. Where it is not dialled, each button is a
-//    stretch of the field as written, read as one number by both and dialled with exactly its digits,
-//    the buttons together hold every digit of the field, none is in doubt at an edge, there are at
-//    most two, and none where the letters may be keypad letters. Over every number generated with a
-//    note with no digits before or after it (letters not keypad letters), the buttons are that number
-//    alone, as generated, or none where the number's own group at the note's side puts it in doubt
-//    (worked out from the groups the generator wrote); and over every '/' number the field can't
-//    hold, with a note, there is no button.
+//    sampled over every shape of number), toll-free starts with keypad words and a note after them,
+//    and every input in the round-8 to round-13 issue files. On each, phone.ts also agrees with the
+//    contract written here by hand, apart from it: whether it dials, what it dials, what 'Will dial'
+//    shows, which sentence Settings shows, whether it says how to write an extension and whether the
+//    letters may be keypad letters.
 // The inputs are shared among threads, one for each processor up to 4 (about 2 minutes on 4).
 // PHONE_TS=<file> checks another copy of phone.ts; DUMP=<file> writes every failure to a file.
 const ROOT = path.join(__dirname, '..', '..');
@@ -126,8 +119,14 @@ const slashFits = (num, i) => {
   return beforeSlash(before) <= 6 && (/^\d{3}/.test(after) || group.length >= 3 && after.replace(/\D/g, '').length >= 4);
 };
 // The digits before a '/', as its 6 count them: not a '(0)' that is not dialled, nor an exit code
-// at the very start ('00' or '011' before a 1-9: '0032 470/12.34.56' counts 5).
-const exitCode = num => (num[0] !== '0' ? 0 : /^00[1-9]/.test(num.replace(/\D/g, '')) ? 2 : /^011[1-9]/.test(num.replace(/\D/g, '')) ? 3 : 0);
+// at the very start ('00' or '011' before a 1-9: '0032 470/12.34.56' counts 5), bare or in a bracket
+// with the country code's first digit ('(0049) 6221/12345' counts 4, '(00 32) 470/…' 3; not the
+// 011 that starts a number, '(011) 4567/…').
+const exitCode = num => {
+  if (num[0] !== '0' && !/^\( *(?:00|011) *[1-9]/.test(num)) return 0;
+  const d = num.replace(/\D/g, '');
+  return /^00[1-9]/.test(d) ? 2 : /^011[1-9]/.test(d) ? 3 : 0;
+};
 const beforeSlash = before => before.replace(/\D/g, '').length - (trunkZero(before) >= 0 ? 1 : 0) - exitCode(before);
 const slashOk = num => {
   const at = [...num].flatMap((c, i) => (c === '/' ? [i] : []));
@@ -203,7 +202,7 @@ const COMMA_AHEAD = new RegExp(`^[,;]+ *(?:${WORDS_EXT}(?!\\p{L})${AFTER_WORD})?
 // before and after its group, or a 0 first: '0 61 51/12 34 56', '06/20 123 4567'; not a group like
 // 24/7), a note's '/' (1-2 digits after it: '24/7'), two numbers, a comma's extension that can't be
 // read, hours, too long, too short, anything else. (Anything else with a number among it is a note:
-// that is for the buttons below to say.)
+// that is for settingsByHand below to say.)
 function problemByHand(t) {
   const ms = marks(t);
   let bare = t;
@@ -243,12 +242,12 @@ function problemByHand(t) {
 // A '/' that looks like a number's, whether or not there are too many digits before it.
 const slashLooks = (num, i) => /^\d{3}/.test(num.slice(i + 1)) || (num.slice(0, i).match(/\d(?:-?\d)*$/) || [''])[0].replace(/-/g, '').length >= 3 && num.slice(i + 1).replace(/\D/g, '').length >= 4;
 
-// ── What Settings offers, written apart from phone.ts.
+// ── What Settings says beyond the kind, written apart from phone.ts.
 // A word on a keypad's keys: 'Talk' is 8255 (letters that are not A-Z have no key).
 const KEYPAD = { 2: 'ABC', 3: 'DEF', 4: 'GHI', 5: 'JKL', 6: 'MNO', 7: 'PQRS', 8: 'TUV', 9: 'WXYZ' };
 const keypadDigits = w => [...w.toUpperCase()].map(c => Object.keys(KEYPAD).find(d => KEYPAD[d].includes(c)) ?? '').join('');
-// Letters that may be the number's own, on a keypad (no button then), unless after '(', ',', ';', ':'
-// or '/': a word of 3 letters or more joined to 3 digits or more by nothing, '-', '.' or ')'; the
+// Letters that may be the number's own, on a keypad (the keypad sentence then), unless after a digit
+// and '(', ',', ';', ':' or '/' ('416-555-0199(cell)'; '1 800 273 Talk (Lifeline)' is a keypad's): a word of 3 letters or more joined to 3 digits or more by nothing, '-', '.' or ')'; the
 // capital words first in a run of words right after a digit, 3 letters or more; or the last words,
 // after a toll-free start of fewer than 8 digits (but a whole 13 number, 6 digits: '13 11 14
 // Lifeline'), with no group of 3 digits after them but the words' own keypad digits ('Talk (8255)').
@@ -257,7 +256,7 @@ function keypadByHand(t) {
   const runs = [...bare.matchAll(/\p{L}+(?:[ -]+\p{L}+)*/gu)];
   return runs.some((r, k) => {
     const before = t.slice(0, r.index), token = before.slice(before.lastIndexOf(' ') + 1), digits = before.replace(/\D/g, '');
-    if (/[,;:\/(]$/.test(token) || r[0].toLowerCase() === r[0].toUpperCase()) return false;
+    if (/\d[,;:\/(]$/.test(token) || r[0].toLowerCase() === r[0].toUpperCase()) return false;
     const joined = r[0].match(/^\p{L}+(?:-+\p{L}+)*/u)[0].replace(/-/g, '');
     if (joined.length >= 3 && /^[+\d().-]*$/.test(token) && /(?:\d[.-]?|\)-?)$/.test(token) && token.replace(/\D/g, '').length >= 3 && !/\([^)]*$/.test(token)) return true;
     if (/\d[ .)-]*$/.test(before)) {
@@ -281,7 +280,7 @@ function masked(t) {
   for (const m of marks(t).reverse()) mk = mk.slice(0, m.index) + '\u0001'.repeat(m[0].length) + mk.slice(m.index + m[0].length);
   return mk;
 }
-// The runs of number characters (B1), [from, to) in the field: digits, ' ', '-', '.', '(', ')',
+// The runs of number characters, [from, to) in the field: digits, ' ', '-', '.', '(', ')',
 // '+', '/', ',', ';' and extension words before their digits; a bracket with no partner in the run
 // ends it too. From each end, what can't start or end a number is taken off.
 const NUMBER_CHAR = /[\d ().\/+,;\u0001-]/;
@@ -316,25 +315,26 @@ function runsByHand(mk) {
   }
   return out;
 }
-// What one stretch of the field reads as, by the contract (the same few come up again and again).
+// How many digits one stretch of the field dials when it reads as one number by the contract, or 0
+// (the same few come up again and again).
 const readsAs = new Map();
 function readOf(x) {
   if (!readsAs.has(x)) {
     const h = byHand(x);
     if (readsAs.size >= 200000) readsAs.clear();
-    readsAs.set(x, h && h.ok ? { digits: h.number.replace('+', '').length, ext: !!h.ext, num: h.num, exit: exitCode(h.num) } : null);
+    readsAs.set(x, h && h.ok ? h.number.replace('+', '').length : 0);
   }
   return readsAs.get(x);
 }
-// The numbers (B2): each run that reads as one, or the parts it splits into at a '/' with a space
-// beside it, a ',' or ';' before a space, a dash with spaces round it, each read as one (else none
-// from it). [from, to, digits, has an extension]; and whether every digit of the field is in one.
+// The numbers among the field: each run that reads as one, or the parts it splits into at a '/' with
+// a space beside it, a ',' or ';' before a space, a dash with spaces round it, each read as one (else
+// none from it). [from, to, digits]; and whether every digit of the field is in one.
 function foundByHand(t, mk) {
   const found = [];
   let all = true;
   for (const [a, b] of runsByHand(mk)) {
     if (readOf(t.slice(a, b))) {
-      found.push([a, b, readOf(t.slice(a, b)).digits, readOf(t.slice(a, b)).ext]);
+      found.push([a, b, readOf(t.slice(a, b))]);
       continue;
     }
     const parts = [];
@@ -344,51 +344,10 @@ function foundByHand(t, mk) {
       x = a + c.index + c[0].length;
     }
     parts.push(trimByHand(mk, x, b));
-    if (parts.length > 1 && parts.every(q => q && readOf(t.slice(q[0], q[1])))) found.push(...parts.map(([y, z]) => [y, z, readOf(t.slice(y, z)).digits, readOf(t.slice(y, z)).ext]));
+    if (parts.length > 1 && parts.every(q => q && readOf(t.slice(q[0], q[1])))) found.push(...parts.map(([y, z]) => [y, z, readOf(t.slice(y, z))]));
     else if (/\d/.test(t.slice(a, b))) all = false;
   }
   return { found, all };
-}
-// A number in doubt at an edge (B3c): it starts right after an extension word ('Mum ext 2041'), or
-// its first or last group (apart at spaces; not an extension's, nor a first group starting with 0,
-// + or ( or that is 1), beside a note (a word, an extension word or another mark, past only spaces,
-// brackets and the like), is one that the number without it may do without: 1-2 digits and 6 or
-// more left; 3 or more digits and 10 or more left (not counting an exit code at the start), or 6
-// or more written all in groups of 1-2 digits.
-const SKIP = ' ().,;/+-';
-function besideByHand(mk, i, step) {
-  while (i >= 0 && i < mk.length && SKIP.includes(mk[i])) i += step;
-  return i >= 0 && i < mk.length && !/\d/.test(mk[i]);
-}
-function spareByHand(t, mk, group, a, b) {
-  const q = trimByHand(mk, a, b), n = q && readOf(t.slice(q[0], q[1]));
-  if (!n) return false;
-  if (group.replace(/\D/g, '').length <= 2) return n.digits >= 6;
-  return n.digits - n.exit >= 10 || n.digits >= 6 && n.num.match(/\d+/g).every(x => x.length <= 2);
-}
-// The first and last groups of a number, apart at spaces, a group with no digit (the '(' of
-// '( 2041)', the '+' of '+ 44') going with the next: [text, from, to] in it, and whether it has more
-// than one.
-function edges(x) {
-  const g = [...x.matchAll(/\S+/g)], has = g.map(m => /\d/.test(m[0]));
-  const i = has.indexOf(true), k = has.lastIndexOf(true);
-  let j = k;
-  while (j > 0 && !has[j - 1]) j--;
-  const to = g[i].index + g[i][0].length, from = g[j].index;
-  return { first: x.slice(0, to), last: x.slice(from), firstEnd: to, lastStart: from, many: i !== k };
-}
-function doubtByHand(t, mk, [a, b, , ext]) {
-  const before = mk.slice(0, a).replace(/[^\p{L}\d\u0001]+$/u, '');
-  if (before.endsWith('\u0001') || /(?:^|[^\p{L}\d])(?:ext|extn|extension|x)$/iu.test(before)) return true;
-  const e = edges(t.slice(a, b));
-  if (!e.many) return false;
-  if (!(/^[0+(]/.test(e.first) || e.first === '1') && besideByHand(mk, a - 1, -1) && spareByHand(t, mk, e.first, a + e.firstEnd, b)) return true;
-  return !ext && besideByHand(mk, b, 1) && spareByHand(t, mk, e.last, a, a + e.lastStart);
-}
-// Buttons (B3): only where every digit of the field is in a number, there are one or two, each of 7
-// digits or more, or one of 3 to 6, and none is in doubt at an edge.
-function offeredByHand(t, mk, { found, all }) {
-  return all && found.length > 0 && found.length <= 2 && (found.length === 1 || found.every(f => f[2] >= 7)) && !found.some(f => doubtByHand(t, mk, f));
 }
 // The field ends with digits after a word or a mark ('ramal 2041', 'x12'), not after a group of
 // digits unless 3 or more ('24x7', '24/7'), nor after an extension word read as one ('… or +1 416 555
@@ -401,43 +360,32 @@ function extensionByHand(mk, found) {
   return found.some(f => f[1] <= m.index + m[1].length && f[2] >= 7);
 }
 // What Settings shows for a field that is not one number, by the contract: the sentence's kind (a
-// kind that would be 'other' is a note when there is a number among it: a button, or one of 7 digits
-// or more), whether the letters may be keypad letters, whether it says how to write an extension, and
-// the numbers on its buttons, as written (spaces made one).
+// kind that would be 'other' is a note when there is a number among it of 7 digits or more, or one
+// with a digit of the field in none: '416 555 0199 (9:00)', '211 (8:00-20:00)'; not '416_555_0199',
+// '*988'), whether the letters may be keypad letters, and whether it says how to write an extension.
 function settingsByHand(input, kind) {
-  const s = norm(input);
-  if (kind === 'slash') {
-    const use = s.replace('/', ' ');
-    return { problem: kind, keypad: false, extension: false, keep: byHand(use)?.ok ? [use] : [] };
-  }
-  const t = ascii(s), own = [...s].filter(c => /\p{Nd}/u.test(c)), mk = masked(t), f = foundByHand(t, mk);
-  const keypad = kind === 'note' && keypadByHand(t);
-  const keep = [];
-  if (!keypad && kind !== 'hours' && offeredByHand(t, mk, f)) {
-    for (const [a, b] of f.found) {
-      let k = t.slice(0, a).replace(/\D/g, '').length;
-      const n = t.slice(a, b).replace(/\d/g, () => own[k++]).replace(/ +/g, ' ');
-      if (!keep.includes(n)) keep.push(n);
-    }
-  }
-  const problem = kind === 'other' && (keep.length || f.found.some(x => x[2] >= 7)) ? 'note' : kind;
-  return { problem, keypad, extension: problem === 'note' && extensionByHand(mk, f.found), keep };
+  if (kind === 'slash') return { problem: kind, keypad: false, extension: false };
+  const t = ascii(norm(input)), mk = masked(t), f = foundByHand(t, mk);
+  const problem = kind === 'other' && f.found.length > 0 && (f.found.some(x => x[2] >= 7) || !f.all) ? 'note' : kind;
+  return { problem, keypad: kind === 'note' && keypadByHand(t), extension: problem === 'note' && extensionByHand(mk, f.found) };
 }
 
 // ── Every input: phone.ts agrees with the contract, and a number is never some of the digits
-// written, or reordered. Where it is not dialled, what Settings offers is checked too; given the
-// number it was made from and on which side the note is (`base`: [number, 'after' or 'before']), so
-// are the buttons over a note with no digits; given 'no button', that there is none.
+// written, or reordered. Where it is not dialled, what Settings says is checked too, and that
+// nothing is offered in the field's place.
 const DUMP = process.env.DUMP;
 const fam = {};
 const loose = x => x.replace(/[ .-]/g, '');
-const blank = () => ({ inputs: 0, dialled: 0, fails: 0, offered: 0, exact: 0, doubt: 0, none: 0, examples: [], dump: [] });
+const blank = () => ({ inputs: 0, dialled: 0, fails: 0, notes: 0, keypad: 0, examples: [], dump: [] });
+// What phone.ts gives for a field that is not one number: the kind, its group, and the two flags
+// for what the sentence adds; nothing to put in the field's place.
+const READING_KEYS = 'extension,group,keypad,ok,problem';
 // (The inputs are shared out among threads, one for each processor up to 4: every n-th input each,
 // all of them in all.)
 const THREADS = isMainThread ? Math.max(1, Math.min(4, os.availableParallelism ? os.availableParallelism() : os.cpus().length)) : workerData.threads;
 const MINE = isMainThread ? 0 : workerData.mine;
 let turn = 0;
-function verify(id, input, base) {
+function verify(id, input) {
   if (turn++ % THREADS !== MINE) return;
   const F = fam[id] || (fam[id] = blank());
   F.inputs++;
@@ -466,8 +414,13 @@ function verify(id, input, base) {
   } else {
     const s = settingsByHand(input, h.problem);
     if (r.problem !== s.problem) bad = `says it is ${r.problem}, not ${s.problem}`;
-    else bad = keepProblem(F, input, r, s) || (base === 'no button' ? (r.keep.length ? `offers ${JSON.stringify(r.keep)} for a '/' the field can't hold` : (F.none++, ''))
-      : base ? firstProblem(F, input, r, base) : '');
+    else if (r.keypad !== s.keypad) bad = `${r.keypad ? 'reads' : "doesn't read"} its letters as keypad letters`;
+    else if (r.extension !== s.extension) bad = `${r.extension ? 'adds' : "doesn't add"} how to write an extension`;
+    else if (Object.keys(r).sort().join() !== READING_KEYS) bad = `reads as ${JSON.stringify(r)}: more than what is wrong`;
+    else {
+      if (r.problem === 'note') F.notes++;
+      if (r.keypad) F.keypad++;
+    }
   }
   if (bad) {
     F.fails++;
@@ -475,75 +428,6 @@ function verify(id, input, base) {
     if (DUMP && F.dump.length < 20000) F.dump.push([input, bad]);
   }
 }
-// What a button's number dials, by hand and by phone.ts (the same few numbers come up again and again).
-const dialsAs = new Map();
-function dialOf(k) {
-  if (!dialsAs.has(k)) {
-    const h = byHand(k);
-    if (dialsAs.size >= 200000) dialsAs.clear();
-    dialsAs.set(k, h && h.ok ? { tel: `tel:${h.number}${h.ext ? h.pause + h.ext : ''}`, phone: phone.telHref(k), zero: h.zero, digits: h.number.replace(/\D/g, '').length, ext: !!h.ext } : null);
-  }
-  return dialsAs.get(k);
-}
-// What Settings offers is what the contract says, and, read off the buttons themselves (B7): each is
-// a stretch of the field as written (spaces made one), in the field's order, read as one number and
-// dialled with exactly its digits (but a '(0)'), with no letter but an extension word's; together
-// they hold every digit of the field; none is in doubt at an edge; at most two; none where the
-// letters may be keypad letters, nor for hours. 'Use …' is the field with its '/' made a space.
-function keepProblem(F, input, r, s) {
-  if (r.keypad !== s.keypad) return `${r.keypad ? 'reads' : "doesn't read"} its letters as keypad letters`;
-  if (r.extension !== s.extension) return `${r.extension ? 'adds' : "doesn't add"} how to write an extension`;
-  if (JSON.stringify(r.keep) !== JSON.stringify(s.keep)) return `offers ${JSON.stringify(r.keep)}, not ${JSON.stringify(s.keep)}`;
-  if (r.keep.length > 2) return `offers ${r.keep.length} numbers`;
-  if (r.keep.length) F.offered++;
-  if (r.problem === 'slash' || !r.keep.length) return '';
-  if (r.keypad || r.problem === 'hours') return `offers ${JSON.stringify(r.keep)} where ${r.keypad ? 'the letters may be keypad letters' : 'it asks about hours'}`;
-  const flat = norm(input).replace(/ +/g, ' '), tf = ascii(flat), mf = masked(tf);
-  const held = flat.split('').map(c => !/\p{Nd}/u.test(c));
-  let from = 0;
-  for (const k of r.keep) {
-    const at = flat.indexOf(k, from), d = dialOf(k), digits = ascii(k).replace(/\D/g, '');
-    if (at < 0) return `offers "${k}", which is not a stretch of the field as written${from ? ', after the one before it' : ''}`;
-    if (!d) return `offers "${k}", which is not one number`;
-    if (d.phone !== d.tel) return `offers "${k}", which dials ${d.phone}, not ${d.tel}`;
-    if (d.tel.replace(/\D/g, '') !== (d.zero >= 0 ? digits.slice(0, d.zero) + digits.slice(d.zero + 1) : digits)) return `offers "${k}", which does not dial its digits`;
-    let bare = ascii(k);
-    for (const m of marks(bare).reverse()) bare = bare.slice(0, m.index) + bare.slice(m.index + m[0].length);
-    if (/\p{L}/u.test(bare)) return `offers "${k}", which has letters`;
-    const a = ascii(flat.slice(0, at)).length, b = a + ascii(k).length;
-    if (doubtByHand(tf, mf, [a, b, d.digits, d.ext])) return `offers "${k}", which is in doubt at an edge`;
-    if (d.digits < 7 && r.keep.length > 1) return `offers "${k}", ${d.digits} digits, beside another number`;
-    // (A number written twice is offered once: it holds the digits of both.)
-    for (let i = flat.indexOf(k); i >= 0; i = flat.indexOf(k, i + k.length)) held.fill(true, i, i + k.length);
-    from = at + k.length;
-  }
-  return held.includes(false) ? `offers ${JSON.stringify(r.keep)}, which leave out digits of the field` : '';
-}
-// Over a number with a note with no digits before or after it, the letters not keypad letters: the
-// buttons are that number alone, as generated, or none where the group at the note's side puts it in
-// doubt, which the generator works out from the number's own groups (counted).
-const bare = x => x.replace(/^[ ,;.\/)-]+|[ ,;.\/(+-]+$/g, '');
-function generatedDoubt(P, side, note) {
-  // (A note before that ends with an extension word: the number's first digits may be its.)
-  if (side === 'before' && /(?:^|[^\p{L}\d])(?:ext|extn|extension|x)[^\p{L}\d]*$/iu.test(note)) return true;
-  const e = edges(ascii(P)), g = side === 'after' ? e.last : e.first;
-  if (!e.many || !/[^ ().,;\/+-]/.test(note) || side === 'after' && byHand(P).ext || side === 'before' && (/^[0+(]/.test(g) || g === '1')) return false;
-  const rest = readOf(bare(side === 'after' ? ascii(P).slice(0, e.lastStart) : ascii(P).slice(e.firstEnd)));
-  if (!rest) return false;
-  return ascii(g).replace(/\D/g, '').length <= 2 ? rest.digits >= 6 : rest.digits - rest.exit >= 10 || rest.digits >= 6 && rest.num.match(/\d+/g).every(x => x.length <= 2);
-}
-function firstProblem(F, input, r, [num, side]) {
-  if (r.keypad || r.problem === 'hours' || r.problem === 'slash') return '';
-  const flat = norm(input).replace(/ +/g, ' '), P = norm(num).replace(/ +/g, ' ');
-  if (side === 'after' ? !flat.startsWith(P) : !flat.endsWith(P)) return '';
-  const note = side === 'after' ? flat.slice(P.length) : flat.slice(0, flat.length - P.length);
-  if (/\p{Nd}/u.test(note)) return '';
-  const doubt = generatedDoubt(P, side, note), want = doubt ? [] : [bare(P)];
-  if (JSON.stringify(r.keep) !== JSON.stringify(want)) return `offers ${JSON.stringify(r.keep)}, not ${JSON.stringify(want)}${doubt ? `, its ${side === 'after' ? 'last' : 'first'} group being in doubt` : ''}`;
-  doubt ? F.doubt++ : F.exact++;
-  return '';
-}
-
 // ── 1. One number: its tel: link and what 'Will dial' shows (and, for the trusted contact seeded in
 // the app's tests, the same on Get help).
 const VALID = [
@@ -702,6 +586,17 @@ const VALID = [
   ['0049 30/1234567', 'tel:0049301234567', '0049 30/1234567'],
   ['011 49 6221/12345', 'tel:01149622112345', '011 49 6221/12345'],
   ['0049 (0)6221/12345', 'tel:0049622112345', '0049 6221/12345'],
+  // Round 13: so is one in a bracket with the country code, as '(+49) 6221/12345' always was; not the
+  // 011 that starts a Buenos Aires number, '(011) 4567-8901'
+  ['(0049) 6221/12345', 'tel:0049622112345', '(0049) 6221/12345'],
+  ['(0032) 470/12.34.56', 'tel:0032470123456', '(0032) 470/12.34.56'],
+  ['(0043) 664/1234567', 'tel:00436641234567', '(0043) 664/1234567'],
+  ['(00 49) 6221/12345', 'tel:0049622112345', '(00 49) 6221/12345'],
+  ['(011 49) 6221/12345', 'tel:01149622112345', '(011 49) 6221/12345'],
+  ['(0049) (0)6221/12345', 'tel:0049622112345', '(0049) 6221/12345'],
+  ['(+49) 6221/12345', 'tel:+49622112345', '(+49) 6221/12345'],
+  ['(0049) 30/1234567', 'tel:0049301234567', '(0049) 30/1234567'],
+  ['(011) 4567-8901', 'tel:01145678901', '(011) 4567-8901'],
   // (Digits that only look like hours, or a person's edit of a note into digits: one number, in full view.)
   ['030 1234567 900-1700', 'tel:03012345679001700', '030 1234567 900-1700'],
   ['416 555 0199 (900)', 'tel:4165550199900', '416 555 0199 (900)'],
@@ -743,439 +638,544 @@ const VALID = [
 
 // ── 2. Not one number: nothing is dialled, and Settings says in one sentence what is wrong, the
 // first that applies (a note, an extension that can't be read, a '/' it can't hold, two numbers, a
-// group like hours, too long, too short, anything else), never naming a part to delete; then offers
-// the numbers it holds, each whole, on a button: 'Keep only 416-555-0199' (or 'Use …' for the field
-// with a space for its '/').
+// group like hours, too long, too short, anything else), never naming a part to delete, and nothing
+// is offered in the field's place (round 13).
 const INVALID = [
   // [as written, the sentence: 'note' (with ' ext' for how to write an extension, ' keypad' for how to
-  // type keypad letters), 'hours:<group>', 'slash' or another kind; the numbers offered on buttons]
-  ['Mum 0412 345 678', 'note', ['0412 345 678']],
-  ['Mum: 0412 345 678', 'note', ['0412 345 678']],
-  ['0412 345 678 Mum', 'note', ['0412 345 678']],
-  ['0412 345 678 ask for Dr Patel', 'note', ['0412 345 678']],
-  ['020 7946 0958 Harley St', 'note', ['020 7946 0958']],
-  ['416-555-0199 (Mon-Fri 9-5)', 'note', []],
-  ['0412 345 678 (mobile), 02 9876 5432', 'note', ['0412 345 678', '02 9876 5432']],
-  ['9am-5pm 416 555 0199', 'note', []],
-  ['416 555 0199 24hrs', 'note', []],
-  ['Call or text 988, 24/7', 'note', []],
-  ['211 (United Way)', 'note', ['211']],
-  ['+1 416 555 0199 ext 2041 reception', 'note', ['+1 416 555 0199 ext 2041']],
-  ['416 555 0199 ext', 'note', ['416 555 0199']],
-  ['416 555 0199 ext.', 'note', ['416 555 0199']],
-  ['Mum, 2 rings 0412 345 678', 'note', []],
-  ['0412 345 678 9am to 5pm', 'note', []],
-  ['tel:+14165550199', 'note', ['+14165550199']],
-  ['Mum:0412 345 678', 'note', ['0412 345 678']],
-  ['Mum', 'note', []],
-  ['1-800-273-TALK', 'note keypad', []],
-  ['1-800-FLOWERS', 'note keypad', []],
-  ['1 800 273 Talk', 'note keypad', []],
-  ['1800 Respect', 'note keypad', []],
-  ['0800 LIFELINE', 'note keypad', []],
-  ['0800LIFELINE', 'note keypad', []],
-  ['13YARN', 'note keypad', []],
-  ['1-800-273-TALK (8255)', 'note keypad', []],
-  ['1 800 273 TALK (8255)', 'note keypad', []],
-  ['0412\u00a0345\u00a0678\u00a0Mum', 'note', ['0412 345 678']],
-  ['Mum / Dad 416 555 0199 / 647 555 0123', 'note', ['416 555 0199', '647 555 0123']],
+  // type keypad letters), 'hours:<group>', 'slash' or another kind]
+  ['Mum 0412 345 678', 'note'],
+  ['Mum: 0412 345 678', 'note'],
+  ['0412 345 678 Mum', 'note'],
+  ['0412 345 678 ask for Dr Patel', 'note'],
+  ['020 7946 0958 Harley St', 'note'],
+  ['416-555-0199 (Mon-Fri 9-5)', 'note'],
+  ['0412 345 678 (mobile), 02 9876 5432', 'note'],
+  ['9am-5pm 416 555 0199', 'note'],
+  ['416 555 0199 24hrs', 'note'],
+  ['Call or text 988, 24/7', 'note'],
+  ['211 (United Way)', 'note'],
+  ['+1 416 555 0199 ext 2041 reception', 'note'],
+  ['416 555 0199 ext', 'note'],
+  ['416 555 0199 ext.', 'note'],
+  ['Mum, 2 rings 0412 345 678', 'note'],
+  ['0412 345 678 9am to 5pm', 'note'],
+  ['tel:+14165550199', 'note'],
+  ['Mum:0412 345 678', 'note'],
+  ['Mum', 'note'],
+  ['1-800-273-TALK', 'note keypad'],
+  ['1-800-FLOWERS', 'note keypad'],
+  ['1 800 273 Talk', 'note keypad'],
+  ['1800 Respect', 'note keypad'],
+  ['0800 LIFELINE', 'note keypad'],
+  ['0800LIFELINE', 'note keypad'],
+  ['13YARN', 'note keypad'],
+  ['1-800-273-TALK (8255)', 'note keypad'],
+  ['1 800 273 TALK (8255)', 'note keypad'],
+  ['0412\u00a0345\u00a0678\u00a0Mum', 'note'],
+  ['Mum / Dad 416 555 0199 / 647 555 0123', 'note'],
   // A bare 'x' marks an extension only after a group of 3 or more digits; any other is a note's,
-  // and where digits end the field after it, the sentence says how to write an extension. The note's
-  // digits are in no number, so no button: which digits are the number is for the person to say.
-  ['416-555-0199 24x7', 'note', []],
-  ['1800-599-0019 24x7', 'note', []],
-  ['14416 24x7', 'note', []],
-  ['+91 98765 43210 24x7', 'note', []],
-  ['0800 123 4567 7x24', 'note', []],
-  ['416-555-0199 24X7', 'note', []],
-  ['416-555-0199 - 24x7', 'note', []],
-  ['416-555-0199  24x7', 'note', []],
-  ['416-555-0199 7x24', 'note', []],
-  ['416-555-0199 24 x 7', 'note ext', []],
-  ['416-555-0199 - 24 x 7', 'note ext', []],
-  ['416-555-0199 7 x 24', 'note ext', []],
-  ['416-555-0199 24x365', 'note ext', []],
-  ['06 12 34 56 78 x12', 'note ext', []],
-  ['416-555-0199 -x2041', 'note ext', []],
-  ['416-555-0199 24/7 x2041', 'note', []],
-  ['(416)x2041', 'note', []],
-  // '/': a note's with 1-2 digits after it ('24/7'); one inside the number it can't hold, with the
-  // field with a space for it offered ('Use …'); after more than 6 digits (an exit code not counted)
-  // or a second one, two numbers.
-  ['416-555-0199 24/7', 'note', []],
-  ['416-555-0199 7/24', 'note', []],
-  ['988, 24/7', 'note', []],
-  ['116 123 (24/7)', 'note', []],
-  ['416-555-0199,24/7', 'note', []],
-  ['416 555 0199 24/7 ext 2041', 'note', []],
-  ['(06/20) 123 4567', 'slash', ['(06 20) 123 4567']],
-  ['04 72/12 34 56', 'slash', ['04 72 12 34 56']],
-  ['416 555 0199/0200', 'two', []],
-  ['416 555 0199/2041', 'two', []],
-  ['06-30/123/4567', 'two', []],
-  // A first or last group like hours beside another group: asked about, with the person's own group,
-  // and no number offered.
-  ['416-555-0199 9-5', 'hours:9-5', []],
-  ['9-5 416 555 0199', 'hours:9-5', []],
-  ['416-555-0199 24-7', 'hours:24-7', []],
-  ['416-555-0199 10-6', 'hours:10-6', []],
-  ['416-555-0199 9.5', 'hours:9.5', []],
-  ['+7 495 123 12-12', 'hours:12-12', []],
-  ['416-555-0199 9-5 ext 2041', 'hours:9-5', []],
-  ['416-555-0199 9-5,2041', 'hours:9-5', []],
-  ['09-17 020 7946 0958', 'hours:09-17', []],
-  ['416 555 0199 647 555 0123 9-5', 'hours:9-5', []],
-  // A note with digits ('24 hours', '9 til 5', 'Room 112 - 0412…'): its digits are in no number, so no
-  // button (round 12); the sentence says to keep only the number.
-  ['0412 345 678 after 6', 'note ext', []],
-  ['0412 345 678 after 18:00', 'note', []],
-  ['0412 345 678 open 24/7', 'note', []],
-  ['116 123 24 hours', 'note', []],
-  ['988 press 1', 'note', []],
-  ['988 \u2013 press 1 for veterans', 'note', []],
-  ['116 123 (24 hours)', 'note', []],
-  ['0412 345 678 2 days a week', 'note', []],
-  ['116 123 9 til 5', 'note ext', []],
-  ['0412 345 678 Mon 9-5', 'note', []],
-  ['0412 345 678 bis 22 Uhr', 'note', []],
-  ['Room 112 - 0412 345 678', 'note', []],
-  ['Suite 911 416 555 0199', 'note', []],
-  ['0412 345 678 room 911', 'note ext', []],
-  ['13 11 14 1 for counselling', 'note keypad', []],
-  ['24/7 helpline: 116 123', 'note', []],
-  ['24 hour line 13 11 14', 'note', []],
-  ['0900-1700 hrs 116 123', 'note', []],
-  ['9 to 5 416 555 0199', 'note', []],
-  ['(2 rings)', 'note', []],
-  ['(5 mins)', 'note', []],
-  ['741741 (9 - 5pm)', 'note', []],
-  ['116 123 (10 to 10pm)', 'note', []],
-  ['(1 for English)', 'note', []],
-  ['416-555-0199 (24 hrs)', 'note', []],
-  ['416 555 0199 (9:00-17:00 Mon-Fri)', 'note', []],
-  ['(24 hours) 116 123', 'note', []],
-  ['416 555 0199 (ext 2041 Sam)', 'note', []],
-  ['416-555-0199(cell)', 'note', ['416-555-0199']],
-  ['416-555-0199(24hrs)', 'note', []],
-  ['0412345678,mobile', 'note', ['0412345678']],
-  ['0412345678,MOBILE', 'note', ['0412345678']],
-  ['416-555-0199;Sam', 'note', ['416-555-0199']],
-  ['+44 20 7946 0958;home', 'note', ['+44 20 7946 0958']],
-  ['0412 345 678,mob', 'note', ['0412 345 678']],
-  ['+14165550199;ext=2041', 'note ext', []],
-  ['416-555-0199/Sam', 'note', ['416-555-0199']],
-  ['0412345678:mobile', 'note', ['0412345678']],
-  ['416-555-0199,2041(Sam)', 'note', ['416-555-0199,2041']],
-  ['1-800-(273)-talk', 'note keypad', []],
-  ['1 800 (273) talk', 'note keypad', []],
-  ['(800)FLOWERS', 'note keypad', []],
-  ['\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669 \u0662\u0664 hours', 'note', []],
+  // and where digits end the field after it, the sentence says how to write an extension.
+  ['416-555-0199 24x7', 'note'],
+  ['1800-599-0019 24x7', 'note'],
+  ['14416 24x7', 'note'],
+  ['+91 98765 43210 24x7', 'note'],
+  ['0800 123 4567 7x24', 'note'],
+  ['416-555-0199 24X7', 'note'],
+  ['416-555-0199 - 24x7', 'note'],
+  ['416-555-0199  24x7', 'note'],
+  ['416-555-0199 7x24', 'note'],
+  ['416-555-0199 24 x 7', 'note ext'],
+  ['416-555-0199 - 24 x 7', 'note ext'],
+  ['416-555-0199 7 x 24', 'note ext'],
+  ['416-555-0199 24x365', 'note ext'],
+  ['06 12 34 56 78 x12', 'note ext'],
+  ['416-555-0199 -x2041', 'note ext'],
+  ['416-555-0199 24/7 x2041', 'note'],
+  ['(416)x2041', 'note'],
+  // '/': a note's with 1-2 digits after it ('24/7'); one inside the number it can't hold (write it
+  // with a space); after more than 6 digits (an exit code not counted) or a second one, two numbers.
+  ['416-555-0199 24/7', 'note'],
+  ['416-555-0199 7/24', 'note'],
+  ['988, 24/7', 'note'],
+  ['116 123 (24/7)', 'note'],
+  ['416-555-0199,24/7', 'note'],
+  ['416 555 0199 24/7 ext 2041', 'note'],
+  ['(06/20) 123 4567', 'slash'],
+  ['04 72/12 34 56', 'slash'],
+  ['416 555 0199/0200', 'two'],
+  ['416 555 0199/2041', 'two'],
+  ['06-30/123/4567', 'two'],
+  // A first or last group like hours beside another group: asked about, with the person's own group.
+  ['416-555-0199 9-5', 'hours:9-5'],
+  ['9-5 416 555 0199', 'hours:9-5'],
+  ['416-555-0199 24-7', 'hours:24-7'],
+  ['416-555-0199 10-6', 'hours:10-6'],
+  ['416-555-0199 9.5', 'hours:9.5'],
+  ['+7 495 123 12-12', 'hours:12-12'],
+  ['416-555-0199 9-5 ext 2041', 'hours:9-5'],
+  ['416-555-0199 9-5,2041', 'hours:9-5'],
+  ['09-17 020 7946 0958', 'hours:09-17'],
+  ['416 555 0199 647 555 0123 9-5', 'hours:9-5'],
+  // A note with digits ('24 hours', '9 til 5', 'Room 112 - 0412…'): the sentence says to keep only the number.
+  ['0412 345 678 after 6', 'note ext'],
+  ['0412 345 678 after 18:00', 'note'],
+  ['0412 345 678 open 24/7', 'note'],
+  ['116 123 24 hours', 'note'],
+  ['988 press 1', 'note'],
+  ['988 \u2013 press 1 for veterans', 'note'],
+  ['116 123 (24 hours)', 'note'],
+  ['0412 345 678 2 days a week', 'note'],
+  ['116 123 9 til 5', 'note ext'],
+  ['0412 345 678 Mon 9-5', 'note'],
+  ['0412 345 678 bis 22 Uhr', 'note'],
+  ['Room 112 - 0412 345 678', 'note'],
+  ['Suite 911 416 555 0199', 'note'],
+  ['0412 345 678 room 911', 'note ext'],
+  ['13 11 14 1 for counselling', 'note keypad'],
+  ['24/7 helpline: 116 123', 'note'],
+  ['24 hour line 13 11 14', 'note'],
+  ['0900-1700 hrs 116 123', 'note'],
+  ['9 to 5 416 555 0199', 'note'],
+  ['(2 rings)', 'note'],
+  ['(5 mins)', 'note'],
+  ['741741 (9 - 5pm)', 'note'],
+  ['116 123 (10 to 10pm)', 'note'],
+  ['(1 for English)', 'note'],
+  ['416-555-0199 (24 hrs)', 'note'],
+  ['416 555 0199 (9:00-17:00 Mon-Fri)', 'note'],
+  ['(24 hours) 116 123', 'note'],
+  ['416 555 0199 (ext 2041 Sam)', 'note'],
+  ['416-555-0199(cell)', 'note'],
+  ['416-555-0199(24hrs)', 'note'],
+  ['0412345678,mobile', 'note'],
+  ['0412345678,MOBILE', 'note'],
+  ['416-555-0199;Sam', 'note'],
+  ['+44 20 7946 0958;home', 'note'],
+  ['0412 345 678,mob', 'note'],
+  ['+14165550199;ext=2041', 'note ext'],
+  ['416-555-0199/Sam', 'note'],
+  ['0412345678:mobile', 'note'],
+  ['416-555-0199,2041(Sam)', 'note'],
+  ['1-800-(273)-talk', 'note keypad'],
+  ['1 800 (273) talk', 'note keypad'],
+  ['(800)FLOWERS', 'note keypad'],
+  ['\u0664\u0661\u0666 \u0665\u0665\u0665 \u0660\u0661\u0669\u0669 \u0662\u0664 hours', 'note'],
   // An extension that can't be read: something after it, a second one, a ',' after it, a space in it.
-  ['416-555-0199 ext 2041 24/7', 'ext', []],
-  ['416-555-0199 ext. 2041/2042', 'ext', []],
-  ['416 555 0199 ext 2041 ext 2042', 'ext', []],
-  ['416 555 0199 ext 2,,1,', 'ext', ['416 555 0199 ext 2,,1']],
-  ['416 555 0199 ext 20 41', 'ext', []],
-  ['416 555 0199 x 22 24/7', 'ext', []],
-  ['416-555-0199 (ext. 2041) 9', 'ext', []],
-  ['416-555-0199 (ext. 2041).', 'ext', ['416-555-0199 (ext. 2041)']],
-  ['416-555-0199,2041,', 'ext', ['416-555-0199,2041']],
-  ['416-555-0199,2041#', 'ext', ['416-555-0199,2041']],
-  ['030 / 1234567', 'two', []],
-  ['030/ 1234567', 'two', []],
-  ['030 /1234567', 'two', []],
-  ['0412 345 678 / 02 9876 5432', 'two', ['0412 345 678', '02 9876 5432']],
-  ['416 555 0199 +1 647 555 0123', 'two', []],
-  ['416 555 0199+44 20 7946 0958', 'two', []],
-  ['0412 345 678, 02 9876 5432', 'two', ['0412 345 678', '02 9876 5432']],
-  ['0412 345 678; 02 9876 5432', 'two', ['0412 345 678', '02 9876 5432']],
-  ['416-555-0199,2041 (416 555 0123)', 'two', []],
-  ['0412 345 678 & 02 9876 5432', 'two', ['0412 345 678', '02 9876 5432']],
-  ['0412 345 678 | 02 9876 5432', 'two', ['0412 345 678', '02 9876 5432']],
-  ['416 555 0199 / 647 555 0123 4567 8901', 'two', ['416 555 0199', '647 555 0123 4567 8901']],
-  ['416 555 0199 647 555 0123', 'long', []],
-  ['0412 345 678 02 9876 5432', 'long', []],
-  ['+44 20 7946 0958 1234', 'long', []],
-  ['+1234567890123456', 'long', []],
-  ['12345678901234567890', 'long', []],
-  ['+44 (0)20 7946 0958 1234 5', 'long', []],
-  ['416 555 0199 647 555 0123 ext 2041', 'long', []],
-  ['41', 'short', []],
-  ['+1', 'short', []],
-  ['1-2', 'short', []],
-  ['12,345', 'short', []],
-  ['()', 'short', []],
-  ['+(0)', 'short', []],
-  ['*988', 'note', ['988']],
-  ['988*', 'note', ['988']],
-  ['#988', 'note', ['988']],
-  ['*67 416 555 0199', 'note', []],
-  ['416-555-0199,', 'note', ['416-555-0199']],
-  ['((416)) 555 0199', 'other', []],
-  ['(416 555 0199', 'note', ['416 555 0199']],
-  ['416) 555 0199', 'note', []],
-  ['(416)) 555 0199', 'note', []],
-  ['++1 416 555 0199', 'other', []],
-  ['416_555_0199', 'other', []],
-  ['416\u00b7555\u00b70199', 'other', []],
-  ['416:555:0199', 'other', []],
-  ['416/-555-0199', 'other', []],
-  ['416 555 0199 24*7', 'note', []],
-  ['416 555 0199 24\u00d77', 'note', []],
-  // Round 11 (r11-01): words before an extension's digits, keypad letters in capitals, '/', pairs;
-  // as round 12 has them (no button where digits follow the word; one for '*988' and '#2041').
-  ['(11) 3456-7890 ramal 2041', 'note ext', []],
-  ['01 23 45 67 89 poste 2041', 'note ext', []],
-  ['+7 495 123-45-67 \u0434\u043e\u0431. 2041', 'note ext', []],
-  ['030 1234567 Durchwahl 204', 'note ext', []],
-  ['02 1234 5678 interno 204', 'note ext', []],
-  ['+81 3-1234-5678 \u5185\u7dda204', 'note ext', []],
-  ['416-555-0199 then dial 2041', 'note ext', []],
-  ['416-555-0199 2041#', 'note', []],
-  ['2041#', 'note', ['2041']],
-  ['#2041', 'note', ['2041']],
-  ['*', 'short', []],
-  ['ext/2041', 'note', []],
-  ['1 800 4 A CHILD', 'note keypad', []],
-  ['1-800-4-A-CHILD', 'note keypad', []],
-  ['1 866 4 U TREVOR', 'note keypad', []],
-  ['1-866-4-U-TREVOR', 'note keypad', []],
-  ['1-800-A-CHILD', 'note keypad', []],
-  ['1 800 A CHILD', 'note keypad', []],
-  ['1-877-I-AM-SAFE', 'note keypad', []],
-  ['1 888 I AM SAFE', 'note keypad', []],
-  ['0800 A LIFE', 'note keypad', []],
-  ['1-800-SUICIDE', 'note keypad', []],
-  ['1-800-4-A-CHILD (1-800-422-4453)', 'note keypad', []],
-  ['0 61 51/12 34 56', 'slash', ['0 61 51 12 34 56']],
-  ['24/7', 'note', []],
-  ['7/24', 'note', []],
-  ['9/5', 'note', []],
-  ['365/24', 'note', []],
-  ['24/7 116 123', 'note', []],
-  ['9/5 0412 345 678', 'note', []],
-  ['06-12-34-56-78 Maman', 'note', ['06-12-34-56-78']],
-  ['06-12-34-56-78 mobile', 'note', ['06-12-34-56-78']],
-  ['06-12-34-56-78 after 6', 'note ext', []],
-  ['06-12-34-56-78 24h/24', 'note', []],
-  ['12-34-56-78 mobil', 'note', ['12-34-56-78']],
-  ['22-33-44-55 hjem', 'note', ['22-33-44-55']],
-  ['06/12/34/56/78 Maman', 'note', []],
-  ['06 12 34 56 78 Maman', 'note', []],
-  ['416 555 0199x', 'note', ['416 555 0199']],
-  ['0412345678x', 'note', ['0412345678']],
-  ['416-555-0199x Sam', 'note', ['416-555-0199']],
-  ['416-555-0199 24 hours', 'note', []],
-  ['Mon 9-5 416 555 0199', 'note', []],
-  ['988 (24/7)', 'note', []],
-  ['911 room 112', 'note', []],
-  ['416 555 0199 / 416 555 0200', 'two', ['416 555 0199', '416 555 0200']],
-  ['416 555 0199 or 416 555 0200', 'note', ['416 555 0199', '416 555 0200']],
-  ['0900-1700 hrs 988', 'note ext', []],
-  ['116 12324/7', 'note', []],
-  ['06-12 34 56 78', 'hours:06-12', []],
-  ['416 555 0199 MOBILE', 'note keypad', []],
-  ['0412 345 678 365 days', 'note', []],
-  ['13 11 14 24 hrs', 'note', []],
-  ['06/20 123 4567', 'slash', ['06 20 123 4567']],
-  ['416-555-0199 \u2013 905-555-0123', 'long', ['416-555-0199', '905-555-0123']],
-  // Round 12 (r12-01 and the notes' examples): a button only where it leaves no doubt which digits are
-  // the number: every digit of the field in one, one or two of 7 digits or more or one of 3 to 6, none
-  // with an edge group that a note may own; and the sentences.
-  ['Mum 416-555-0199', 'note', ['416-555-0199']],
-  ['Mum (02) 9876 5432', 'note', ['(02) 9876 5432']],
-  ['Mãe (11) 93456-7890', 'note', ['(11) 93456-7890']],
-  ['Home: (09) 123 4567', 'note', ['(09) 123 4567']],
-  ['Cell #416-555-0199', 'note', ['416-555-0199']],
-  ['Ph#416-555-0199', 'note', ['416-555-0199']],
-  ['Mum 02 9876 5432', 'note', ['02 9876 5432']],
-  ['416 555 0199 Mum', 'note', ['416 555 0199']],
-  ['416-555-0199 ext 2041 Mum', 'note', ['416-555-0199 ext 2041']],
-  ['416-555-0199 ext 2041#', 'ext', ['416-555-0199 ext 2041']],
-  ['416-555-0199 #2041 (work)', 'note', ['416-555-0199 #2041']],
-  ['0412 345 678#', 'note', ['0412 345 678']],
-  ['0412 345 678 ✓', 'note', ['0412 345 678']],
-  ['📞 416 555 0199', 'note', ['416 555 0199']],
-  ['Lifeline 13 11 14', 'note', ['13 11 14']],
-  ['13 11 14 Lifeline', 'note', ['13 11 14']],
-  ['13 92 76 Yarn', 'note', ['13 92 76']],
-  ['116 123 Samaritans', 'note', ['116 123']],
-  ['Crisis line 988', 'note', ['988']],
-  ['Tel. 030/1234567', 'note', ['030/1234567']],
-  ['0470/12.34.56 Maman', 'note', ['0470/12.34.56']],
-  ['Phone: (02) 9876 5432 Mobile: 0412 345 678', 'note', ['(02) 9876 5432', '0412 345 678']],
-  ['416 555 0199 Mum / 416 555 0200 Dad', 'note', ['416 555 0199', '416 555 0200']],
-  ['416 555 0199 24 hours', 'note', []],
-  ['Lifeline 13 11 14 (24/7, 365 days)', 'note', []],
-  ['13 11 14 365 days a year', 'note', []],
-  ['Room 112 0412 345 678', 'note', []],
-  ['13 11 14 - room 112', 'note', []],
-  ['416 555 0199 ramal 2041', 'note ext', []],
-  ['13 11 14 poste 2041', 'note', []],
-  ['#31#416 555 0199', 'note', []],
-  ['*31#416-555-0199', 'note', []],
-  ['[416] 555 0199', 'note', []],
-  ['1 800 273 Talk (8255)', 'note keypad', []],
-  ['1 800 799 Safe (7233)', 'note keypad', []],
-  ['0 61 51/12 34 56 Maman', 'note', []],
-  ['Tel. 0 61 51/12 34 56', 'note', []],
-  ['04 72/12 34 56 privat', 'note', []],
-  ['Mama 06/12 34 56 78', 'note', []],
-  ['988 24/7 116 123', 'note', []],
-  ['416-555-0199,2041 365 days', 'note', []],
-  ['030 1234567 9:00-17:00', 'note', []],
-  ['416 555 0199 (9:00)', 'note', []],
-  ['Mum 91 123 45 67', 'note', []],
-  ['988 24/7 365', 'note', []],
-  ['999 (24/7 365)', 'note', []],
-  ['416 555 0199 !', 'note', ['416 555 0199']],
-  ['0800 Lifeline (0800 543 354)', 'note', []],
-  ['1800 Respect (1800 737 732)', 'note', []],
-  ['13 Yarn', 'note keypad', []],
-  ['13 92 Yarn', 'note keypad', []],
-  ['13 YARN', 'note keypad', []],
-  ['1300 Mum', 'note keypad', []],
-  ['116 123 24 hours, 365 days', 'note', []],
-  ['1-800-273 Talk (8255)', 'note keypad', []],
-  ['1 800 273 talk (8255)', 'note keypad', []],
-  ['1 800 273 Talk 8255', 'note keypad', []],
-  ['1-800-273-Talk (8255)', 'note keypad', []],
-  ['1 800 656 Hope (4673)', 'note keypad', []],
-  ['0800, 24 x 7 x 365', 'note', []],
-  ['800 24x7x365', 'note', []],
-  ['0 61 51/12 34 56 (Büro)', 'note', []],
-  ['0 61 51/12 34 56 privat', 'note', []],
-  ['0 61 51/12 34 56 ab 18 Uhr', 'note', []],
-  ['0 61 51/12 34 56 x12', 'note', []],
-  ['0 61 51/12 34 56 (mobil)', 'note', []],
-  ['04 72/12 34 56 Maman', 'note', []],
-  ['02 45/12 34 56 (Büro)', 'note', []],
-  ['0 89/12 34 56 Maman', 'note', []],
-  ['+49 30/22 33 44 55 Maman', 'note', []],
-  ['06 64/12 34 567 Maman', 'note', []],
-  ['0 61 51/12 34 56 ramal 2041', 'note', []],
-  ['04 72/12 34 56 (Büro)', 'note', []],
-  ['112 24/7 0412 345 678', 'note', []],
-  ['911 9/5 416 555 0199', 'note', []],
-  ['0800 24/7 1111', 'note', []],
-  ['+44 24/7 20 7946 0958', 'note', []],
-  ['1 800 24/7 273 8255', 'note', []],
-  ['911 - 24/7 365', 'note', []],
-  ['131114 Lifeline', 'note', ['131114']],
-  ['13 11 14 - Lifeline', 'note', ['13 11 14']],
-  ['13 11 14 Lifeline Australia', 'note', ['13 11 14']],
-  ['13 11 14 (Lifeline)', 'note', ['13 11 14']],
-  ['1800 55 1800 Kids Helpline', 'note', ['1800 55 1800']],
-  ['0800 543 354 Lifeline', 'note', ['0800 543 354']],
-  ['416 555 0199 9:00', 'note', []],
-  ['8:30 416 555 0199', 'note', []],
-  ['📱 416 555 0199', 'note', ['416 555 0199']],
-  ['416 555 0199 ?', 'note', ['416 555 0199']],
-  ['{416} 555 0199', 'note', []],
-  ['<416> 555 0199', 'note', []],
-  ['#31#0412 345 678', 'note', []],
-  ['#31# 0412 345 678', 'note', []],
-  ['+44 20 7946 0958#', 'note', ['+44 20 7946 0958']],
-  ['06 12 34 56 78#', 'note', []],
-  ['*416 555 0199', 'note', ['416 555 0199']],
-  ['(02) 9876 5432 Mum', 'note', ['(02) 9876 5432']],
-  ['Mamá (55) 1234-5678', 'note', ['(55) 1234-5678']],
-  ['Mama (22) 123-45-67', 'note', ['(22) 123-45-67']],
-  ['Tel (01) 234 5678', 'note', ['(01) 234 5678']],
-  ['Ph (02) 9876 5432', 'note', ['(02) 9876 5432']],
-  ['Mum (416) 555-0199', 'note', ['(416) 555-0199']],
-  ['13 11 14 – 24 hours a day, 365 days a year', 'note', []],
-  ['Lifeline: 13 11 14 – available 365 days a year', 'note', []],
-  ['13 11 14 [365 days a year]', 'note', []],
-  ['13 92 76 (24/7, 365 days)', 'note', []],
-  ['50808 · 0900 – 1700', 'note', []],
-  ['Phone #416-555-0199', 'note', ['416-555-0199']],
-  ['Mom #416-555-0199', 'note', ['416-555-0199']],
-  ['#416-555-0199', 'note', ['416-555-0199']],
-  ['*416-555-0199', 'note', ['416-555-0199']],
-  ['#31#416-555-0199', 'note', []],
-  ['Ph# (02) 9876 5432', 'note', ['(02) 9876 5432']],
-  ['Phone # 416-555-0199', 'note', ['416-555-0199']],
-  ['Cell# 416-555-0199', 'note', ['416-555-0199']],
-  ['Cell #4165550199', 'note', ['4165550199']],
-  ['416-555-0199,,2041#', 'ext', ['416-555-0199,,2041']],
-  ['416-555-0199 x2041#', 'ext', ['416-555-0199 x2041']],
-  ['416-555-0199 #2041#', 'ext', ['416-555-0199 #2041']],
-  ['416-555-0199 ext. 2041 #', 'ext', ['416-555-0199 ext. 2041']],
-  ['Mum 416-555-0199 ext 2041#', 'note', ['416-555-0199 ext 2041']],
-  ['0 61 51/12 34 56 mobil', 'note', []],
-  ['02/12 34 56 78 Maman', 'note', []],
-  ['0 30/12 34 56 78 (Büro)', 'note', []],
-  ['06/12 34 56 78', 'slash', ['06 12 34 56 78']],
-  ['24/7 416 555 0199', 'note', []],
-  ['416 555 0199 (24/7)', 'note', []],
+  ['416-555-0199 ext 2041 24/7', 'ext'],
+  ['416-555-0199 ext. 2041/2042', 'ext'],
+  ['416 555 0199 ext 2041 ext 2042', 'ext'],
+  ['416 555 0199 ext 2,,1,', 'ext'],
+  ['416 555 0199 ext 20 41', 'ext'],
+  ['416 555 0199 x 22 24/7', 'ext'],
+  ['416-555-0199 (ext. 2041) 9', 'ext'],
+  ['416-555-0199 (ext. 2041).', 'ext'],
+  ['416-555-0199,2041,', 'ext'],
+  ['416-555-0199,2041#', 'ext'],
+  ['030 / 1234567', 'two'],
+  ['030/ 1234567', 'two'],
+  ['030 /1234567', 'two'],
+  ['0412 345 678 / 02 9876 5432', 'two'],
+  ['416 555 0199 +1 647 555 0123', 'two'],
+  ['416 555 0199+44 20 7946 0958', 'two'],
+  ['0412 345 678, 02 9876 5432', 'two'],
+  ['0412 345 678; 02 9876 5432', 'two'],
+  ['416-555-0199,2041 (416 555 0123)', 'two'],
+  ['0412 345 678 & 02 9876 5432', 'two'],
+  ['0412 345 678 | 02 9876 5432', 'two'],
+  ['416 555 0199 / 647 555 0123 4567 8901', 'two'],
+  ['416 555 0199 647 555 0123', 'long'],
+  ['0412 345 678 02 9876 5432', 'long'],
+  ['+44 20 7946 0958 1234', 'long'],
+  ['+1234567890123456', 'long'],
+  ['12345678901234567890', 'long'],
+  ['+44 (0)20 7946 0958 1234 5', 'long'],
+  ['416 555 0199 647 555 0123 ext 2041', 'long'],
+  ['41', 'short'],
+  ['+1', 'short'],
+  ['1-2', 'short'],
+  ['12,345', 'short'],
+  ['()', 'short'],
+  ['+(0)', 'short'],
+  ['*988', 'other'],
+  ['988*', 'other'],
+  ['#988', 'other'],
+  ['*67 416 555 0199', 'note'],
+  ['416-555-0199,', 'note'],
+  ['((416)) 555 0199', 'other'],
+  ['(416 555 0199', 'note'],
+  ['416) 555 0199', 'note'],
+  ['(416)) 555 0199', 'note'],
+  ['++1 416 555 0199', 'other'],
+  ['416_555_0199', 'other'],
+  ['416\u00b7555\u00b70199', 'other'],
+  ['416:555:0199', 'other'],
+  ['416/-555-0199', 'other'],
+  ['416 555 0199 24*7', 'note'],
+  ['416 555 0199 24\u00d77', 'note'],
+  // Round 11 (r11-01): words before an extension's digits, keypad letters in capitals, '/', pairs
+  // ('*988' and '#2041' 'other' again in round 13: their note sentence came from a button).
+  ['(11) 3456-7890 ramal 2041', 'note ext'],
+  ['01 23 45 67 89 poste 2041', 'note ext'],
+  ['+7 495 123-45-67 \u0434\u043e\u0431. 2041', 'note ext'],
+  ['030 1234567 Durchwahl 204', 'note ext'],
+  ['02 1234 5678 interno 204', 'note ext'],
+  ['+81 3-1234-5678 \u5185\u7dda204', 'note ext'],
+  ['416-555-0199 then dial 2041', 'note ext'],
+  ['416-555-0199 2041#', 'note'],
+  ['2041#', 'other'],
+  ['#2041', 'other'],
+  ['*', 'short'],
+  ['ext/2041', 'note'],
+  ['1 800 4 A CHILD', 'note keypad'],
+  ['1-800-4-A-CHILD', 'note keypad'],
+  ['1 866 4 U TREVOR', 'note keypad'],
+  ['1-866-4-U-TREVOR', 'note keypad'],
+  ['1-800-A-CHILD', 'note keypad'],
+  ['1 800 A CHILD', 'note keypad'],
+  ['1-877-I-AM-SAFE', 'note keypad'],
+  ['1 888 I AM SAFE', 'note keypad'],
+  ['0800 A LIFE', 'note keypad'],
+  ['1-800-SUICIDE', 'note keypad'],
+  ['1-800-4-A-CHILD (1-800-422-4453)', 'note keypad'],
+  ['0 61 51/12 34 56', 'slash'],
+  ['24/7', 'note'],
+  ['7/24', 'note'],
+  ['9/5', 'note'],
+  ['365/24', 'note'],
+  ['24/7 116 123', 'note'],
+  ['9/5 0412 345 678', 'note'],
+  ['06-12-34-56-78 Maman', 'note'],
+  ['06-12-34-56-78 mobile', 'note'],
+  ['06-12-34-56-78 after 6', 'note ext'],
+  ['06-12-34-56-78 24h/24', 'note'],
+  ['12-34-56-78 mobil', 'note'],
+  ['22-33-44-55 hjem', 'note'],
+  ['06/12/34/56/78 Maman', 'note'],
+  ['06 12 34 56 78 Maman', 'note'],
+  ['416 555 0199x', 'note'],
+  ['0412345678x', 'note'],
+  ['416-555-0199x Sam', 'note'],
+  ['416-555-0199 24 hours', 'note'],
+  ['Mon 9-5 416 555 0199', 'note'],
+  ['988 (24/7)', 'note'],
+  ['911 room 112', 'note'],
+  ['416 555 0199 / 416 555 0200', 'two'],
+  ['416 555 0199 or 416 555 0200', 'note'],
+  ['0900-1700 hrs 988', 'note ext'],
+  ['116 12324/7', 'note'],
+  ['06-12 34 56 78', 'hours:06-12'],
+  ['416 555 0199 MOBILE', 'note keypad'],
+  ['0412 345 678 365 days', 'note'],
+  ['13 11 14 24 hrs', 'note'],
+  ['06/20 123 4567', 'slash'],
+  ['416-555-0199 \u2013 905-555-0123', 'long'],
+  // Round 12 (r12-01 and the notes' examples), each with its sentence (round 12 offered buttons for
+  // some of these; round 13 offers none).
+  ['Mum 416-555-0199', 'note'],
+  ['Mum (02) 9876 5432', 'note'],
+  ['Mãe (11) 93456-7890', 'note'],
+  ['Home: (09) 123 4567', 'note'],
+  ['Cell #416-555-0199', 'note'],
+  ['Ph#416-555-0199', 'note'],
+  ['Mum 02 9876 5432', 'note'],
+  ['416 555 0199 Mum', 'note'],
+  ['416-555-0199 ext 2041 Mum', 'note'],
+  ['416-555-0199 ext 2041#', 'ext'],
+  ['416-555-0199 #2041 (work)', 'note'],
+  ['0412 345 678#', 'note'],
+  ['0412 345 678 ✓', 'note'],
+  ['📞 416 555 0199', 'note'],
+  ['Lifeline 13 11 14', 'note'],
+  ['13 11 14 Lifeline', 'note'],
+  ['13 92 76 Yarn', 'note'],
+  ['116 123 Samaritans', 'note'],
+  ['Crisis line 988', 'note'],
+  ['Tel. 030/1234567', 'note'],
+  ['0470/12.34.56 Maman', 'note'],
+  ['Phone: (02) 9876 5432 Mobile: 0412 345 678', 'note'],
+  ['416 555 0199 Mum / 416 555 0200 Dad', 'note'],
+  ['416 555 0199 24 hours', 'note'],
+  ['Lifeline 13 11 14 (24/7, 365 days)', 'note'],
+  ['13 11 14 365 days a year', 'note'],
+  ['Room 112 0412 345 678', 'note'],
+  ['13 11 14 - room 112', 'note'],
+  ['416 555 0199 ramal 2041', 'note ext'],
+  ['13 11 14 poste 2041', 'note'],
+  ['#31#416 555 0199', 'note'],
+  ['*31#416-555-0199', 'note'],
+  ['[416] 555 0199', 'note'],
+  ['1 800 273 Talk (8255)', 'note keypad'],
+  ['1 800 799 Safe (7233)', 'note keypad'],
+  ['0 61 51/12 34 56 Maman', 'note'],
+  ['Tel. 0 61 51/12 34 56', 'note'],
+  ['04 72/12 34 56 privat', 'note'],
+  ['Mama 06/12 34 56 78', 'note'],
+  ['988 24/7 116 123', 'note'],
+  ['416-555-0199,2041 365 days', 'note'],
+  ['030 1234567 9:00-17:00', 'note'],
+  ['416 555 0199 (9:00)', 'note'],
+  ['Mum 91 123 45 67', 'note'],
+  ['988 24/7 365', 'note'],
+  ['999 (24/7 365)', 'note'],
+  ['416 555 0199 !', 'note'],
+  ['0800 Lifeline (0800 543 354)', 'note'],
+  ['1800 Respect (1800 737 732)', 'note'],
+  ['13 Yarn', 'note keypad'],
+  ['13 92 Yarn', 'note keypad'],
+  ['13 YARN', 'note keypad'],
+  ['1300 Mum', 'note keypad'],
+  ['116 123 24 hours, 365 days', 'note'],
+  ['1-800-273 Talk (8255)', 'note keypad'],
+  ['1 800 273 talk (8255)', 'note keypad'],
+  ['1 800 273 Talk 8255', 'note keypad'],
+  ['1-800-273-Talk (8255)', 'note keypad'],
+  ['1 800 656 Hope (4673)', 'note keypad'],
+  ['0800, 24 x 7 x 365', 'note'],
+  ['800 24x7x365', 'note'],
+  ['0 61 51/12 34 56 (Büro)', 'note'],
+  ['0 61 51/12 34 56 privat', 'note'],
+  ['0 61 51/12 34 56 ab 18 Uhr', 'note'],
+  ['0 61 51/12 34 56 x12', 'note'],
+  ['0 61 51/12 34 56 (mobil)', 'note'],
+  ['04 72/12 34 56 Maman', 'note'],
+  ['02 45/12 34 56 (Büro)', 'note'],
+  ['0 89/12 34 56 Maman', 'note'],
+  ['+49 30/22 33 44 55 Maman', 'note'],
+  ['06 64/12 34 567 Maman', 'note'],
+  ['0 61 51/12 34 56 ramal 2041', 'note'],
+  ['04 72/12 34 56 (Büro)', 'note'],
+  ['112 24/7 0412 345 678', 'note'],
+  ['911 9/5 416 555 0199', 'note'],
+  ['0800 24/7 1111', 'note'],
+  ['+44 24/7 20 7946 0958', 'note'],
+  ['1 800 24/7 273 8255', 'note'],
+  ['911 - 24/7 365', 'note'],
+  ['131114 Lifeline', 'note'],
+  ['13 11 14 - Lifeline', 'note'],
+  ['13 11 14 Lifeline Australia', 'note'],
+  ['13 11 14 (Lifeline)', 'note'],
+  ['1800 55 1800 Kids Helpline', 'note'],
+  ['0800 543 354 Lifeline', 'note'],
+  ['416 555 0199 9:00', 'note'],
+  ['8:30 416 555 0199', 'note'],
+  ['📱 416 555 0199', 'note'],
+  ['416 555 0199 ?', 'note'],
+  ['{416} 555 0199', 'note'],
+  ['<416> 555 0199', 'note'],
+  ['#31#0412 345 678', 'note'],
+  ['#31# 0412 345 678', 'note'],
+  ['+44 20 7946 0958#', 'note'],
+  ['06 12 34 56 78#', 'note'],
+  ['*416 555 0199', 'note'],
+  ['(02) 9876 5432 Mum', 'note'],
+  ['Mamá (55) 1234-5678', 'note'],
+  ['Mama (22) 123-45-67', 'note'],
+  ['Tel (01) 234 5678', 'note'],
+  ['Ph (02) 9876 5432', 'note'],
+  ['Mum (416) 555-0199', 'note'],
+  ['13 11 14 – 24 hours a day, 365 days a year', 'note'],
+  ['Lifeline: 13 11 14 – available 365 days a year', 'note'],
+  ['13 11 14 [365 days a year]', 'note'],
+  ['13 92 76 (24/7, 365 days)', 'note'],
+  ['50808 · 0900 – 1700', 'note'],
+  ['Phone #416-555-0199', 'note'],
+  ['Mom #416-555-0199', 'note'],
+  ['#416-555-0199', 'note'],
+  ['*416-555-0199', 'note'],
+  ['#31#416-555-0199', 'note'],
+  ['Ph# (02) 9876 5432', 'note'],
+  ['Phone # 416-555-0199', 'note'],
+  ['Cell# 416-555-0199', 'note'],
+  ['Cell #4165550199', 'note'],
+  ['416-555-0199,,2041#', 'ext'],
+  ['416-555-0199 x2041#', 'ext'],
+  ['416-555-0199 #2041#', 'ext'],
+  ['416-555-0199 ext. 2041 #', 'ext'],
+  ['Mum 416-555-0199 ext 2041#', 'note'],
+  ['0 61 51/12 34 56 mobil', 'note'],
+  ['02/12 34 56 78 Maman', 'note'],
+  ['0 30/12 34 56 78 (Büro)', 'note'],
+  ['06/12 34 56 78', 'slash'],
+  ['24/7 416 555 0199', 'note'],
+  ['416 555 0199 (24/7)', 'note'],
+  // Round 13 (r13-01 and the notes): no button for any of them. Keypad words in or right before a
+  // bracket after a toll-free start get the keypad sentence; a note joined to a digit by a mark does not.
+  ['1 800 273 Talk (Lifeline)', 'note keypad'],
+  ['1 800 273 talk (lifeline)', 'note keypad'],
+  ['Call 1 800 273 Talk (Lifeline)', 'note keypad'],
+  ['1 800 273 Talk (US)', 'note keypad'],
+  ['1 800 273 Talk/Lifeline', 'note keypad'],
+  ['1 800 799 Safe (hotline)', 'note keypad'],
+  ['1 800 656 Hope (RAINN)', 'note keypad'],
+  ['1800 Respect (DV)', 'note keypad'],
+  ['0800 Lifeline (NZ)', 'note keypad'],
+  ['0800 (LIFELINE)', 'note keypad'],
+  ['1 800 273 (TALK)', 'note keypad'],
+  ['1-800-273 (TALK)', 'note keypad'],
+  ['1-800-273-(TALK)', 'note keypad'],
+  ['1 800 273 Talk, Lifeline', 'note keypad'],
+  ['1 800 273 TALK (Lifeline)', 'note keypad'],
+  ['1 800 273 [TALK]', 'note keypad'],
+  ['1 800 273 Talk (', 'note keypad'],
+  ['0800 Lifeline', 'note keypad'],
+  ['416 555 0199 (MOBILE)', 'note'],
+  ['0800 543 354 (Lifeline)', 'note'],
+  ['416-555 (HELP)', 'note'],
+  ['1 800 273/Talk', 'note'],
+  // A short helpline with a time or '*' note: the note's sentence (some digit is in no number).
+  ['211 (8:00-20:00)', 'note'],
+  ['211 8:30-4:30', 'note'],
+  ['311 (9:00-17:00)', 'note'],
+  ['116 111 (14:00-20:00)', 'note'],
+  ['116 123 (9:00)', 'note'],
+  ['13 11 14 (9:00)', 'note'],
+  ['988 (9:00-17:00)', 'note'],
+  ['988 24*7', 'note'],
+  ['988 24\u00d77', 'note'],
+  ['1737 (24*7)', 'note'],
+  ['911 (24*7)', 'note'],
+  ['\ud83d\udcde988 24*7', 'note'],
+  ['116 123 24*7', 'note'],
+  ['416*555*0199', 'other'],
+  ['(011) 4567-8901 365 days', 'note'],
+  ['room 112 (011) 4567-8901', 'note'],
+  // Round 12 offered a button for these (some wrong: '988 24 hours' gave 'Keep only 988 24'); now the
+  // sentence alone. '*67 988' and the like go back to 'other', as '*988' does.
+  ['988 24 hours', 'note'],
+  ['988 24hrs', 'note'],
+  ['988 24 h', 'note'],
+  ['988 24 Std.', 'note'],
+  ['988 24 ore', 'note'],
+  ['211 24 hrs', 'note'],
+  ['Crisis line 988 24 hours', 'note'],
+  ['911 24 hrs', 'note'],
+  ['111 24 hours', 'note'],
+  ['1737 24 hours', 'note'],
+  ['113 24 uur', 'note'],
+  ['142 24 Stunden', 'note'],
+  ['988 7 days', 'note'],
+  ['911 2 rings', 'note'],
+  ['Apt 4 988', 'note'],
+  ['Apt 4 - 988', 'note'],
+  ['Room 12 911', 'note'],
+  ['Room 112 - 988', 'note'],
+  ['Room 112 - 011 123 4567', 'note'],
+  ['Room 112 612 345 678', 'note'],
+  ['116 123 - 365 days', 'note'],
+  ['*67741741', 'note'],
+  ['*67 988', 'other'],
+  ['*67 911', 'other'],
+  ['*67988', 'other'],
+  ['416-555-0199, 24 hours', 'note'],
+  ['416-555-0199, 2nd line', 'note'],
+  ['416-555-0199, 2 rings', 'note'],
+  ['211, 24 hrs', 'note'],
+  ['116 123, 24 hours', 'note'],
+  ['Lifeline 13 11 14, 24 hours', 'note'],
+  ['0800 1111, 24 hours', 'note'],
+  ['(02) 9876 5432; 2 rings', 'note'],
+  ['416 555 0199, 3rd floor', 'note'],
+  ['(416) 555-0199, 24 hrs', 'note'],
+  ['416-555-0199, 1 for English', 'note'],
+  ['416-555-0199, 2041 Mum', 'note'],
+  ['9.00-17.00: 416 555 0199', 'note'],
+  ['0900-1700: 020 7946 0958', 'note'],
+  ['Mo-Fr 0800-2000: 030 1234567', 'note'],
+  ['030 1234567 [9.00-17.00]', 'note'],
+  ['020 7946 0958 \u00b7 9.00-17.00', 'note'],
+  ['416.555.0199 9.00-17.00)', 'note'],
+  ['416 555 0199 open 9.00-17.00', 'note'],
+  ['Mon-Fri 0900-1700 - 3114', 'note'],
+  ['Mum 2121-1500', 'note'],
+  ['416 555 0199 / 9.00-17.00', 'two'],
+  ['020 7946 0958; 0900-1700', 'two'],
+  ['0800 111 0 111, 0800-2000', 'two'],
+  ['0900-1700: +44 20 7946 0958', 'two'],
+  // A bracket with no partner between two numbers, or with hours.
+  ['0412 345 678 (02 9876 5432', 'long'],
+  ['416 555 0199 (0412 345 678', 'long'],
+  ['416 555 0199) 416 555 0200', 'long'],
+  ['416 555 0199 (', 'note'],
+  ['(0049) 62211/12345', 'two'],
+  ['(0044) 20 7946 0958/0959', 'two'],
+  ['(0049 6221/12345', 'note'],
+  ['(Mon-Fri 0900-1700) 416 555 0199', 'note'],
+  ['416-555-0199 (0900-1700 hours)', 'note'],
+  ['+(44 20 7946 0958', 'note'],
+  ['011 44 20 (7946 0958 Mum', 'note'],
+  ['Mum 416 555 0199 (mobile', 'note'],
+  ['416-555-0199 (9-5', 'note'],
+  ['+1 (416) 555-0199 (988', 'note'],
 ];
 const messageFor = kind => (kind.startsWith('note') ? noteMessage(/ ext/.test(kind), / keypad/.test(kind)) : kind.startsWith('hours:') ? hoursMessage(kind.slice(6)) : MESSAGES[kind]);
 {
   const wrong = [];
-  for (const [raw, kind, keep] of INVALID) {
+  for (const [raw, kind] of INVALID) {
     const want = messageFor(kind);
-    const r = phone.readDial(raw), offered = phone.dialKeep(raw);
-    const verb = kind === 'slash' ? 'Use' : 'Keep only';
+    const r = phone.readDial(raw);
     if (!r || r.ok || phone.dialProblem(raw) !== want || phone.canDial(raw) || phone.telHref(raw) !== '' || phone.showDial(raw) !== ''
-      || JSON.stringify(offered) !== JSON.stringify(keep.map(value => ({ verb, value })))) {
-      wrong.push(`${JSON.stringify(raw)} -> ${phone.telHref(raw) || 'no link'}, "${phone.dialProblem(raw)}" ${JSON.stringify(offered.map(k => `${k.verb} ${k.value}`))}, not "${want}" ${JSON.stringify(keep)}`);
+      || Object.keys(r).sort().join() !== READING_KEYS) {
+      wrong.push(`${JSON.stringify(raw)} -> ${phone.telHref(raw) || 'no link'}, "${phone.dialProblem(raw)}" ${JSON.stringify(r)}, not "${want}"`);
     }
   }
-  check(`each of ${INVALID.length} inputs that are not one number is not dialled, Settings says the first thing wrong in one sentence, and offers the numbers it holds, whole`, wrong.length === 0, wrong.join('; '));
+  check(`each of ${INVALID.length} inputs that are not one number is not dialled, and Settings says the first thing wrong in one sentence, with nothing to put in the field's place`, wrong.length === 0, wrong.join('; '));
+  // Round 13: phone.ts has nothing for Settings to offer ('Keep only …', 'Use …'): no such function,
+  // and nothing in a reading but what is wrong.
+  const offers = Object.keys(phone).filter(k => !['normalise', 'readDial', 'canDial', 'telHref', 'showDial', 'dialProblem'].includes(k));
+  check("phone.ts offers nothing in the field's place: it exports only normalise, readDial, canDial, telHref, showDial and dialProblem (no dialKeep)", offers.length === 0, offers.join(', '));
   // The sentence never names a part of the field to delete: no quote, but the hours question's own group.
   const quoting = INVALID.filter(([raw, kind]) => !kind.startsWith('hours:') && /["\u201c\u201d]/.test(phone.dialProblem(raw))).map(([raw]) => JSON.stringify(raw));
   check('no sentence quotes a part of the field (the hours question names only its group)', quoting.length === 0, quoting.join(', '));
-  // The round-12 notes' examples (B4, B5), each with its sentence and buttons.
+  // The round-12 notes' examples (B4, B5), each with its sentence.
   const examples = [
-    ['Mum 416-555-0199', 'note', ['416-555-0199']], ['Mum (02) 9876 5432', 'note', ['(02) 9876 5432']], ['Mãe (11) 93456-7890', 'note', ['(11) 93456-7890']],
-    ['Home: (09) 123 4567', 'note', ['(09) 123 4567']], ['Cell #416-555-0199', 'note', ['416-555-0199']], ['Ph#416-555-0199', 'note', ['416-555-0199']],
-    ['Mum 02 9876 5432', 'note', ['02 9876 5432']], ['416 555 0199 Mum', 'note', ['416 555 0199']], ['416-555-0199 ext 2041 Mum', 'note', ['416-555-0199 ext 2041']],
-    ['416-555-0199 ext 2041#', 'ext', ['416-555-0199 ext 2041']], ['416-555-0199,2041#', 'ext', ['416-555-0199,2041']],
-    ['416-555-0199 #2041 (work)', 'note', ['416-555-0199 #2041']], ['0412 345 678#', 'note', ['0412 345 678']], ['0412 345 678 \u2713', 'note', ['0412 345 678']],
-    ['\ud83d\udcde 416 555 0199', 'note', ['416 555 0199']], ['Lifeline 13 11 14', 'note', ['13 11 14']], ['13 11 14 Lifeline', 'note', ['13 11 14']],
-    ['13 92 76 Yarn', 'note', ['13 92 76']], ['116 123 Samaritans', 'note', ['116 123']], ['Tel. 030/1234567', 'note', ['030/1234567']],
-    ['0470/12.34.56 Maman', 'note', ['0470/12.34.56']], ['Phone: (02) 9876 5432 Mobile: 0412 345 678', 'note', ['(02) 9876 5432', '0412 345 678']],
-    ['416 555 0199 Mum / 416 555 0200 Dad', 'note', ['416 555 0199', '416 555 0200']], ['416 555 0199 / 416 555 0200', 'two', ['416 555 0199', '416 555 0200']],
-    ['416 555 0199 24 hours', 'note', []], ['988 (24/7)', 'note', []], ['Lifeline 13 11 14 (24/7, 365 days)', 'note', []], ['13 11 14 365 days a year', 'note', []],
-    ['13 11 14 24 hrs', 'note', []], ['0412 345 678 365 days', 'note', []], ['Room 112 0412 345 678', 'note', []], ['13 11 14 - room 112', 'note', []],
-    ['911 room 112', 'note', []], ['416 555 0199 ramal 2041', 'note ext', []], ['13 11 14 poste 2041', 'note', []], ['#31#416 555 0199', 'note', []],
-    ['*31#416-555-0199', 'note', []], ['[416] 555 0199', 'note', []], ['*67 416 555 0199', 'note', []], ['1 800 273 Talk (8255)', 'note keypad', []],
-    ['1 800 799 Safe (7233)', 'note keypad', []], ['1 800 4 A CHILD', 'note keypad', []], ['1-866-4-U-TREVOR', 'note keypad', []],
-    ['0 61 51/12 34 56 Maman', 'note', []], ['Tel. 0 61 51/12 34 56', 'note', []], ['04 72/12 34 56 privat', 'note', []], ['Mama 06/12 34 56 78', 'note', []],
-    ['988 24/7 116 123', 'note', []], ['416-555-0199,2041 365 days', 'note', []], ['030 1234567 9:00-17:00', 'note', []], ['416 555 0199 (9:00)', 'note', []],
-    ['416 555 0199 24*7', 'note', []], ['06 12 34 56 78 Maman', 'note', []], ['Mum 91 123 45 67', 'note', []], ['0 61 51/12 34 56', 'slash', ['0 61 51 12 34 56']],
-    ['988 24/7 365', 'note', []], ['999 (24/7 365)', 'note', []], ['416 555 0199 !', 'note', ['416 555 0199']], ['((416)) 555 0199', 'other', []],
-    ['++1 416 555 0199', 'other', []], ['416_555_0199', 'other', []], ['1-800-273 Talk (8255)', 'note keypad', []], ['1 800 273 talk (8255)', 'note keypad', []],
-    ['1 800 273 Talk 8255', 'note keypad', []], ['1 800 656 Hope (4673)', 'note keypad', []], ['0800 Lifeline (0800 543 354)', 'note', []],
-    ['1800 Respect (1800 737 732)', 'note', []], ['13 Yarn', 'note keypad', []], ['13 92 Yarn', 'note keypad', []], ['13 YARN', 'note keypad', []],
-    ['1300 Mum', 'note keypad', []], ['13 11 14 1 for counselling', 'note keypad', []], ['(11) 3456-7890 ramal 2041', 'note ext', []],
-    ['+81 3-1234-5678 \u5185\u7dda204', 'note ext', []], ['416-555-0199 then dial 2041', 'note ext', []], ['0412 345 678 room 911', 'note ext', []]];
+    ['Mum 416-555-0199', 'note'], ['Mum (02) 9876 5432', 'note'], ['Mãe (11) 93456-7890', 'note'],
+    ['Home: (09) 123 4567', 'note'], ['Cell #416-555-0199', 'note'], ['Ph#416-555-0199', 'note'],
+    ['Mum 02 9876 5432', 'note'], ['416 555 0199 Mum', 'note'], ['416-555-0199 ext 2041 Mum', 'note'],
+    ['416-555-0199 ext 2041#', 'ext'], ['416-555-0199,2041#', 'ext'],
+    ['416-555-0199 #2041 (work)', 'note'], ['0412 345 678#', 'note'], ['0412 345 678 \u2713', 'note'],
+    ['\ud83d\udcde 416 555 0199', 'note'], ['Lifeline 13 11 14', 'note'], ['13 11 14 Lifeline', 'note'],
+    ['13 92 76 Yarn', 'note'], ['116 123 Samaritans', 'note'], ['Tel. 030/1234567', 'note'],
+    ['0470/12.34.56 Maman', 'note'], ['Phone: (02) 9876 5432 Mobile: 0412 345 678', 'note'],
+    ['416 555 0199 Mum / 416 555 0200 Dad', 'note'], ['416 555 0199 / 416 555 0200', 'two'],
+    ['416 555 0199 24 hours', 'note'], ['988 (24/7)', 'note'], ['Lifeline 13 11 14 (24/7, 365 days)', 'note'], ['13 11 14 365 days a year', 'note'],
+    ['13 11 14 24 hrs', 'note'], ['0412 345 678 365 days', 'note'], ['Room 112 0412 345 678', 'note'], ['13 11 14 - room 112', 'note'],
+    ['911 room 112', 'note'], ['416 555 0199 ramal 2041', 'note ext'], ['13 11 14 poste 2041', 'note'], ['#31#416 555 0199', 'note'],
+    ['*31#416-555-0199', 'note'], ['[416] 555 0199', 'note'], ['*67 416 555 0199', 'note'], ['1 800 273 Talk (8255)', 'note keypad'],
+    ['1 800 799 Safe (7233)', 'note keypad'], ['1 800 4 A CHILD', 'note keypad'], ['1-866-4-U-TREVOR', 'note keypad'],
+    ['0 61 51/12 34 56 Maman', 'note'], ['Tel. 0 61 51/12 34 56', 'note'], ['04 72/12 34 56 privat', 'note'], ['Mama 06/12 34 56 78', 'note'],
+    ['988 24/7 116 123', 'note'], ['416-555-0199,2041 365 days', 'note'], ['030 1234567 9:00-17:00', 'note'], ['416 555 0199 (9:00)', 'note'],
+    ['416 555 0199 24*7', 'note'], ['06 12 34 56 78 Maman', 'note'], ['Mum 91 123 45 67', 'note'], ['0 61 51/12 34 56', 'slash'],
+    ['988 24/7 365', 'note'], ['999 (24/7 365)', 'note'], ['416 555 0199 !', 'note'], ['((416)) 555 0199', 'other'],
+    ['++1 416 555 0199', 'other'], ['416_555_0199', 'other'], ['1-800-273 Talk (8255)', 'note keypad'], ['1 800 273 talk (8255)', 'note keypad'],
+    ['1 800 273 Talk 8255', 'note keypad'], ['1 800 656 Hope (4673)', 'note keypad'], ['0800 Lifeline (0800 543 354)', 'note'],
+    ['1800 Respect (1800 737 732)', 'note'], ['13 Yarn', 'note keypad'], ['13 92 Yarn', 'note keypad'], ['13 YARN', 'note keypad'],
+    ['1300 Mum', 'note keypad'], ['13 11 14 1 for counselling', 'note keypad'], ['(11) 3456-7890 ramal 2041', 'note ext'],
+    ['+81 3-1234-5678 \u5185\u7dda204', 'note ext'], ['416-555-0199 then dial 2041', 'note ext'], ['0412 345 678 room 911', 'note ext']];
   const missing = examples.filter(e => !INVALID.some(row => JSON.stringify(row) === JSON.stringify(e))).map(([raw]) => JSON.stringify(raw));
-  check("the round-12 notes' examples are in the table as they say ('Mum (02) 9876 5432' offers '(02) 9876 5432'; '416 555 0199 24 hours' and '06 12 34 56 78 Maman' none; '1 800 273 Talk (8255)' none, with the keypad sentence)", missing.length === 0, missing.join(', '));
-  const dialled = ['0032 470/12.34.56', '0032 (0)470/12.34.56', '0049 6221/12345', '0043 664/1234567'].filter(w => !VALID.some(([raw, tel]) => raw === w && phone.telHref(w) === tel));
-  check("the round-12 '/' numbers after an exit code are in the table of numbers dialled ('0032 470/12.34.56', '0049 6221/12345')", dialled.length === 0, dialled.join(', '));
+  check("the round-12 notes' examples are in the table with their sentences ('1 800 273 Talk (8255)' with the keypad one)", missing.length === 0, missing.join(', '));
+  // The round-13 notes' and r13-01's inputs (C1, C2, C3 and the round-12 button inputs), each with its sentence.
+  const r13 = [
+    ['1 800 273 Talk (Lifeline)', 'note keypad'], ['1 800 273 talk (lifeline)', 'note keypad'], ['Call 1 800 273 Talk (Lifeline)', 'note keypad'],
+    ['1 800 273 Talk (US)', 'note keypad'], ['1 800 799 Safe (hotline)', 'note keypad'], ['1 800 656 Hope (RAINN)', 'note keypad'], ['1800 Respect (DV)', 'note keypad'],
+    ['0800 Lifeline (NZ)', 'note keypad'], ['0800 (LIFELINE)', 'note keypad'], ['1 800 273 (TALK)', 'note keypad'], ['1-800-273 (TALK)', 'note keypad'],
+    ['1-800-273-(TALK)', 'note keypad'], ['416-555-0199(cell)', 'note'], ['416 555 0199 (MOBILE)', 'note'], ['13 11 14 (Lifeline)', 'note'],
+    ['0800 543 354 (Lifeline)', 'note'], ['1 800 273 TALK (Lifeline)', 'note keypad'], ['0800 Lifeline (0800 543 354)', 'note'], ['416-555 (HELP)', 'note'],
+    ['211 (8:00-20:00)', 'note'], ['211 8:30-4:30', 'note'], ['311 (9:00-17:00)', 'note'], ['116 111 (14:00-20:00)', 'note'], ['116 123 (9:00)', 'note'],
+    ['13 11 14 (9:00)', 'note'], ['988 (9:00-17:00)', 'note'], ['988 24*7', 'note'], ['988 24\u00d77', 'note'], ['1737 (24*7)', 'note'], ['911 (24*7)', 'note'],
+    ['\ud83d\udcde988 24*7', 'note'], ['416_555_0199', 'other'], ['416*555*0199', 'other'], ['((416)) 555 0199', 'other'], ['++1 416 555 0199', 'other'],
+    ['*988', 'other'], ['#988', 'other'], ['2041#', 'other'], ['#2041', 'other'],
+    ['988 24 hours', 'note'], ['211 24 hrs', 'note'], ['Apt 4 988', 'note'], ['*67 988', 'other'], ['Room 112 - 988', 'note'], ['116 123 - 365 days', 'note'],
+    ['416-555-0199, 24 hours', 'note'], ['416-555-0199, 2nd line', 'note'], ['211, 24 hrs', 'note'], ['9.00-17.00: 416 555 0199', 'note'],
+    ['0900-1700: 020 7946 0958', 'note'], ['020 7946 0958; 0900-1700', 'two'], ['Mon-Fri 0900-1700 - 3114', 'note'], ['0412 345 678 (02 9876 5432', 'long'],
+    ['416 555 0199) 416 555 0200', 'long'], ['(Mon-Fri 0900-1700) 416 555 0199', 'note'], ['Mum (02) 9876 5432', 'note']];
+  const missing13 = r13.filter(e => !INVALID.some(row => JSON.stringify(row) === JSON.stringify(e))).map(([raw]) => JSON.stringify(raw));
+  check("the round-13 notes' inputs are in the table with their sentences: keypad words in or before a bracket ('1 800 273 Talk (Lifeline)', '0800 (LIFELINE)') the keypad one; a short helpline with a time note ('211 (8:00-20:00)', '988 24*7') the note's; '*988' and '*67 988' 'other'; round 12's button inputs ('988 24 hours', '9.00-17.00: 416 555 0199') the sentence alone",
+    missing13.length === 0, missing13.join(', '));
+  const dialled = ['0032 470/12.34.56', '0032 (0)470/12.34.56', '0049 6221/12345', '0043 664/1234567', '(0049) 6221/12345', '(0032) 470/12.34.56', '(0043) 664/1234567',
+    '(00 49) 6221/12345', '(011 49) 6221/12345', '(011) 4567-8901'].filter(w => !VALID.some(([raw, tel]) => raw === w && phone.telHref(w) === tel));
+  check("the round-12 and round-13 '/' numbers after an exit code, bare or in brackets, are in the table of numbers dialled ('0032 470/12.34.56', '(0049) 6221/12345', '(011 49) 6221/12345'), and '(011) 4567-8901' as it was", dialled.length === 0, dialled.join(', '));
   check("the trusted contact seeded in the app's tests, '+1 (416) 555-0199 ext. 2041', is one number",
     phone.telHref('+1 (416) 555-0199 ext. 2041') === 'tel:+14165550199,2041' && phone.showDial('+1 (416) 555-0199 ext. 2041') === '+1 (416) 555-0199, then extension 2041');
-  // Tapping a button sets the field to its number: then that is what SOS dials, every digit shown on
-  // the button, and 'Will dial' shows it as written; Settings says nothing more.
-  const went = [];
-  let taps = 0;
-  for (const [raw, , keep] of INVALID) {
-    for (const value of keep) {
-      taps++;
-      const h = byHand(value), digits = ascii(value).replace(/\D/g, '');
-      const want = h && h.ok ? `tel:${h.number}${h.ext ? h.pause + h.ext : ''}` : '(not one number)';
-      const shown = ascii(phone.showDial(value));
-      const handShown = h && h.ok ? (h.zero < 0 ? h.num : h.num.replace(/\([ .-]*0[ .-]*\)/, '')).replace(/ +/g, ' ') + (h.ext ? `, then extension ${h.ext}` : '') : '';
-      if (phone.telHref(value) !== want || phone.dialProblem(value) !== '' || !h || !h.ok || (h.number + h.ext).replace(/\D/g, '') !== (h.zero >= 0 ? digits.slice(0, h.zero) + digits.slice(h.zero + 1) : digits)
-        || loose(shown) !== loose(handShown)) {
-        went.push(`${JSON.stringify(raw)}: tapping "${value}" dials ${phone.telHref(value) || 'nothing'} and shows "${shown}", not ${want} "${handShown}"`);
-      }
-      if (!phone.canDial(value) || !norm(raw).replace(/ +/g, ' ').includes(value) && !norm(raw).replace(/ +/g, ' ').replace('/', ' ').includes(value)) went.push(`${JSON.stringify(raw)}: "${value}" is not a stretch of the field as written`);
-    }
-  }
-  check(`tapping each of the ${taps} buttons in the table leaves a field that is one number, dialled with every digit on the button, with no warning`, went.length === 0 && taps > 100, went.join('; '));
 }
 
 // ── 3. The old generator of every way of writing a person's mobile and landline in 31 countries,
@@ -1312,10 +1312,10 @@ function* variants() {
 }
 // What the contract dials for a plain form: '+' if written, then every digit written, but the 0 of
 // a '(0)' after '+' or '00'.
-const dialledAsWritten = w => (/^\(?\+/.test(w) ? '+' : '') + (/^(?:\+|00)/.test(w) ? w.replace(/\(0\)/, '') : w).replace(/\D/g, '');
+const dialledAsWritten = w => (/^\(?\+/.test(w) ? '+' : '') + (/^\(?(?:\+|00)/.test(w) ? w.replace(/\(0\)/, '') : w).replace(/\D/g, '');
 // A few are refused, and say why: a first or last group like hours ('+7 495 123 12-12', '06-20 123
-// 4567'), a '/' the number can't hold ('06/20 123 4567': written with a space, it is offered), an
-// 'x' after a group of fewer than 3 digits ('06 12 34 56 78 x12'). [problem, the group asked about], or null.
+// 4567'), a '/' the number can't hold ('06/20 123 4567': the sentence says to write a space for it),
+// an 'x' after a group of fewer than 3 digits ('06 12 34 56 78 x12'). [problem, the group asked about], or null.
 function refused(w, note) {
   if (/^ x/.test(note) && !/\d{3}$/.test(w)) return ['note', ''];
   if (/\d\/\d/.test(w) && !slashOk(w)) return ['slash', ''];
@@ -1424,9 +1424,12 @@ function slashForm(raw, country) {
 }
 // Those with at most 6 digits before the '/' and 3 or more straight after it, or a group of 3 before
 // it and 4 more digits after it ('0470/12.34.56', '089/12 34 56 78'), are dialled. The rest are not:
-// a '/' inside the number ('04 72/12 34 56', '0 61 51/12 34 56'), with the field with a space for it
-// offered; a note's '/' ('7/24'); two numbers for more than 6 digits before it or a second '/'.
-const SLASH_ALL = [...new Set([...SLASH_GIVEN, ...FORMS.map(([w, c]) => slashForm(w, c)).filter(Boolean)])];
+// a '/' inside the number ('04 72/12 34 56', '0 61 51/12 34 56'), the sentence saying to write a space
+// for it; a note's '/' ('7/24'); two numbers for more than 6 digits before it or a second '/'. Those
+// from abroad after '00' or '011' are written with the exit code and country code in brackets too
+// ('(0049) 6221/12345', '(011 49) 6221/12345'), counted as the bare ones are (round 13).
+const SLASH_FROM = FORMS.map(([w, c]) => slashForm(w, c)).filter(Boolean);
+const SLASH_ALL = [...new Set([...SLASH_GIVEN, ...SLASH_FROM, ...SLASH_FROM.filter(w => /^(?:00|011)[ -]?[1-9]\d*[ -]/.test(w)).map(w => w.replace(/^((?:00|011)[ -]?[1-9]\d*)([ -])/, '($1)$2'))])];
 const SLASH = SLASH_ALL.filter(w => slashOk(w) && !hoursIn(w));
 // Those it can't hold, with the round-12 reports' ('0 61 51/12 34 56', '04 72/12 34 56', '06/12 34 56 78').
 const SLASH_REFUSED = [...new Set([...SLASH_ALL.filter(w => !slashOk(w) && !hoursIn(w)), '0 61 51/12 34 56', '04 72/12 34 56', '02 45/12 34 56', '0 89/12 34 56',
@@ -1443,15 +1446,29 @@ const SLASH_REFUSED = [...new Set([...SLASH_ALL.filter(w => !slashOk(w) && !hour
   const notA = A.filter(w => phone.telHref(w) !== `tel:${dialledAsWritten(w)}`).map(w => `${JSON.stringify(w)} -> ${phone.telHref(w) || phone.dialProblem(w)}`);
   const fromAbroad = SLASH.filter(w => /^(?:00|011)/.test(w));
   check(`each of round 12's ${A.length} numbers with an exit code before a '/' that the 6 digits don't count ('0032 470/12.34.56', '0049 6221/12345', '0043 664/1234567'), and the ${fromAbroad.length} the generator writes so, dials every digit written`, notA.length === 0 && fromAbroad.length > 20, notA.join('; '));
+  // Round 13: the exit code in a bracket with the country code is not counted either, as the '+' of
+  // '(+49) 6221/12345' never was; a number that starts 011 ('(011) 4567-8901') reads as it did.
+  const A13 = ['(0049) 6221/12345', '(0032) 470/12.34.56', '(0043) 664/1234567', '(00 49) 6221/12345', '(011 49) 6221/12345', '(0049) (0)6221/12345', '(0032) (0)470/12.34.56',
+    '( 0049 ) 6221/12345', '(0049)6221/12345', '(00 32) 470/12 34 56', '(011 1) 416/555-0199', '(0049) 30/1234567', '(+49) 6221/12345'];
+  const notA13 = A13.filter(w => phone.telHref(w) !== `tel:${dialledAsWritten(w)}`).map(w => `${JSON.stringify(w)} -> ${phone.telHref(w) || phone.dialProblem(w)}`);
+  const bracketed = SLASH.filter(w => /^\((?:00|011)/.test(w));
+  // (C4 of the notes, 'the slash sentence, never two', is for these when they can't be read: none is
+  // left. A '/' after more than 6 digits but the exit code stays two numbers, bracketed or not, as
+  // with '+': '(0044) 20 7946 0958/0959' is a number and another ending, and a space for the '/'
+  // would dial both as one.)
+  const still = ['(011) 4567-8901', '(011) 4567/8901', '(0049) 62211/12345', '(0044) 20 7946 0958/0959', '(0011 49) 6221/12345', '(00) 49 6221/12345', '(0 0 49) 6221/12345']
+    .map(w => [w, phone.readDial(w)]);
+  const stillOk = still[0][1].ok && phone.telHref('(011) 4567-8901') === 'tel:01145678901' && still.slice(1).every(([w, r]) => !r.ok && r.problem === 'two');
+  check(`each of round 13's ${A13.length} numbers with the exit code in a bracket before a '/' ('(0049) 6221/12345', '(011 49) 6221/12345', '(0049) (0)6221/12345'), and the ${bracketed.length} the generator writes so, dials every digit written, but a '(0)' after 00; '(011) 4567-8901' dials as it did, and '(011) 4567/8901', '(0049) 62211/12345' (7 digits after the exit code), '(0044) 20 7946 0958/0959' (as '+44 20 7946 0958/0959'), '(0011 49) 6221/12345' (as '0011 49 6221/12345') and '(00) 49 6221/12345' are still two numbers`,
+    notA13.length === 0 && bracketed.length > 10 && stillOk, `${notA13.join('; ')} ${stillOk ? '' : JSON.stringify(still)}`);
   const out = [...new Set([...SLASH_ALL, '04 72/12 34 56', '0 61 51/12 34 56', '0412 9876/5432', '7/24', '24/7', '9/5', '365/24', '416 555/0199/0200', '06-30/123/4567', '416/555 0199/0200',
-    '0049 6221 1/2345', '0049 06221/123456', '0011 49 6221/12345', '010 49 6221/12345'])]
+    '0049 6221 1/2345', '0049 06221/123456', '0011 49 6221/12345', '010 49 6221/12345', '(0049) 06221/123456', '(0049) 6221 1/2345', '(0049) 62/1'])]
     .filter(w => !SLASH.includes(w) && !hoursIn(w));
   const why = w => (w.match(/\//g).length > 1 || beforeSlash(w.slice(0, w.indexOf('/'))) > 6 ? 'two'
     : /^\(?0/.test(w.slice(w.lastIndexOf(' ', w.indexOf('/')) + 1)) || /\d/.test(w.slice(0, w.lastIndexOf(' ', w.indexOf('/')) + 1)) && /\d/.test(w.slice(w.indexOf('/')).replace(/^\S*/, '')) ? 'slash' : 'note');
-  const kept = out.filter(w => phone.canDial(w) || phone.readDial(w).problem !== why(w)
-    || why(w) === 'slash' && JSON.stringify(phone.dialKeep(w)) !== JSON.stringify(phone.canDial(w.replace('/', ' ')) ? [{ verb: 'Use', value: w.replace('/', ' ') }] : []))
-    .map(w => `${JSON.stringify(w)} -> ${phone.telHref(w) || phone.dialProblem(w)} ${JSON.stringify(phone.dialKeep(w))}`);
-  check(`each of ${out.length} others is not dialled: a '/' inside the number ('04 72/12 34 56', '0 61 51/12 34 56'), offered with a space for it; a note's ('7/24', '365/24'); two numbers for more than 6 digits before it, an exit code not counted ('0049 06221/123456', '0011 49 6221/12345'), or a second '/'`, kept.length === 0 && out.length >= 7, kept.slice(0, 15).join('; '));
+  const kept = out.filter(w => phone.canDial(w) || phone.readDial(w).problem !== why(w))
+    .map(w => `${JSON.stringify(w)} -> ${phone.telHref(w) || phone.dialProblem(w)}`);
+  check(`each of ${out.length} others is not dialled: a '/' inside the number ('04 72/12 34 56', '0 61 51/12 34 56'), saying to write a space for it; a note's ('7/24', '365/24'); two numbers for more than 6 digits before it, an exit code not counted ('0049 06221/123456', '0011 49 6221/12345', '(0049) 06221/123456'), or a second '/'`, kept.length === 0 && out.length >= 7, kept.slice(0, 15).join('; '));
 }
 
 // The base numbers: every input of the old corpus and of the reports that is one number, and an
@@ -1498,7 +1515,7 @@ function sampler(bases) {
 
 const FAMILIES = {
   corpus: 'every input of the old corpus',
-  issues: 'every input in the round-8 to round-12 issue files',
+  issues: 'every input in the round-8 to round-13 issue files',
   variants: "all of the old generator's inputs: each number with every note after it, every note before it, and a second number after it",
   1: 'a note after the number, with every joiner (every base)',
   '1h': 'opening hours built from parts (days, a start, a joiner, an end) after the number',
@@ -1513,7 +1530,17 @@ const FAMILIES = {
   '4h': "hours built from parts, counts and 24/7 before the number, after ' ', ': ', a dash or in brackets",
   5: "a number with a '/' inside it, with a note after or before it, or a second number",
   '5r': "a '/' the number can't hold, with a note after or before it ('0 61 51/12 34 56 Maman', 'Tel. 0 61 51/12 34 56')",
+  6: "a toll-free start, a word and a note after it, bare, in brackets or after a mark ('1 800 273 Talk (Lifeline)', '0800 (LIFELINE)', '1-800-273-(TALK)')",
+  7: "a time or a mark beside the number, with every joiner ('211 (8:00-20:00)', '988 24*7', '*67 988', '116 123 (9:00)')",
 };
+// For 6: toll-free starts, words (keypad letters or not), what joins the note, and the notes.
+const TOLL_FREE = ['1 800 273', '1-800-273', '1-800-273-', '1 800', '1800', '1 800 799', '1 800 656', '1-866-4', '1 888', '1-877', '0800', '0508', '13', '1300', '1 800 4', '1800 273', '0800 543'];
+const TOLL_WORDS = ['Talk', 'talk', 'TALK', 'Safe', 'Hope', 'Respect', 'Lifeline', 'LIFELINE', 'A CHILD', 'U-TREVOR', 'Yarn', 'Mum', 'Mum (mobile)', '(TALK)', '(Talk)'];
+const TOLL_JOIN = [' (', '(', ' [', ', ', ' ', ' - ', '/', '-(', ': '];
+const TOLL_NOTES = ['Lifeline', 'lifeline', 'US', 'NZ', 'DV', 'RAINN', 'hotline', 'Mum', 'TALK', '8255', '7233', '4673', '0800 543 354', '24/7', '24 hours', '9:00', ''];
+// For 7: times and marks, after the number (with every joiner) and before it.
+const MARK_NOTES = ['8:00-20:00', '(8:00-20:00)', '9:00-17:00', '(9:00-17:00)', '14:00-20:00', '9:00', '(9:00)', '8:30-4:30', '24*7', '(24*7)', '24\u00d77', '24 * 7', '*', '#', '*67', '#31#',
+  '!', '?', '\u2713', '\ud83d\udcde', '9.00-17.00', '0900-1700', '24/7*', '(*)', '[9:00]', '_', '24:00'];
 
 function runAll() {
   for (const raw of CORPUS) verify('corpus', raw);
@@ -1521,16 +1548,16 @@ function runAll() {
   for (const raw of variants()) verify('variants', raw);
   // 1, 2 and 4 on every base.
   for (const P of BASES) {
-    for (const [open, close] of AFTER) for (const n of [...HAND, ...EXTS]) verify(1, P + open + n + close, [P, 'after', n, open]);
-    for (const n of COMMA_EXTS) verify(1, P + n, [P, 'after', '', '']);
-    for (const n of [',2041 Sam', ', 2041 front desk', ' ext 2041 reception', ' x2041 (Sam)']) verify(2, P + n, [P, 'after', '', '']);
-    for (const n of [...HAND, '06-20', '(06-20)', '06-22', '07-23', '09-17', '(09-17)', '08-20']) verify(4, n + ' ' + P, [P, 'before', n, '']);
-    for (const n of LEADS) for (const j of [' - ', ' \u2013 ', ' \u2014 ']) verify(4, n + j + P, [P, 'before', n, '']);
+    for (const [open, close] of AFTER) for (const n of [...HAND, ...EXTS]) verify(1, P + open + n + close);
+    for (const n of COMMA_EXTS) verify(1, P + n);
+    for (const n of [',2041 Sam', ', 2041 front desk', ' ext 2041 reception', ' x2041 (Sam)']) verify(2, P + n);
+    for (const n of [...HAND, '06-20', '(06-20)', '06-22', '07-23', '09-17', '(09-17)', '08-20']) verify(4, n + ' ' + P);
+    for (const n of LEADS) for (const j of [' - ', ' \u2013 ', ' \u2014 ']) verify(4, n + j + P);
   }
   // Sampled notes after the number.
   const after = (id, notes, count) => {
     const take = sampler(BASES);
-    for (const text of notes) for (const [open, close] of AFTER) for (const base of take(count)) verify(id, base + open + text + close, [base, 'after', text, open]);
+    for (const text of notes) for (const [open, close] of AFTER) for (const base of take(count)) verify(id, base + open + text + close);
   };
   after('1h', RANGES, 10);
   after('1c', COUNTS, 700);
@@ -1540,7 +1567,7 @@ function runAll() {
   const extThen = (notes, count) => {
     const take = sampler(BASES);
     for (const text of notes) for (const e of [',2041', ', 2041', ';2041']) for (const [open, close] of [[' ', ''], [' (', ')'], [' \u00b7 ', '']]) {
-      for (const base of take(count)) verify('2n', base + e + open + text + close, [base, 'after', '', '']);
+      for (const base of take(count)) verify('2n', base + e + open + text + close);
     }
   };
   extThen(HAND, 60);
@@ -1571,7 +1598,7 @@ function runAll() {
   // Sampled notes before the number.
   const before = (notes, count, joins = BEFORE) => {
     const take = sampler(BASES);
-    for (const text of notes) for (const [open, close] of joins) for (const base of take(count)) verify('4h', open + text + close + base, [base, 'before', text, open]);
+    for (const text of notes) for (const [open, close] of joins) for (const base of take(count)) verify('4h', open + text + close + base);
   };
   before(RANGES, 8);
   before([...COUNTS, ...ROUND], 300);
@@ -1579,15 +1606,31 @@ function runAll() {
   before(HOURS, 300, BEFORE.slice(1));
   // A '/' inside the number, with notes and second numbers.
   const takeS = sampler(SLASH);
-  for (const n of HAND) for (const [open, close] of AFTER) for (const base of takeS(12)) verify(5, base + open + n + close, [base, 'after', n, open]);
-  for (const n of HAND) for (const base of takeS(12)) verify(5, n + ' ' + base, [base, 'before', n, '']);
-  for (const r of RANGES) for (const base of takeS(1)) verify(5, base + ' ' + r, [base, 'after', r, ' ']);
+  for (const n of HAND) for (const [open, close] of AFTER) for (const base of takeS(12)) verify(5, base + open + n + close);
+  for (const n of HAND) for (const base of takeS(12)) verify(5, n + ' ' + base);
+  for (const r of RANGES) for (const base of takeS(1)) verify(5, base + ' ' + r);
   for (const base of SLASH) for (const q of [NA1[0], '0412 345 678']) for (const sep of [' / ', ' or ', ', ', ' (']) verify(5, base + sep + q + (sep === ' (' ? ')' : ''));
-  // A '/' the number can't hold, with a note after or before it: no button, since no stretch of the
-  // field is one number. (' x12' is a note's only after a group of 1-2 digits.)
+  // A '/' the number can't hold, with a note after or before it. (' x12' is a note's only after a
+  // group of 1-2 digits.)
+  // Toll-free starts with words and a note after them (sampled starts and words, every join and note).
+  {
+    let k = 0;
+    for (const start of TOLL_FREE) for (const w of TOLL_WORDS) for (const j of TOLL_JOIN) for (const n of TOLL_NOTES) {
+      const close = j.includes('(') ? [')', ''][k % 2] : j.includes('[') ? ']' : '';
+      if (k++ % 3 === 0) verify(6, (k % 11 === 0 ? 'Call ' : '') + start + [' ', '', '-'][k % 3] + w + (n ? j + n + close : ''));
+    }
+  }
+  // Times and marks beside the number, after it with every joiner and before it.
+  {
+    const take = sampler(BASES);
+    for (const n of MARK_NOTES) {
+      for (const [open, close] of [...AFTER, ['', ''], [':', ''], ['*', ''], ['(', ')']]) for (const base of take(60)) verify(7, base + open + n + close);
+      for (const [open, close] of [['', ' '], ['', ''], ['', ': '], ['(', ') ']]) for (const base of take(60)) verify(7, open + n + close + base);
+    }
+  }
   for (const base of SLASH_REFUSED) {
-    for (const n of [' Maman', ' (B\u00fcro)', ' privat', ' ab 18 Uhr', ' (mobil)', ' ramal 2041', ' mobil', ', Mum', ' - Mum', ' Mum 24/7', ...(/\D\d{1,2}$/.test(base) ? [' x12'] : [])]) verify('5r', base + n, 'no button');
-    for (const n of ['Tel. ', 'Mama ', 'B\u00fcro: ', 'Mum - ', '(Mum) ', '24/7 Mum ']) verify('5r', n + base, 'no button');
+    for (const n of [' Maman', ' (B\u00fcro)', ' privat', ' ab 18 Uhr', ' (mobil)', ' ramal 2041', ' mobil', ', Mum', ' - Mum', ' Mum 24/7', ...(/\D\d{1,2}$/.test(base) ? [' x12'] : [])]) verify('5r', base + n);
+    for (const n of ['Tel. ', 'Mama ', 'B\u00fcro: ', 'Mum - ', '(Mum) ', '24/7 Mum ']) verify('5r', n + base);
   }
 }
 
@@ -1611,9 +1654,7 @@ function summary() {
   check(`the base numbers: ${BASES.length} (${plainOnes.length} from the corpus and the reports, and every ${step}th of part 3's plain forms with an extension or none), in ${sampler(BASES).classes} shapes`, BASES.length > 3000);
   for (const [id, name] of Object.entries(FAMILIES)) {
     const f = fam[id] || blank();
-    const first = f.exact + f.doubt;
-    const offered = f.offered ? `; ${f.offered} offer a number${first ? `; with a note with no digits, ${f.exact} offer the number generated alone and ${f.doubt} none, its group at the note's side in doubt` : ''}` : '';
-    check(`${id}. ${name}: each is not dialled, or dialled with exactly the digits written, as the contract reads it, and Settings says and offers what the contract says, each button a whole number of the field and all of them every digit of it (${f.inputs} inputs, ${f.dialled} dialled${offered}${f.none ? `; ${f.none} with no button, as there must be none` : ''})`,
+    check(`${id}. ${name}: each is not dialled, or dialled with exactly the digits written, as the contract reads it, and Settings says what the contract says and offers nothing in the field's place (${f.inputs} inputs, ${f.dialled} dialled, ${f.notes} with the note's sentence, ${f.keypad} with the keypad one)`,
       f.fails === 0 && f.inputs > 0, f.fails ? `${f.fails} wrong: ${f.examples.join('; ')}` : '');
   }
   check(`${total} inputs in ${((Date.now() - started) / 1000).toFixed(0)}s, on ${THREADS} thread${THREADS > 1 ? 's' : ''}`, true);
@@ -2100,5 +2141,34 @@ function issueInputs() {
     '*416-555-0199', '#31#416-555-0199', 'Ph# (02) 9876 5432', 'Phone # 416-555-0199', 'Cell# 416-555-0199', '*988', '#988', 'Cell #4165550199',
     '416-555-0199,,2041#', '416-555-0199 x2041#', '416-555-0199 #2041#', '416-555-0199 ext. 2041 #', 'Mum 416-555-0199 ext 2041#',
     '0 61 51/12 34 56 mobil', '02/12 34 56 78 Maman', '0 30/12 34 56 78 (B\u00fcro)', '06/12 34 56 78', '416 555 0199 (24/7)',
+    // round 13 (r13-01, and the notes' examples)
+    '988 24 hours', '416-555-0199, 24 hours', '9.00-17.00: 416 555 0199', '1 800 273 Talk (Lifeline)', '1 800 273', '211 (8:00-20:00)',
+    '(0049) 6221/12345', 'Mum (02) 9876 5432', '(02) 9876 5432', 'Cell #416-555-0199', '416-555-0199', '416-555-0199 ext 2041#', '13 11 14 Lifeline',
+    '13 11 14', '1 800 273 Talk (8255)', '988 24/7 116 123', '0 61 51/12 34 56 Maman', '0032 470/12.34.56', '0049 6221/12345', '0043 664/1234567',
+    '011 49 6221/12345', '((416)) 555 0199', '416_555_0199', '(0)', 'Room 112 612 345 678', '1 800 273 (TALK)', '0800 Lifeline (NZ)',
+    '1 800 273 talk (lifeline)', 'Call 1 800 273 Talk (Lifeline)', '1 800 273 Talk (US)', '1 800 273 Talk/Lifeline', '1 800 799 Safe (hotline)',
+    '1 800 656 Hope (RAINN)', '1800 Respect (DV)', '0800 (LIFELINE)', '1-800-273 (TALK)', '1-800-273-(TALK)', '1-800-273', '416-555 (HELP)',
+    '1 800 273 Talk, Lifeline', '1 800 273 TALK (Lifeline)', '1 800 273 [TALK]', '1 800 273 Talk (', '0800 Lifeline', '416-555-0199(cell)',
+    '0800 Lifeline (0800 543 354)', '1 800 273/Talk', '416 555 0199 (MOBILE)', '13 11 14 (Lifeline)', '0800 543 354 (Lifeline)', '988 24*7',
+    '13 11 14 (9:00)', '211 8:30-4:30', '311 (9:00-17:00)', '116 111 (14:00-20:00)', '116 123 (9:00)', '988 (9:00-17:00)', '988 24\u00d77',
+    '1737 (24*7)', '911 (24*7)', '\ud83d\udcde988 24*7', '030 1234567 9:00-17:00', '416 555 0199 (9:00)', '416 555 0199 24*7', '116 123 24*7',
+    '116 123 24', '211 (800-2000)', '(9:00)', '24*7', '416*555*0199', '++1 416 555 0199', '(0032) 470/12.34.56', '(+49) 6221/12345',
+    '(0043) 664/1234567', '(00 49) 6221/12345', '(0049) 30/1234567', '(0049)', '00', '011', '(011 49) 6221/12345', '(+49)',
+    '(011) 4567-8901 365 days', 'room 112 (011) 4567-8901', '(011) 4567-8901', '0412 345 678 (02 9876 5432', '416 555 0199 (0412 345 678',
+    '416 555 0199) 416 555 0200', '(416 555 0199', '416 555 0199 (', '416 555 0199', '(Mon-Fri 0900-1700) 416 555 0199',
+    '416-555-0199 (0900-1700 hours)', '0900-1700', '+(44 20 7946 0958', '011 44 20 (7946 0958 Mum', 'Mum 416 555 0199 (mobile', '416-555-0199 (9-5',
+    '+1 (416) 555-0199 (988', 'Apt 4 988', '*67 988', '988 24hrs', '988 24 h', '988 24 Std.', '988 24 ore', '211 24 hrs', 'Crisis line 988 24 hours',
+    '911 24 hrs', '111 24 hours', '1737 24 hours', '113 24 uur', '142 24 Stunden', '988 7 days', '911 2 rings', '4 988', 'Room 12 911', '12 911',
+    '67 988', '*67 911', '67 911', 'Room 112 - 011 123 4567', '112 - 011 123 4567', '011 123 4567', '*67988', '67988', '*67741741', '67741741',
+    'Room 112 - 988', '112 - 988', '116 123 - 365 days', '116 123 - 365', '988 24', 'Apt 4 - 988', '988', '911', '116 123', 'Lifeline 13 11 14',
+    '211 24', '911 24', '1737 24', '113 24', '142 24', '988 7', '911 2', '24', '13 11 14 24 hrs', '13 92 76 Yarn', 'Crisis line 988',
+    '116 123 Samaritans', '0412 345 678 Mum', '416-555-0199, 2nd line', '416-555-0199, 2 rings', '211, 24 hrs', '116 123, 24 hours', '116 123, 24',
+    'Lifeline 13 11 14, 24 hours', '13 11 14, 24', '0800 1111, 24 hours', '0800 1111, 24', '(02) 9876 5432; 2 rings', '416 555 0199, 3rd floor',
+    '(416) 555-0199, 24 hrs', '24 hours', '416-555-0199, 2', '211, 24', '(02) 9876 5432; 2', '416 555 0199, 3', '416-555-0199, 1',
+    '416-555-0199,2041#', '416-555-0199 ext 2041 Mum', '416-555-0199 #2041 (work)', '416-555-0199, 2041 Mum', '9.00-17.00',
+    '0900-1700: 020 7946 0958', 'Mo-Fr 0800-2000: 030 1234567', '416 555 0199 / 9.00-17.00', '020 7946 0958; 0900-1700', '0800 111 0 111, 0800-2000',
+    '030 1234567 [9.00-17.00]', '020 7946 0958 \u00b7 9.00-17.00', '416.555.0199 9.00-17.00)', '9:00-17:00', '0900-1700: +44 20 7946 0958',
+    '416 555 0199 open 9.00-17.00', 'Mon-Fri 0900-1700 - 3114', '3114', 'Mum 2121-1500', '*988', '#988', '2041#', '#2041', '(0049) (0)6221/12345',
+    '(0118) 496/0000', '(0011 49) 6221/12345', '(00) 49 6221/12345', '(0 0 49) 6221/12345', '(011) 4567/8901', '(0049) 62211/12345',
   ];
 }

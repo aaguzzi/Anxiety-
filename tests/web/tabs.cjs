@@ -33,8 +33,7 @@ const fs = require('fs');
 // - a quick second tap where a first one has just changed the screen under the finger takes nothing:
 //   Meditate's Keep, Delete, 'Show all' and 'Show more'; the Voice & sounds card, a meditation's play
 //   button where it was left, 'Add API key', an exercise's round close button, Welcome's 'Get
-//   started'; Settings' 'Keep only …' (no 'Call 988'); Box Breathing's Begin and Stop; a tap there
-//   later is taken;
+//   started'; Box Breathing's Begin and Stop; a tap there later is taken;
 // - Home: the featured practice before the update notice, whose link is only 'Update'; a week with
 //   no check-ins says so and offers one, and still shows the week's practice; the day is chosen with
 //   48px arrows, not the narrow bars;
@@ -1525,14 +1524,12 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
   //      it carries on where it was), 'Add API key' (Settings' phone field: no keyboard), an
   //      exercise's round close button (another practice's card: none opens), Welcome's 'Get started'
   //      (Home's featured practice or the tab bar);
-  //    - Settings' 'Keep only …' (Crisis support's 'Call 988' comes up under it: not dialled);
   //    - a Toolbox breathing exercise's Begin (Pause: it is not paused) and Stop (Begin: it does not
   //      begin again).
   //    A tap on the same spot 750ms after the first is taken.
   {
     const C = require('../layout/capture.cjs');
     const AF = require('./android-fonts.cjs');
-    const KEEP = { contactName: 'Alex', contactPhone: '+44 20 7946 0958 (mobile, evenings)' };
     const MEDS = [...C.MEDITATIONS, { ...C.MEDITATIONS[3], id: '1790000000005', title: 'Fifth One', createdAt: '2026-11-08T22:10:00.000Z' }];
     const wrong = [];
     let doubles = 0;
@@ -1547,7 +1544,6 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       asking: document.querySelectorAll('.saved-med-confirm').length,
       tab: document.querySelector('.nav-tab[aria-current="page"], .nav-tab.active')?.textContent.trim(),
       focus: document.activeElement.tagName + (document.activeElement.id ? '#' + document.activeElement.id : ''),
-      tel: window.__tel,
       text: document.body.innerText,
     }));
     const toMeditate = async (s, page) => { await s.tab('Meditate'); await s.phone(() => { window.__phone.config.lineMs = 1e8; }); };
@@ -1613,14 +1609,6 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         await b.scrollIntoViewIfNeeded();
         return b;
       }, m => !m.overlays.length && m.settings.onboarded && m.tab === 'Home'],
-      ["Settings' 'Keep only …'", KEEP, async (s, page) => {
-        await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
-        await page.waitForTimeout(700);
-        await page.evaluate(() => { window.__tel = []; addEventListener('click', e => { const a = e.target.closest('a[href^="tel:"], a[href^="sms:"]'); if (a && !e.defaultPrevented) { window.__tel.push(a.getAttribute('href')); e.preventDefault(); } }); });
-        const b = page.locator('.contact-keep button').first();
-        await atThird(page, b);
-        return b;
-      }, m => m.settings.contactPhone === '+44 20 7946 0958' && m.tel.length === 0],
       ['Box Breathing: Begin', {}, async (s, page) => {
         await s.openExercise('Box Breathing');
         await page.waitForTimeout(700);
@@ -1677,7 +1665,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       await c.context.close();
     })));
     for (let i = 0; i < jobs.length; i += 6) await Promise.all(jobs.slice(i, i + 6).map(j => j()));
-    check(`A quick second tap where the screen has just changed under the finger takes nothing (real touchscreen taps 150 and 400ms apart, ${doubles} double taps, 360x640 100% and 412x915 200%, Android's fonts): Meditate's Keep, Delete, 'Show all' and 'Show more'; the Voice & sounds card, a meditation's play button where it was left, 'Add API key', an exercise's round close button, Welcome's 'Get started'; Settings' 'Keep only …' (no 'Call 988'); Box Breathing's Begin and Stop. Later, the same spot takes the tap`,
+    check(`A quick second tap where the screen has just changed under the finger takes nothing (real touchscreen taps 150 and 400ms apart, ${doubles} double taps, 360x640 100% and 412x915 200%, Android's fonts): Meditate's Keep, Delete, 'Show all' and 'Show more'; the Voice & sounds card, a meditation's play button where it was left, 'Add API key', an exercise's round close button, Welcome's 'Get started'; Box Breathing's Begin and Stop. Later, the same spot takes the tap`,
       wrong.length === 0, wrong.join('; '));
   }
 

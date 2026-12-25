@@ -15,9 +15,10 @@
 // - an optional '+' at the very start ('(+44) 20 7946 0958' too), then digits, with ' ', '-', '.',
 //   '(' and ')' anywhere between or around them. Brackets are matched, not nested, and hold only
 //   digits and those. One '/' between two digits, with at most 6 digits before it (a '(0)' not
-//   dialled and an exit code at the very start, '00' or '011' before a 1-9, aside: '0032 470/…'), and
-//   3 or more straight after it ('030/1234567', '+43 664/1234567') or a group of 3 or more before it
-//   and 4 more digits after it ('0470/12.34.56', '089/12 34 56 78'); never '24/7'.
+//   dialled and an exit code at the very start, '00' or '011' before a 1-9, bare or in brackets,
+//   aside: '0032 470/…', '(0049) 6221/…'), and 3 or more straight after it ('030/1234567', '+43
+//   664/1234567') or a group of 3 or more before it and 4 more digits after it ('0470/12.34.56',
+//   '089/12 34 56 78'); never '24/7'.
 // - Every digit is dialled, in order, but for a '(0)' after '+' or '00' and the country code
 //   ('+44 (0)20 7946 0958' dials +442079460958): the trunk 0 written for people at home.
 // - At least 3 digits; at most 15 after '+', and 19 otherwise (room for an exit code: 00, 011, 0011).
@@ -31,12 +32,9 @@
 //   a run of ',' as typed, ';' as ','.
 // 'Will dial' shows the number as written, but for the '(0)' and a ' ', '-' or '.' before the
 // extension. Anything else is not dialled, and dialProblem says in one sentence what is wrong. It
-// never names a part to delete. Settings offers the number to keep in the field's place (`keep`)
-// only where the field leaves no doubt which digits it is (candidates()): each a run of number
-// characters read as one, or split only at a spaced '/', ', ', '; ' or ' - ' into parts that each
-// are; every digit of the field in one; one or two of 7 digits or more, or one of 3-6; none just
-// after an extension word, none whose first or last group a note beside it may own (offered()), and
-// none where the letters may be the number's own. tests/web/dial.cjs checks all of this.
+// never names a part to delete, and nothing is put in the field's place: which digits are a note's
+// can't be told from the text, so the person edits the field, and 'Will dial' shows what it then
+// dials. tests/web/dial.cjs checks all of this.
 
 export type Problem = 'note' | 'hours' | 'slash' | 'ext' | 'two' | 'long' | 'short' | 'other';
 
@@ -58,10 +56,6 @@ export type Reading =
       problem: Problem;
       /** For 'hours': the group, as written ('9-5'). */
       group: string;
-      /** What Settings offers to put in the field's place, each read as one number: for 'slash', the
-       * field with its '/' made a space; otherwise the numbers in the field, as written (at most two,
-       * in order, together every digit of it), and none where any doubt is left. */
-      keep: string[];
       /** The letters may be the number's keypad letters ('1-800-273-TALK', '1 800 4 A CHILD'). */
       keypad: boolean;
       /** After a number of 7 digits or more, the field ends with digits after a word or a mark, as
@@ -190,8 +184,12 @@ function fits(p: string, i: number, n: number): boolean {
 function count(p: string): number {
   return p.replace(/\D/g, '').length - ((/^\(? *\+|^\D*0\D*0/.test(p)) && /\d\D*\( *0 *\)/.test(p) ? 1 : 0);
 }
-/** How many digits an exit code at the very start of p takes up: '00' or '011' before a 1-9 ('0032 470/…'). */
-const lead = (p: string) => ((/^0/.test(p) && p.replace(/\D/g, '').match(/^(?:00|011)(?=[1-9])/)) || [''])[0].length;
+/**
+ * How many digits an exit code at the very start of p takes up, for the 6 before a '/': '00' or '011'
+ * before a 1-9, bare or with the country's first digit in brackets ('0032 470/…', '(0049) 6221/…'; not
+ * '(011) 4567/…', a number that starts 011).
+ */
+const lead = (p: string) => ((/^0|^\( *0(?:0|11) *[1-9]/.test(p) && p.replace(/\D/g, '').match(/^(?:00|011)(?=[1-9])/)) || [''])[0].length;
 /** The digits before a '/', as its 6 count them: but a '(0)' after '+' or '00', and an exit code. */
 const upTo = (p: string) => count(p) - lead(p);
 
@@ -203,25 +201,17 @@ function hours(p: string): string {
 
 type Why = Omit<Extract<Reading, { ok: false }>, 'ok'>;
 
-/** Why the field is not one number, and what Settings can offer in its place. */
+/** Why the field is not one number, and what the sentence for it adds. */
 function why(t: string, at: (a: number, b: number) => string): Why {
   // (An extension word before its digits is the number's: '\u0001'.)
   const mk = t.replace(MARKS, m => '\u0001'.repeat(m.length));
   const [kindOf, a, b] = kind(t, mk);
-  if (kindOf === 'slash') {
-    const use = at(0, t.length).replace('/', ' ');
-    return { problem: kindOf, group: '', keep: one(plain(use)) ? [use] : [], keypad: false, extension: false };
-  }
+  if (kindOf === 'slash') return { problem: kindOf, group: '', keypad: false, extension: false };
   const { found, all } = candidates(t, mk);
-  const keypad = kindOf === 'note' && keys(t, mk);
-  const keep: string[] = [];
-  if (!keypad && kindOf !== 'hours' && offered(t, mk, found, all)) {
-    for (const n of found.map(f => at(f.a, f.b).replace(/ +/g, ' '))) if (!keep.includes(n)) keep.push(n);
-  }
-  // (Marks and digits only, but a number among them: the rest is a note, '416 555 0199 (9:00)', not
-  // a mark inside the number, '416_555_0199'.)
-  const problem = kindOf === 'other' && (keep.length || found.some(f => f.digits >= 7)) ? 'note' : kindOf;
-  return { problem, group: at(a, b), keep, keypad, extension: problem === 'note' && extEnd(mk, found) };
+  // (Marks and digits only, but a number among them: the rest is a note, '416 555 0199 (9:00)',
+  // '211 (8:00-20:00)', '988 24*7', not a mark inside the number, '416_555_0199', '*988'.)
+  const problem = kindOf === 'other' && (found.some(f => f.digits >= 7) || found.length && !all) ? 'note' : kindOf;
+  return { problem, group: at(a, b), keypad: kindOf === 'note' && keys(t, mk), extension: problem === 'note' && extEnd(mk, found) };
 }
 
 /** The '/' between two digits at i of the number p, when it looks like a number's: once it is held. */
@@ -269,19 +259,21 @@ const KEYPAD = '22233344455566677778889999';
 const pad = (w: string) => w.toUpperCase().replace(/[^A-Z]/g, '').replace(/[A-Z]/g, c => KEYPAD[c.charCodeAt(0) - 65]);
 
 /**
- * Letters that may be the number's own, on a keypad's keys (then no number is offered), unless
- * they come after '(', ',', ';', ':' or '/': a word of 3 letters or more joined to 3 digits or more
- * by nothing, '-', '.' or ')' ('1-800-FLOWERS', '0800LIFELINE', '1-800-(273)-talk'); words in
- * capitals with 3 letters or more, right after the digits ('1 800 4 A CHILD', '1-866-4-U-TREVOR',
- * '0800 A LIFE'); or the last words, after a toll-free start of fewer than 8 digits with no other
- * number after them but their own keypad digits ('1 800 273 Talk (8255)', '0800 Lifeline', '13
- * Yarn'; not a whole 13 number, '13 11 14 Lifeline'). Letters with no case (CJK) are not a keypad's.
+ * Letters that may be the number's own, on a keypad's keys (then the sentence says to type their
+ * digits), unless a digit and '(', ',', ';', ':' or '/' come just before them ('416-555-0199(cell)',
+ * '0412345678,mobile'): a word of 3 letters or more joined to 3 digits or more by nothing, '-', '.'
+ * or ')' ('1-800-FLOWERS', '0800LIFELINE', '1-800-(273)-talk'); words in capitals with 3 letters or
+ * more, right after the digits ('1 800 4 A CHILD', '1-866-4-U-TREVOR', '0800 A LIFE'); or the last
+ * words, after a toll-free start of fewer than 8 digits with no other number after them but their
+ * own keypad digits ('1 800 273 Talk (8255)', '0800 Lifeline', '1 800 273 Talk (Lifeline)', '0800
+ * (LIFELINE)', '13 Yarn'; not a whole 13 number, '13 11 14 Lifeline'). Letters with no case (CJK)
+ * are not a keypad's.
  */
 function keys(t: string, mk: string): boolean {
   const runs = [...mk.matchAll(/\p{L}+(?:[ -]+\p{L}+)*/gu)];
   return runs.some((r, k) => {
     const i = r.index!, lead = t.slice(t.lastIndexOf(' ', i - 1) + 1, i), before = t.slice(0, i).replace(/\D/g, '');
-    if (/[,;:\/(]$/.test(lead) || r[0].toLowerCase() === r[0].toUpperCase()) return false;
+    if (/\d[,;:\/(]$/.test(lead) || r[0].toLowerCase() === r[0].toUpperCase()) return false;
     // (Joined: the word and those joined to it by '-', 'U-TREVOR'; not 'x Sam'.)
     if (r[0].match(/^\p{L}+(?:-+\p{L}+)*/u)![0].replace(/-/g, '').length >= 3 && /^[+\d().-]*(?:\d[.-]?|\)-?)$/.test(lead)
       && /(?:\d\D*){3}/.test(lead) && !/\([^)]*$/.test(lead)) return true;
@@ -296,13 +288,13 @@ function keys(t: string, mk: string): boolean {
   });
 }
 
-type Found = { a: number; b: number; digits: number; ext: boolean };
+type Found = { a: number; b: number; digits: number };
 
 /**
  * The runs of number characters, [from, to): digits, ' ', '-', '.', '(', ')', '+', '/', ',', ';'
  * and extension words before their digits; anything else ends one, and so does a bracket with no
- * partner in it. Each without what can't start or end a number: ' ', '-', '.', ',', ';', '/', an
- * extension word with nothing before it, a '+' that is not first.
+ * partner in it ('13 11 14 (9:00)' has '13 11 14'). Each without what can't start or end a number:
+ * ' ', '-', '.', ',', ';', '/', an extension word with nothing before it, a '+' that is not first.
  */
 function runs(mk: string): number[][] {
   const out: number[][] = [];
@@ -331,10 +323,10 @@ function trim(mk: string, a: number, b: number): number[] {
 }
 
 /**
- * The numbers in the field: each run that reads as one number (with its extension, if it has one),
- * or else the parts it splits into at a '/' with a space beside it, a ',' or ';' before a space or a
- * dash with spaces round it, each read as one (else that run gives none). `all`: every digit of the
- * field is in one of them.
+ * The numbers among the field, for its sentence: each run that reads as one number (with its
+ * extension, if it has one), or else the parts it splits into at a '/' with a space beside it, a ','
+ * or ';' before a space or a dash with spaces round it, each read as one (else that run gives none).
+ * `all`: every digit of the field is in one of them.
  */
 function candidates(t: string, mk: string): { found: Found[]; all: boolean } {
   const found: Found[] = [];
@@ -348,41 +340,10 @@ function candidates(t: string, mk: string): { found: Found[]; all: boolean } {
       parts.push(trim(mk, x, b));
     }
     const read = parts.map(([x, y]) => ({ a: x, b: y, n: one(t.slice(x, y)) }));
-    if (read.every(p => p.n)) found.push(...read.map(p => ({ a: p.a, b: p.b, digits: p.n!.digits, ext: !!p.n!.ext })));
+    if (read.every(p => p.n)) found.push(...read.map(p => ({ a: p.a, b: p.b, digits: p.n!.digits })));
     else if (/\d/.test(t.slice(a, b))) all = false;
   }
   return { found, all };
-}
-
-/**
- * Whether the numbers found are offered on buttons: only when the field leaves no doubt which
- * digits are the number. Every digit of the field is in one; there are one or two, each of 7 digits
- * or more, or one of 3 to 6; and none is in doubt at an edge: it does not start right after an
- * extension word ('Mum ext 2041': the extension's), and its first or last group (apart at spaces;
- * not an extension's, nor a first one that starts with 0, + or ( or is 1) beside a note (a word or
- * a mark, past only spaces and the number's own marks) is not one the number may do without: one
- * of 1-2 digits where 6 or more are left ('416 555 0199 24 hours', '06 12 34 56 78 Maman'), or of 3
- * or more where 10 are left (an exit code not counted: '0412 345 678 365 days'), or 6 in pairs
- * ('13 11 14 365 days').
- */
-function offered(t: string, mk: string, found: Found[], all: boolean): boolean {
-  if (!all || !found.length || found.length > 2 || !(found.every(f => f.digits >= 7) || found.length === 1)) return false;
-  const beside = (i: number, step: number) => {
-    for (; i >= 0 && i < mk.length; i += step) if (!/[ ().,;\/+-]/.test(mk[i])) return !/\d/.test(mk[i]);
-    return false;
-  };
-  const spare = (g: string, x: number, y: number) => {
-    const [a, b] = trim(mk, x, y), n = a < b && one(t.slice(a, b));
-    if (!n) return false;
-    const d = n.digits - lead(t.slice(a, b));
-    return g.replace(/\D/g, '').length <= 2 ? n.digits >= 6 : d >= 10 || n.digits >= 6 && /^\D*\d{1,2}(?:\D+\d{1,2})*\D*$/.test(t.slice(a, b).replace(EXT_END, ''));
-  };
-  return !found.some(({ a, b, ext }) => {
-    // (Groups are apart at spaces; one with no digit, like the '(' of '( 2041)', goes with the next.)
-    const s = t.slice(a, b), first = s.match(/^\D*?\d\S*/)![0], last = s.match(/(?<!\S)(?:[^\d\s]+ +)*\S*\d\D*$/)![0];
-    return /(?:\u0001|(?<![\p{L}\d])(?:ext(?:ension|n)?|x))[^\p{L}\d\u0001]*$/iu.test(mk.slice(0, a)) || first.length + last.length <= s.length
-      && (!/^[0+(]|^1$/.test(first) && beside(a - 1, -1) && spare(first, a + first.length, b) || !ext && beside(b, 1) && spare(last, a, b - last.length));
-  });
 }
 
 /**
@@ -438,10 +399,4 @@ export function dialProblem(raw: string): string {
     default:
       return "SOS can't call this yet: use only digits, spaces, dashes and brackets, with + at the start.";
   }
-}
-
-/** The buttons under Settings' sentence: what each says before the number, and the number it puts in the field. */
-export function dialKeep(raw: string): { verb: 'Keep only' | 'Use'; value: string }[] {
-  const r = readDial(raw);
-  return !r || r.ok ? [] : r.keep.map(value => ({ verb: r.problem === 'slash' ? 'Use' : 'Keep only', value }));
 }
