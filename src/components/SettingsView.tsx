@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Settings } from '../types';
 import { applyReminder, remindersSupported, ReminderResult } from '../lib/reminders';
 import { formatTime12 } from '../lib/dates';
@@ -7,6 +7,7 @@ import { dialProblem, readDial, showDial } from '../lib/phone';
 import MeditationSettings from './MeditationSettings';
 import { AppUpdate } from '../lib/update';
 import { APP_VERSION_NAME } from '../version';
+import { NEAR_PX, useTapHold } from '../lib/taps';
 
 export const PRIVACY_URL = 'https://d2l5gmsioco5hq.cloudfront.net/privacy.html';
 
@@ -77,8 +78,49 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
     if (need > 0 && room > 0) scroller.scrollTop += Math.min(need, room);
   }, [warned]);
 
+  // 'Delete all my data' asks first, in its place: what it erases, then 'Yes, delete everything' and
+  // Cancel, in view (when they would come below the screen's bottom or the keyboard, the screen goes
+  // up as far as that takes), and focus on Cancel, the way out, which says what it is for (the words
+  // above). The screen never brings 'Yes, delete everything' where the finger was: when going up just
+  // enough would, it goes up until Cancel is there. A quick second tap there takes nothing anyway
+  // (useTapHold), nor one where Cancel was, as 'Delete all my data' comes back above it; focus goes
+  // back to it.
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const askRef = useRef<HTMLDivElement>(null);
+  const yesRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const deleteTap = useRef<{ finger: boolean; y: number } | null>(null);
+  const tapHold = useTapHold();
+  const askDelete = (e: MouseEvent, ask: boolean) => {
+    tapHold.moved(e);
+    deleteTap.current = { finger: e.detail > 0, y: e.clientY };
+    setConfirmDelete(ask);
+  };
+  useLayoutEffect(() => {
+    const tap = deleteTap.current;
+    deleteTap.current = null;
+    if (!tap) return;
+    if (!confirmDelete) {
+      deleteRef.current?.focus({ preventScroll: tap.finger });
+      return;
+    }
+    const ask = askRef.current, yes = yesRef.current, cancel = cancelRef.current;
+    const scroller = ask?.closest<HTMLElement>('.settings-scroll');
+    if (!ask || !yes || !cancel || !scroller) return;
+    cancel.focus({ preventScroll: tap.finger });
+    const vv = window.visualViewport;
+    const floor = Math.min(scroller.getBoundingClientRect().bottom, vv ? vv.offsetTop + vv.height : window.innerHeight) - 8;
+    let up = ask.getBoundingClientRect().bottom - floor;
+    if (up <= 0) return;
+    if (tap.finger && tap.y + up > yes.getBoundingClientRect().top - NEAR_PX) {
+      const c = cancel.getBoundingClientRect();
+      up = Math.max(up, c.top + c.height / 2 - tap.y);
+    }
+    scroller.scrollTop += Math.ceil(up);
+  }, [confirmDelete]);
+
   return (
-    <div className="exercise-overlay">
+    <div className="exercise-overlay" {...tapHold.hold}>
       <div className="exercise-overlay-inner">
         <div className="exercise-top-bar">
           <button className="back-btn" onClick={onClose} aria-label="Go back">
@@ -182,16 +224,16 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
                 Privacy policy
               </a>
               {!confirmDelete ? (
-                <button className="btn btn-ghost w-full danger-text" onClick={() => setConfirmDelete(true)}>
+                <button ref={deleteRef} className="btn btn-ghost w-full danger-text" onClick={e => askDelete(e, true)}>
                   Delete all my data
                 </button>
               ) : (
-                <div className="delete-confirm">
-                  <p className="settings-row-sub mb-4">
+                <div ref={askRef} className="delete-confirm">
+                  <p id="delete-what" className="settings-row-sub mb-4">
                     This permanently erases your check-ins, notes, practice history, saved meditations, API key and settings. It can't be undone.
                   </p>
-                  <button className="btn btn-outline w-full danger-text danger-border" onClick={onDeleteAll}>Yes, delete everything</button>
-                  <button className="btn btn-ghost w-full mt-4" onClick={() => setConfirmDelete(false)}>Cancel</button>
+                  <button ref={yesRef} className="btn btn-outline w-full danger-text danger-border" aria-describedby="delete-what" onClick={onDeleteAll}>Yes, delete everything</button>
+                  <button ref={cancelRef} className="btn btn-ghost w-full mt-4" aria-describedby="delete-what" onClick={e => askDelete(e, false)}>Cancel</button>
                 </div>
               )}
             </div>

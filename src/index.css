@@ -3242,9 +3242,16 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   align-items: center;
   justify-content: center;
 }
-/* While Delete and Keep show, the X keeps its room, unseen: the play button keeps its width, and a
-   second tap where the X was lands on nothing. */
-.saved-med-remove[aria-hidden] { visibility: hidden; }
+/* While Delete and Keep show, the X keeps its room, unseen, and takes every tap in its column of the
+   row (doing nothing: SavedRow): the play button keeps its width, and a second tap where the X was
+   lands there, not on nothing, from where the phone would move it onto the play button beside. */
+.saved-med-remove[aria-hidden] {
+  opacity: 0;
+  align-self: stretch;
+  height: auto;
+  min-height: 44px;
+  cursor: default;
+}
 
 .saved-med-confirm {
   display: flex;

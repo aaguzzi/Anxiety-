@@ -29,7 +29,14 @@ const fs = require('fs');
 //   at normal size; a quick second tap on 'Close SOS' over a scrolled tab opens nothing;
 // - Meditate: 'Show fewer' and 'Show less' leave their button where it was; a saved meditation's
 //   delete X tapped twice quickly (real touchscreen taps) opens no player: Delete and Keep show, focus
-//   on Keep, and Keep, Delete and its play button just after Keep each work at once;
+//   on Keep, and Keep, Delete and its play button just after Keep each work at once; with
+//   finger-sized touches (CDP, radius 16 and 1), the X's unseen room takes a second tap there after
+//   the hold too, at its left edge as at its centre (no player); wherever the X was, Delete and Keep
+//   come whole above the tab bar, and a second tap where it was plays nothing; deleting the only one,
+//   focus goes to the first meditation of the section now in its place, the screen staying put;
+// - Settings' 'Delete all my data': what it erases, 'Yes, delete everything' and Cancel whole on the
+//   screen, focus on Cancel, and 'Yes, delete everything' never where the finger was: a second tap
+//   there deletes nothing;
 // - a quick second tap where a first one has just changed the screen under the finger takes nothing:
 //   Meditate's Keep, Delete, 'Show all' and 'Show more'; the Voice & sounds card, a meditation's play
 //   button where it was left, 'Add API key', an exercise's round close button, Welcome's 'Get
@@ -1430,7 +1437,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
   // ── Meditate: a saved meditation's delete X tapped twice quickly (real touchscreen taps 150, 300
   //    and 500ms apart, at 360x640 at 100% and 200%, 320x640 at 130% and 412x915 at 200%, in Android's
   //    fonts) opens no player: the X keeps its room while Delete and Keep show, unseen, so the play
-  //    button stays as wide as it was and the second tap lands on nothing (and is held). Delete and
+  //    button stays as wide as it was and the second tap lands on that room (and is held). Delete and
   //    Keep show, with focus on Keep. Then Keep (focus back on the X), a deliberate tap on the play
   //    button 700ms after Keep (it plays) and Delete (the meditation goes; focus on the play button of
   //    the one now in its place) each work at once.
@@ -1512,6 +1519,305 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     for (let i = 0; i < jobs.length; i += 6) await Promise.all(jobs.slice(i, i + 6).map(j => j()));
     check(`Meditate: a saved meditation's delete X tapped twice (real touchscreen taps 150, 300 and 500ms apart; ${doubles} double taps at 360x640 100% and 200%, 320x640 130%, 412x915 200%, Android's fonts) opens no player: Delete and Keep show, focus on Keep; Keep (focus back on the X), its play button 700ms after Keep, and Delete (focus on the next one's play button) each work at once`,
       wrong.length === 0, wrong.join('; '));
+  }
+
+  // ── Meditate, deleting a saved meditation, with finger-sized touches (CDP touches of radius 16 and
+  //    1, the reach of Chrome's touch adjustment, which moves a tap that lands on nothing onto the
+  //    nearest button), in Android's fonts:
+  //    - while Delete and Keep show, the X's room takes a second tap there 500-1200ms after the X (past
+  //      the 450ms hold), 2-14px inside its left edge as at its centre, and does nothing: no player
+  //      (the play button is just left of it), Delete and Keep still show, focus on Keep; an X tapped
+  //      while a meditation above shows Delete and Keep stays where it was on the screen;
+  //    - the X 20%-80% of the way down to the tab bar, the long titles too: after a finger's tap on it,
+  //      Delete and Keep are whole above the tab bar, focus on Keep, and a second tap where the X was,
+  //      150, 300 or 500ms after it, plays nothing;
+  //    - the only saved meditation deleted (touch and keyboard): focus on the first meditation of the
+  //      section now in its place, not the page; the screen does not move for it.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const touch = async (cdp, x, y, r = 16) => {
+      const p = { x, y, radiusX: r, radiusY: r, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await new Promise(res => setTimeout(res, 40));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const center = b => [b.x + b.width / 2, b.y + b.height / 2];
+    const scene = async (w, h, text, meds = C.MEDITATIONS) => {
+      const c = await C.openScene(browser, { id: 'm', w, h, text }, { seed: { storage: { 'ac-settings': C.PHONE, 'ac-meditations': meds } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      await s.load();
+      await page.evaluate(() => document.fonts.ready);
+      await s.tab('Meditate');
+      await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+      await page.evaluate(() => {
+        window.__clicks = [];
+        addEventListener('click', e => window.__clicks.push(e.target.closest('button')?.className.split(' ')[0] || e.target.className.split?.(' ')[0] || e.target.tagName), true);
+      });
+      return { c, s, page, cdp: await c.context.newCDPSession(page) };
+    };
+    const state = page => page.evaluate(() => {
+      const cf = document.querySelector('.saved-med-confirm'), bar = document.querySelector('.nav').getBoundingClientRect();
+      const r = cf?.getBoundingClientRect();
+      return {
+        sessions: window.__phone.sessionsStarted, player: document.querySelectorAll('.player-overlay').length,
+        asking: [...document.querySelectorAll('.saved-med')].filter(e => e.querySelector('.saved-med-confirm')).map(e => e.querySelector('.exercise-card-title').textContent.replace(/[\u00AD\u200B]/g, '').slice(0, 24)),
+        focus: document.activeElement === document.body ? 'BODY' : document.activeElement.textContent.trim().replace(/[\u00AD\u200B]/g, '').slice(0, 24),
+        whole: !!r && r.top >= 0 && r.bottom <= bar.top - 0.5, row: r ? `${Math.round(r.top)}-${Math.round(r.bottom)} (bar ${Math.round(bar.top)})` : null,
+      };
+    });
+    const keep = page => page.evaluate(() => document.querySelector('.saved-med-confirm .btn:last-child')?.click());
+    const SIZES = [[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 2]];
+
+    // The X's room, 500-1200ms after the X.
+    {
+      const wrong = [];
+      let taps = 0;
+      const jobs = SIZES.flatMap(([w, h, text]) => [16, 1].map(r => async () => {
+        const where = `${w}x${h} ${Math.round(text * 100)}%, radius ${r}`;
+        const { c, page, cdp } = await scene(w, h, text);
+        try {
+          const card = page.locator('.saved-med').filter({ hasText: 'Settling After Work' });
+          let sessions = 0;
+          for (const gap of [500, 600, 800, 1200]) for (const off of [2, 6, 10, 14, 'centre']) {
+            await keep(page);
+            await card.evaluate(el => { el.closest('.screen').scrollTop += el.getBoundingClientRect().top - innerHeight / 3; });
+            await page.waitForTimeout(250);
+            const b = await card.locator('.saved-med-remove').boundingBox();
+            await touch(cdp, ...center(b), r);
+            await page.waitForTimeout(gap);
+            await page.evaluate(() => { window.__clicks = []; });
+            await touch(cdp, off === 'centre' ? center(b)[0] : b.x + off, center(b)[1], r);
+            await page.waitForTimeout(250);
+            const m = await state(page), on = await page.evaluate(() => window.__clicks.join());
+            taps++;
+            const at = `${where}, ${gap}ms, ${off === 'centre' ? 'centre' : `${off}px in`}`;
+            if (m.sessions !== sessions || m.player) wrong.push(`${at}: the player opened (the tap went to ${on})`);
+            else if (m.asking.join() !== 'Settling After Work' || m.focus !== 'Keep') wrong.push(`${at}: ${JSON.stringify({ ...m, on })}`);
+            else if (on !== 'saved-med-remove') wrong.push(`${at}: the tap went to ${on || 'nothing'}, not the X's room`);
+            sessions = m.sessions;
+            if (m.player) { await page.getByRole('button', { name: 'Close meditation' }).click(); await page.waitForTimeout(700); }
+          }
+          if (r === 16) {
+            // An X tapped while a meditation above shows Delete and Keep: its row stays where it was.
+            await keep(page);
+            await page.locator('.saved-med-remove').first().evaluate(e => e.click());
+            await page.waitForTimeout(100);
+            await card.evaluate(el => { el.closest('.screen').scrollTop += el.getBoundingClientRect().top - innerHeight / 3; });
+            await page.waitForTimeout(250);
+            const top = await card.evaluate(e => e.getBoundingClientRect().top);
+            const b = await card.locator('.saved-med-remove').boundingBox();
+            await touch(cdp, ...center(b), r);
+            await page.waitForTimeout(300);
+            await touch(cdp, ...center(b), r);
+            await page.waitForTimeout(300);
+            const m = await state(page), now = await card.evaluate(e => e.getBoundingClientRect().top);
+            if (Math.abs(now - top) > 1 || m.asking.join() !== 'Settling After Work' || m.focus !== 'Keep' || m.sessions !== sessions) wrong.push(`${where}, with the first one asking: its row from ${Math.round(top)} to ${Math.round(now)}, ${JSON.stringify(m)}`);
+          }
+          if (w === 360 && text === 2 && r === 16) await page.screenshot({ path: `${OUT}/t17-meditate-x-room-360-200.png` });
+        } catch (e) {
+          wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+        }
+        for (const e of c.errors) errors.push(e);
+        await c.context.close();
+      }));
+      for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8).map(j => j()));
+      check(`Meditate: while Delete and Keep show, a finger's second tap where the X was, 500-1200ms after it (${taps} CDP touches of radius 16 and 1, 2-14px inside the X's left edge and at its centre, 360x640 100% and 200%, 320x640 130%, 412x915 200%, Android's fonts), lands on the X's unseen room and does nothing: no player, Delete and Keep still show, focus on Keep; an X tapped while one above asks stays where it was`,
+        wrong.length === 0 && taps === 160, wrong.slice(0, 6).join('; '));
+    }
+
+    // Delete and Keep in view above the tab bar, wherever the X was.
+    {
+      const wrong = [];
+      let taps = 0;
+      const jobs = [[320, 640, 1.3], [320, 640, 2], [360, 640, 1], [360, 640, 1.3], [412, 915, 2]].flatMap(([w, h, text]) => [0, 1, 2].map(row => async () => {
+        const where = `${w}x${h} ${Math.round(text * 100)}%, row ${row + 1}`;
+        const { c, page, cdp } = await scene(w, h, text);
+        try {
+          let sessions = 0;
+          for (let k = 0; k < 11; k++) for (const gap of [150, 300, 500]) {
+            await keep(page);
+            const x = page.locator('.saved-med-remove').nth(row);
+            const barTop = await page.evaluate(() => document.querySelector('.nav').getBoundingClientRect().top);
+            await x.evaluate((e, y) => { e.closest('.screen').scrollTop += e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2 - y; }, barTop * (0.2 + 0.06 * k));
+            await page.waitForTimeout(200);
+            const b = await x.boundingBox();
+            const [px, py] = center(b);
+            const t0 = Date.now();
+            if (gap === 300) await page.touchscreen.tap(px, py); else await touch(cdp, px, py);
+            await page.waitForTimeout(100);
+            const m = await state(page);
+            const at = `${where}, X at ${Math.round(py)} (${20 + 6 * k}%)`;
+            if (!m.whole || m.focus !== 'Keep') wrong.push(`${at}: Delete and Keep ${m.row}, focus on '${m.focus}'`);
+            await page.waitForTimeout(Math.max(0, gap - (Date.now() - t0)));
+            await touch(cdp, px, py);
+            await page.waitForTimeout(250);
+            const n = await state(page);
+            taps++;
+            if (n.sessions !== sessions || n.player) wrong.push(`${at}: a second tap ${gap}ms after played it`);
+            sessions = n.sessions;
+            if (n.player) { await page.getByRole('button', { name: 'Close meditation' }).click(); await page.waitForTimeout(700); }
+          }
+          if (w === 320 && text === 2 && row === 0) await page.screenshot({ path: `${OUT}/t18-meditate-delete-in-view-320-200.png` });
+        } catch (e) {
+          wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+        }
+        for (const e of c.errors) errors.push(e);
+        await c.context.close();
+      }));
+      for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8).map(j => j()));
+      check(`Meditate: a saved meditation's X tapped 20%-80% of the way down to the tab bar (11 heights, the three rows with their long titles, 320x640 130% and 200%, 360x640 100% and 130%, 412x915 200%, Android's fonts; ${taps} finger taps): Delete and Keep whole above the tab bar, focus on Keep, and a second tap where the X was 150, 300 or 500ms after it plays nothing`,
+        wrong.length === 0 && taps === 495, wrong.slice(0, 6).join('; '));
+    }
+
+    // The only saved meditation deleted.
+    {
+      const wrong = [];
+      const jobs = SIZES.flatMap(([w, h, text]) => ['finger', 'CDP touch', 'keyboard'].map(how => async () => {
+        const where = `${w}x${h} ${Math.round(text * 100)}%, ${how}`;
+        const { c, page, cdp } = await scene(w, h, text, [C.MEDITATIONS[2]]);
+        try {
+          // Every focus() the app makes: where the screen was before and after it, and whether what
+          // took focus was whole above the tab bar before it.
+          await page.evaluate(() => {
+            window.__focus = [];
+            const focus = HTMLElement.prototype.focus;
+            HTMLElement.prototype.focus = function (o) {
+              const sc = document.querySelector('.screen'), r = this.getBoundingClientRect(), bar = document.querySelector('.nav').getBoundingClientRect();
+              const before = sc.scrollTop, seen = r.top >= 0 && r.bottom <= bar.top;
+              focus.call(this, o);
+              window.__focus.push({ moved: Math.round(sc.scrollTop - before), seen });
+            };
+          });
+          const card = page.locator('.saved-med').filter({ hasText: 'Settling After Work' });
+          await card.evaluate(el => { el.closest('.screen').scrollTop += el.getBoundingClientRect().top - innerHeight / 3; });
+          await page.waitForTimeout(250);
+          const tapOn = async loc => { const [x, y] = center(await loc.boundingBox()); if (how === 'finger') await page.touchscreen.tap(x, y); else await touch(cdp, x, y); };
+          if (how === 'keyboard') {
+            await card.locator('.saved-med-remove').focus();
+            await page.keyboard.press('Enter');
+            await page.waitForTimeout(300);
+            await page.keyboard.press('Shift+Tab');
+          } else {
+            await tapOn(card.locator('.saved-med-remove'));
+            await page.waitForTimeout(700);
+          }
+          const before = await page.evaluate(() => { window.__focus = []; return document.querySelector('.screen').scrollTop; });
+          if (how === 'keyboard') await page.keyboard.press('Enter'); else await tapOn(card.getByRole('button', { name: 'Delete', exact: true }));
+          await page.waitForTimeout(400);
+          const m = await page.evaluate(() => {
+            const a = document.activeElement, bar = document.querySelector('.nav').getBoundingClientRect(), r = a.getBoundingClientRect();
+            return {
+              kept: JSON.parse(localStorage.getItem('ac-meditations')).length, yours: [...document.querySelectorAll('.home-section-title')].some(t => t.textContent === 'Your meditations'),
+              focus: a === document.body ? 'BODY' : a.closest('.saved-med-main')?.querySelector('.exercise-card-title').textContent.replace(/[\u00AD\u200B]/g, '') || a.tagName,
+              section: a.closest('.home-section')?.querySelector('.home-section-title').textContent, seen: r.top >= 0 && r.bottom <= bar.top,
+              scroll: document.querySelector('.screen').scrollTop, calls: window.__focus,
+            };
+          });
+          const call = m.calls[m.calls.length - 1];
+          if (m.kept || m.yours) wrong.push(`${where}: not deleted ${JSON.stringify(m)}`);
+          else if (m.focus !== 'Leaves on a Stream' || m.section !== 'Thoughts and feelings') wrong.push(`${where}: focus on ${m.focus} (${m.section})`);
+          else if (!call || (call.moved !== 0 && (how !== 'keyboard' || call.seen))) wrong.push(`${where}: focusing it moved the screen ${JSON.stringify(m.calls)}`);
+          else if (how !== 'keyboard' && Math.abs(m.scroll - before) > 1) wrong.push(`${where}: the screen moved from ${Math.round(before)} to ${Math.round(m.scroll)}`);
+          else if (how === 'keyboard' && !m.seen) wrong.push(`${where}: what has focus is not in view`);
+        } catch (e) {
+          wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+        }
+        for (const e of c.errors) errors.push(e);
+        await c.context.close();
+      }));
+      for (let i = 0; i < jobs.length; i += 6) await Promise.all(jobs.slice(i, i + 6).map(j => j()));
+      check("Meditate: the only saved meditation deleted (real touchscreen taps, CDP touches and the keyboard; 360x640 100% and 200%, 320x640 130%, 412x915 200%): 'Your meditations' goes, and focus goes to the first meditation of the section now in its place ('Leaves on a Stream'), not the page; the screen does not move for it (by the keyboard, only to bring it into view)",
+        wrong.length === 0, wrong.join('; '));
+    }
+  }
+
+  // ── Settings, 'Delete all my data' (finger-sized CDP touches, Android's fonts, 360x640 100% and
+  //    200%, 320x640 130%, 412x915 100% and 200%), with the button 30%, 60% and 85% of the way down
+  //    the screen and tapped near its top, middle and bottom: what it erases, 'Yes, delete everything'
+  //    and Cancel show whole on the screen, focus on Cancel, and the screen never brings 'Yes, delete
+  //    everything' where the finger was: a second tap there 150, 600 or 1000ms later deletes nothing.
+  //    Cancel brings 'Delete all my data' back, with focus on it. By the keyboard, the same, in view.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const touch = async (cdp, x, y, r = 16) => {
+      const p = { x, y, radiusX: r, radiusY: r, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await new Promise(res => setTimeout(res, 40));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const wrong = [];
+    let taps = 0;
+    const jobs = [[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 1], [412, 915, 2]].map(([w, h, text]) => async () => {
+      const where = `${w}x${h} ${Math.round(text * 100)}%`;
+      const c = await C.openScene(browser, { id: 's', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE, contactName: 'Sam', contactPhone: '416 555 0199' } } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
+        await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+        await page.waitForTimeout(700);
+        const cdp = await c.context.newCDPSession(page);
+        const ask = page.getByRole('button', { name: 'Delete all my data' });
+        const look = () => page.evaluate(() => {
+          const d = document.querySelector('.delete-confirm'), sc = document.querySelector('.settings-scroll').getBoundingClientRect();
+          const [yes, cancel] = d ? [...d.querySelectorAll('button')].map(b => b.getBoundingClientRect()) : [];
+          return {
+            asking: !!d, whole: !!d && yes.top >= sc.top && cancel.bottom <= sc.bottom, focus: document.activeElement.textContent.trim().slice(0, 24),
+            yes: yes && [yes.top, yes.bottom], erased: !JSON.parse(localStorage.getItem('ac-settings') || '{}').contactName,
+          };
+        });
+        const under = (x, y) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.textContent.trim() || 'no button', [x, y]);
+        taps: for (const frac of [0.3, 0.6, 0.85]) for (const off of [0.2, 0.5, 0.9]) for (const gap of [150, 600, 1000]) {
+          if ((await look()).asking) { await page.getByRole('button', { name: 'Cancel', exact: true }).evaluate(e => e.click()); await page.waitForTimeout(100); }
+          await ask.evaluate((e, f) => { e.closest('.settings-scroll').scrollTop += e.getBoundingClientRect().top - innerHeight * f; }, frac);
+          await page.waitForTimeout(200);
+          const b = await ask.boundingBox();
+          const x = b.x + b.width / 2, y = b.y + b.height * off;
+          const at = `${where}, button at ${Math.round(frac * 100)}%, tapped ${Math.round(off * 100)}% down it`;
+          const t0 = Date.now();
+          await touch(cdp, x, y);
+          await page.waitForTimeout(100);
+          const m = await look(), there = await under(x, y);
+          if (!m.whole || m.focus !== 'Cancel') wrong.push(`${at}: ${JSON.stringify(m)}`);
+          if (there === 'Yes, delete everything' || (m.yes && y > m.yes[0] - 16 && y < m.yes[1] + 16)) wrong.push(`${at}: 'Yes, delete everything' came where the finger was`);
+          await page.waitForTimeout(Math.max(0, gap - (Date.now() - t0)));
+          await touch(cdp, x, y);
+          await page.waitForTimeout(300);
+          taps++;
+          if ((await look()).erased) { wrong.push(`${at}: a second tap ${gap}ms later deleted everything`); break taps; }
+        }
+        // Cancel: 'Delete all my data' again, with focus on it.
+        if ((await look()).asking) {
+          await page.waitForTimeout(500);
+          const [x, y] = (b => [b.x + b.width / 2, b.y + b.height / 2])(await page.getByRole('button', { name: 'Cancel', exact: true }).boundingBox());
+          await touch(cdp, x, y);
+          await page.waitForTimeout(300);
+          const m = await look();
+          if (m.asking || m.focus !== 'Delete all my data') wrong.push(`${where}: after Cancel ${JSON.stringify(m)}`);
+        }
+        // The keyboard: Enter on it, focus on Cancel, in view.
+        await ask.evaluate(e => { e.closest('.settings-scroll').scrollTop += e.getBoundingClientRect().top - innerHeight * 0.85; });
+        await page.waitForTimeout(200);
+        await ask.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(200);
+        const k = await look();
+        if (!k.whole || k.focus !== 'Cancel') wrong.push(`${where}, keyboard: ${JSON.stringify(k)}`);
+        if (w === 360 && text === 2) await page.screenshot({ path: `${OUT}/t19-settings-delete-all-360-200.png` });
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    });
+    await Promise.all(jobs.map(j => j()));
+    check(`Settings, 'Delete all my data' (${taps} finger-sized double taps, the button 30-85% down the screen, tapped near its top, middle and bottom; 360x640 100% and 200%, 320x640 130%, 412x915 100% and 200%, Android's fonts): what it erases, 'Yes, delete everything' and Cancel whole on the screen, focus on Cancel; 'Yes, delete everything' never comes where the finger was, and a second tap there 150, 600 or 1000ms later deletes nothing; Cancel brings it back with focus on it; by the keyboard, Cancel focused, in view`,
+      wrong.length === 0 && taps === 135, wrong.slice(0, 6).join('; '));
   }
 
   // ── A quick second tap where the screen has just changed under the finger takes nothing (real
