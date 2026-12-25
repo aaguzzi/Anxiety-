@@ -1,4 +1,4 @@
-import { Fragment, MouseEvent, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, MouseEvent, MutableRefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Meditation, MeditationSetup } from '../types';
 import { BALANCES, ENDINGS, estimateSeconds, LENGTHS, POSITIONS, PRACTICES } from '../lib/meditationScript';
@@ -6,7 +6,7 @@ import { STARTER_GROUPS, starterMeditations } from '../data/starterMeditations';
 import SosSpace from './SosSpace';
 import { useHyphenated } from '../hooks/useHyphenated';
 import AnswerField from './exercises/AnswerField';
-import { useTapHold } from '../lib/taps';
+import { LONG_HOLD_MS, useTapHold } from '../lib/taps';
 
 const IDEAS = [
   'Winding down before sleep',
@@ -32,6 +32,9 @@ interface Props {
   onDelete: (id: string) => void;
   onOpenVoice: () => void;
   onOpenKey: () => void;
+  /** What Meditate does first with the phone's Back (returns true): while a saved meditation's Delete
+      and Keep show, Back is Keep. Otherwise Back leaves the tab (App.tsx). */
+  backRef?: MutableRefObject<(() => boolean) | null>;
 }
 
 interface ChoiceProps<T extends string | number> {
@@ -127,9 +130,14 @@ interface SavedRowProps {
   onPlay: () => void;
   onAskDelete: (e: Tap) => void;
   onDelete: (e: Tap) => void;
-  onKeep: (e: Tap) => void;
+  /** Keep, or the phone's Back (no tap) while Delete and Keep show. */
+  onKeep: (e?: Tap) => void;
   /** A tap that moves what is under the finger ('Show more', 'Show less'). */
   onMoved: (e: Tap) => void;
+  /** The X's tap is held for LONG_HOLD_MS, not STEP_AGAIN_MS: the screen's going up took the X's
+      column from under the finger. */
+  onHoldLonger: () => void;
+  backRef?: MutableRefObject<(() => boolean) | null>;
 }
 
 /** One of the person's own meditations: its title, what they asked for (up to three lines, with
@@ -140,11 +148,13 @@ interface SavedRowProps {
  *  once. The X keeps its place meanwhile, unseen, doing nothing when tapped, not read out and not
  *  reachable, so the play button stays as wide as it was: a second tap where the X was, quick or
  *  because nothing seemed to happen, lands on it, and the phone has no reason to move that tap onto
- *  the play button beside it, as it does a tap on nothing (Chrome's touch adjustment). It stands the
- *  row's full height then, so a tap anywhere in its column lands on it, whatever the screen's going
- *  up brought there (a quick one is held anyway: Meditate). Focus goes to Keep, and back to the X
- *  after Keep. */
-function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onDelete, onKeep, onMoved }: SavedRowProps) {
+ *  the play button beside it, as it does a tap on nothing (Chrome's touch adjustment). Its column then
+ *  runs down the card's whole right side, from its top to its bottom, and 'Show more' and Delete and
+ *  Keep end left of it (.saved-med.asking), so a tap anywhere in that column lands on the X, whatever
+ *  the screen's going up brought there (a quick one is held anyway: Meditate; and for LONG_HOLD_MS
+ *  where the screen's going up took the column from under the finger). Focus goes to Keep, and back
+ *  to the X after Keep or the phone's Back (the screen staying where it is). */
+function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onDelete, onKeep, onMoved, onHoldLonger, backRef }: SavedRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLSpanElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -154,9 +164,9 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   // Once Delete and Keep have come or gone: where focus goes, and whether the screen may scroll to
-  // show it (not after a finger's tap, so that nothing moves under the finger but as below); for the
-  // X, where its row was on the screen.
-  const focusNext = useRef<{ finger: boolean; rowTop?: number } | null>(null);
+  // show it (not after a finger's tap or the phone's Back, so that nothing moves under the finger but
+  // as below); for the X, where its row was on the screen and where the finger was.
+  const focusNext = useRef<{ finger: boolean; rowTop?: number; x?: number; y?: number } | null>(null);
   useLayoutEffect(() => {
     const to = focusNext.current;
     focusNext.current = null;
@@ -171,7 +181,19 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
     keepRef.current?.focus({ preventScroll: to.finger });
     // Delete and Keep in view, also after a finger's tap (and when a long title then goes off the top).
     if (screen && confirmRef.current) bringAboveBar(screen, confirmRef.current);
+    // The finger no longer over the X's column: what came there is held longer.
+    const x = removeRef.current?.getBoundingClientRect();
+    if (to.finger && x && to.x !== undefined && to.y !== undefined && !(to.x >= x.left && to.x < x.right && to.y >= x.top && to.y < x.bottom)) onHoldLonger();
   }, [confirming]);
+  // Keep, or the phone's Back while Delete and Keep show: focus back on the X, the screen staying put
+  // (but by the keyboard).
+  const keep = (e?: Tap) => { focusNext.current = { finger: !e || e.detail > 0 }; onKeep(e); };
+  useEffect(() => {
+    if (!confirming || !backRef) return;
+    const back = () => { keep(); return true; };
+    backRef.current = back;
+    return () => { if (backRef.current === back) backRef.current = null; };
+  });
 
   // Whether the three lines hide part of the request; checked again whenever the width or text size
   // changes. Not while it is shown in full (nothing is hidden then), so 'Show less' stays the same
@@ -191,7 +213,7 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
   return (
     // While Delete and Keep show, a tap on the row's own room (where the X was, beside Delete) leaves
     // focus on them.
-    <div ref={rowRef} className="card saved-med" onMouseDown={e => { if (confirming && !(e.target as Element).closest('button')) e.preventDefault(); }}>
+    <div ref={rowRef} className={`card saved-med${confirming ? ' asking' : ''}`} onMouseDown={e => { if (confirming && !(e.target as Element).closest('button')) e.preventDefault(); }}>
       <button className="saved-med-main" onClick={onPlay}>
         <PlayIcon />
         <span className="saved-med-text">
@@ -208,7 +230,7 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
         onMouseDown={e => { if (confirming) e.preventDefault(); }}
         onClick={e => {
           if (confirming) return;
-          focusNext.current = { finger: e.detail > 0, rowTop: rowRef.current?.getBoundingClientRect().top };
+          focusNext.current = { finger: e.detail > 0, rowTop: rowRef.current?.getBoundingClientRect().top, x: e.clientX, y: e.clientY };
           onAskDelete(e);
         }}
         aria-label={`Delete ${m.title}`}
@@ -233,7 +255,7 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
       {confirming && (
         <div ref={confirmRef} className="saved-med-confirm">
           <button className="btn btn-ghost danger-text" onClick={onDelete}>Delete</button>
-          <button ref={keepRef} className="btn btn-ghost" onClick={e => { focusNext.current = { finger: e.detail > 0 }; onKeep(e); }}>Keep</button>
+          <button ref={keepRef} className="btn btn-ghost" onClick={e => keep(e)}>Keep</button>
         </div>
       )}
     </div>
@@ -242,7 +264,7 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
 
 export default function Meditate({
   hasKey, speechSpeed, pauseScale, voiceSummary, meditations, setup, busy, error,
-  onSetup, onCreate, onPlay, onDelete, onOpenVoice, onOpenKey,
+  onSetup, onCreate, onPlay, onDelete, onOpenVoice, onOpenKey, backRef,
 }: Props) {
   const [prompt, setPrompt] = useState('');
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -250,25 +272,42 @@ export default function Meditate({
   const showAllRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // A finger's tap here that takes away or moves what was under it brings another control there: the
-  // delete X Keep (when the screen goes up to show Delete and Keep), Keep and Delete the next
-  // meditation's play button (or 'Show all'), 'Show all' the fourth meditation, 'Show more' the
-  // request's words (the play button), 'Show fewer' and 'Show less' the button again, its other way.
-  // A quick second tap at that place on the screen is not taken (useTapHold), whatever is there now,
-  // so a meditation does not start, nor a list close that has just opened.
+  // delete X whatever the screen's going up to show Delete and Keep brings there (were it no longer
+  // the X's unseen room), Keep and Delete the next meditation's play button (or 'Show all'), 'Show
+  // all' the fourth meditation, 'Show more' the request's words (the play button), 'Show fewer' and
+  // 'Show less' the button again, its other way. A quick second tap at that place on the screen is
+  // not taken (useTapHold), whatever is there now, so a meditation does not start, nor a list close
+  // that has just opened; after the X, where the screen's going up took its room from under the
+  // finger, nor one within LONG_HOLD_MS.
   const tapHold = useTapHold();
 
   // Deleting: the meditation's row goes, and focus goes to the play button of the one now in its
   // place (or the one before it, the last), not to the page's start. When it was the last of the
   // person's own, 'Your meditations' goes with it: focus goes to the first meditation of the section
-  // now in its place. The screen stays where it was after a finger's tap.
+  // now in its place. The screen keeps its scroll, so what was below the row comes up into its place
+  // (the phone would otherwise keep what is below still and bring what was above down into it: scroll
+  // anchoring); after a finger's tap it moves only to bring the top of the one now focused into view,
+  // if it went above the screen's top.
   function remove(e: Tap, id: string) {
     tapHold.moved(e);
     const at = shown.findIndex(m => m.id === id);
     const next = listRef.current?.closest('.home-section')?.nextElementSibling;
+    const screen = listRef.current?.closest<HTMLElement>('.screen');
+    const scroll = screen?.scrollTop ?? 0;
+    if (screen) screen.style.overflowAnchor = 'none';
     flushSync(() => { onDelete(id); setConfirmId(null); });
+    if (screen) {
+      screen.scrollTop = scroll;
+      screen.style.overflowAnchor = '';
+    }
     const rows = listRef.current?.querySelectorAll<HTMLButtonElement>('.saved-med-main');
     const to = rows?.length ? rows[Math.min(at, rows.length - 1)] : next?.querySelector<HTMLButtonElement>('.saved-med-main');
-    to?.focus({ preventScroll: e.detail > 0 });
+    const finger = e.detail > 0;
+    if (to && screen && finger) {
+      const above = screen.getBoundingClientRect().top - to.getBoundingClientRect().top;
+      if (above > 0) screen.scrollTop -= Math.ceil(above);
+    }
+    to?.focus({ preventScroll: finger });
   }
   const set = (patch: Partial<MeditationSetup>) => onSetup({ ...setup, ...patch });
 
@@ -295,8 +334,10 @@ export default function Meditate({
             onPlay={() => onPlay(m)}
             onAskDelete={e => { tapHold.moved(e); setConfirmId(m.id); }}
             onDelete={e => remove(e, m.id)}
-            onKeep={e => { tapHold.moved(e); setConfirmId(null); }}
+            onKeep={e => { if (e) tapHold.moved(e); setConfirmId(null); }}
             onMoved={tapHold.moved}
+            onHoldLonger={() => tapHold.longer(LONG_HOLD_MS)}
+            backRef={backRef}
           />
         ))}
       </div>

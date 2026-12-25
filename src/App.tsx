@@ -17,7 +17,7 @@ import CheckIn, { CheckinDraft } from './components/CheckIn';
 import Toolbox from './components/Toolbox';
 import ExerciseModal from './components/ExerciseModal';
 import SOSFlow from './components/SOSFlow';
-import { NEAR_PX, NO_TAP, SECOND_TAP_MS, STEP_AGAIN_MS, TapAt, tapTime } from './lib/taps';
+import { LONG_HOLD_MS, NEAR_PX, NO_TAP, SECOND_TAP_MS, STEP_AGAIN_MS, TapAt, tapTime } from './lib/taps';
 import SettingsView from './components/SettingsView';
 import HistoryView from './components/HistoryView';
 import WelcomeSheet from './components/WelcomeSheet';
@@ -103,7 +103,10 @@ export default function App() {
   // the beginning' under its play button, another practice's card under an exercise's round close
   // button or its Finish, Home's featured practice under 'Get started'. So within STEP_AGAIN_MS and
   // NEAR_PX of that tap, the next finger's tap is not taken either (a tap taken elsewhere first ends
-  // this). SOS keeps its own rules (SOSFlow), and the SOS pill is never held.
+  // this); on what cannot be undone ([data-irreversible]: an exercise's 'Start again', the player's
+  // 'Start from the beginning' and 'Start over'), not within LONG_HOLD_MS either, for a second tap
+  // made because nothing seemed to happen. SOS keeps its own rules (SOSFlow), and the SOS pill is
+  // never held.
   const fingerTap = useRef<TapAt | null>(null);
   const changedAt = useRef<TapAt>(NO_TAP);
   const layer = `${settings.onboarded}|${overlay}|${activeExercise?.id ?? ''}|${activeMeditation?.id ?? ''}`;
@@ -118,7 +121,8 @@ export default function App() {
     const began = e.type !== 'pointerdown' && t - touchAt.current < 1000 ? touchAt.current : t;
     const soon = (at: number) => at > sosClosedAt.current && at - sosClosedAt.current < SECOND_TAP_MS;
     const c = changedAt.current;
-    const there = (e.type === 'pointerdown' || e.detail > 0) && began - c.t < STEP_AGAIN_MS && Math.hypot(e.clientX - c.x, e.clientY - c.y) < NEAR_PX;
+    const lasting = e.target instanceof Element && !!e.target.closest('[data-irreversible]') ? LONG_HOLD_MS : STEP_AGAIN_MS;
+    const there = (e.type === 'pointerdown' || e.detail > 0) && began - c.t < lasting && Math.hypot(e.clientX - c.x, e.clientY - c.y) < NEAR_PX;
     if (!soon(t) && !soon(began) && !there) {
       // A finger's tap taken: the person has gone on, and only what this tap changes, it changes
       // under the finger (until React has drawn it).
@@ -155,8 +159,11 @@ export default function App() {
   closeVoiceRef.current = closeVoice;
 
   // What the tab showing does first with the phone's Back, if anything: the check-in steps back a
-  // question (CheckIn), and says so by returning true. Otherwise Back leaves the tab for Home.
+  // question (CheckIn), Meditate's Delete and Keep go as Keep (Meditate), and says so by returning
+  // true. Otherwise Back leaves the tab for Home. Settings likewise: while 'Delete all my data' asks,
+  // Back is Cancel (SettingsView); otherwise it closes Settings.
   const tabBack = useRef<(() => boolean) | null>(null);
+  const settingsBack = useRef<(() => boolean) | null>(null);
   // An unfinished check-in, kept while another tab shows: the check-in tab is not kept on the page
   // meanwhile (its phone's Back and its scrolling are for while it shows), so it starts from this.
   const checkinDraft = useRef<CheckinDraft | null>(null);
@@ -169,6 +176,7 @@ export default function App() {
       const { tab: t, activeExercise: ex, overlay: o, activeMeditation: med } = navRef.current;
       if (o === 'voice') closeVoiceRef.current();
       else if (o === 'sos') closeSOS();
+      else if (o === 'settings' && settingsBack.current?.()) return;
       else if (o !== 'none') setOverlay('none');
       else if (med) setActiveMeditation(null);
       else if (ex) setActiveExercise(null);
@@ -369,6 +377,7 @@ export default function App() {
             }}
             onOpenVoice={() => { setVoiceKeepsQueue(true); setOverlay('voice'); }}
             onOpenKey={() => { setFocusKey(true); setOverlay('settings'); }}
+            backRef={tabBack}
           />
         )}
         {tab === 'toolbox' && (
@@ -436,6 +445,7 @@ export default function App() {
           update={update}
           onOpenVoice={() => { setFocusKey(false); setVoiceFromSettings(true); setVoiceKeepsQueue(true); setOverlay('voice'); }}
           onClose={() => { setFocusKey(false); setOverlay('none'); }}
+          backRef={settingsBack}
         />
       )}
       {overlay === 'voice' && (

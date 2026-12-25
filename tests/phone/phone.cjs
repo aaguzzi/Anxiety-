@@ -127,13 +127,18 @@ const SCRIPT = 'TITLE: Evening Unwind\n' + ['one', 'two', 'three', 'four'].map(w
   check('and it stays alive', await phone(() => !!__phone.session && !__phone.session.ended));
 
   // ── F. "Start from the beginning" pressed in the same window: the late stop must not end the new session
-  // (It comes where the meditation's play button was tapped: a tap there within STEP_AGAIN_MS of that
-  // one is taken for its second, so the press comes 600ms on, while the phone still asks.)
-  await fresh({ 'ac-med-positions': { 'starter-panic': { index: 6, at: Date.now() } } }, { permission: 'prompt', permissionDelay: 1200 }); await open();
+  // (It comes where the meditation's play button was tapped: a tap there within LONG_HOLD_MS (1500ms)
+  // of that one is taken for its second, as starting again cannot be undone, so the press comes 1600ms
+  // on, while the phone still asks.)
+  await fresh({ 'ac-med-positions': { 'starter-panic': { index: 6, at: Date.now() } } }, { permission: 'prompt', permissionDelay: 2400 }); await open();
+  const openedAt = Date.now();
   check('offers to start from the beginning', await page.getByText('Picking up where you left off').isVisible());
-  await wait(600);
+  await wait(Math.max(0, 1600 - (Date.now() - openedAt)));
+  check('… and the phone is still asking when it is pressed', await phone(() => __phone.sessionsStarted === 0));
   await page.getByRole('button', { name: 'Start from the beginning' }).click();
-  await wait(1800);
+  // (The start from the beginning waits for the phone's answer too, then the session.)
+  await until(() => __phone.calls.filter(c => c.name === 'NeuralVoice.startSession').length >= 2, 6000);
+  await wait(600);
   let f = await phone(() => ({ live: !!__phone.session && !__phone.session.ended, tag: __phone.session && __phone.session.tag, index: __phone.session && __phone.session.index, starts: __phone.calls.filter(c => c.name === 'NeuralVoice.startSession').map(c => ({ tag: c.options.tag, from: c.options.startIndex })), stops: __phone.calls.filter(c => c.name === 'NeuralVoice.stopSession').map(c => c.options.tag) }));
   const lastStart = f.starts[f.starts.length - 1];
   check('exactly one session survives, the one from the beginning', f.live && lastStart.from === 0 && f.tag === lastStart.tag && f.index <= 3, f);

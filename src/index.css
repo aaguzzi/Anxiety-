@@ -3242,14 +3242,27 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   align-items: center;
   justify-content: center;
 }
-/* While Delete and Keep show, the X keeps its room, unseen, and takes every tap in its column of the
-   row (doing nothing: SavedRow): the play button keeps its width, and a second tap where the X was
-   lands there, not on nothing, from where the phone would move it onto the play button beside. */
+/* While Delete and Keep show, the X keeps its room, unseen, and takes every tap in its column, which
+   runs down the card's whole right side, from its top to its bottom (doing nothing: SavedRow): the
+   play button keeps its width, 'Show more' and Delete and Keep end left of the column, and a second
+   tap where the X was lands there, whatever the screen's going up brought beside it, not on nothing,
+   from where the phone would move it onto the play button beside. */
+.saved-med.asking {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  grid-template-rows: auto auto auto;
+}
+.saved-med.asking > :not(.saved-med-remove) { grid-column: 1; }
+.saved-med.asking > .saved-med-main { grid-row: 1; align-self: center; }
 .saved-med-remove[aria-hidden] {
-  opacity: 0;
+  grid-column: 2;
+  grid-row: 1 / -1;
   align-self: stretch;
+  width: auto;
   height: auto;
   min-height: 44px;
+  margin: -6px -6px -6px 0; /* over the card's own edge too */
+  opacity: 0;
   cursor: default;
 }
 

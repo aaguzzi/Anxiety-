@@ -1,4 +1,4 @@
-import { MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MouseEvent, MutableRefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Settings } from '../types';
 import { applyReminder, remindersSupported, ReminderResult } from '../lib/reminders';
 import { formatTime12 } from '../lib/dates';
@@ -7,7 +7,7 @@ import { dialProblem, readDial, showDial } from '../lib/phone';
 import MeditationSettings from './MeditationSettings';
 import { AppUpdate } from '../lib/update';
 import { APP_VERSION_NAME } from '../version';
-import { NEAR_PX, useTapHold } from '../lib/taps';
+import { LONG_HOLD_MS, NEAR_PX, NO_TAP, secondTap, TapAt, tapAt, useTapHold } from '../lib/taps';
 
 export const PRIVACY_URL = 'https://d2l5gmsioco5hq.cloudfront.net/privacy.html';
 
@@ -20,9 +20,12 @@ interface Props {
   update?: AppUpdate | null;
   onOpenVoice: () => void;
   onClose: () => void;
+  /** What Settings does first with the phone's Back, if anything (returns true): while 'Delete all my
+      data' asks, Back is Cancel. Otherwise Back closes Settings (App.tsx). */
+  backRef?: MutableRefObject<(() => boolean) | null>;
 }
 
-export default function SettingsView({ settings, onChange, onDeleteAll, focusKey, update, onOpenVoice, onClose }: Props) {
+export default function SettingsView({ settings, onChange, onDeleteAll, focusKey, update, onOpenVoice, onClose, backRef }: Props) {
   const [status, setStatus] = useState<ReminderResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -79,44 +82,98 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
   }, [warned]);
 
   // 'Delete all my data' asks first, in its place: what it erases, then 'Yes, delete everything' and
-  // Cancel, in view (when they would come below the screen's bottom or the keyboard, the screen goes
-  // up as far as that takes), and focus on Cancel, the way out, which says what it is for (the words
-  // above). The screen never brings 'Yes, delete everything' where the finger was: when going up just
-  // enough would, it goes up until Cancel is there. A quick second tap there takes nothing anyway
+  // Cancel, all in view (when they would come below the screen's bottom or the keyboard, the screen
+  // goes up as far as that takes, but not so far that the first line of what it erases goes above the
+  // screen's top, unless the question is taller than the screen), and focus on Cancel, the way out,
+  // which says what it is for (the words above). After a finger's tap, no part of 'Yes, delete
+  // everything' is ever within NEAR_PX of where the finger was, wherever the button was and however
+  // the words wrap: where it would be, the screen goes up until Cancel is under the finger and Yes is
+  // NEAR_PX above it, or, where that would take the first line off the top, down until Yes is NEAR_PX
+  // below it; where neither fits (a short screen at large text), Cancel under the finger, and the
+  // first lines go above the top. If the screen cannot go up that far (the end of Settings), it is
+  // given the room at its end while the question shows. A quick second tap there takes nothing anyway
   // (useTapHold), nor one where Cancel was, as 'Delete all my data' comes back above it; focus goes
-  // back to it.
+  // back to it. And whatever came where the finger was, Yes takes no finger's tap within NEAR_PX of
+  // that place for LONG_HOLD_MS after the question opened (a keyboard's or a screen reader's is never
+  // held). The phone's Back while it asks is Cancel.
   const deleteRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLDivElement>(null);
+  const whatRef = useRef<HTMLParagraphElement>(null);
   const yesRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const deleteTap = useRef<{ finger: boolean; y: number } | null>(null);
+  const asked = useRef<TapAt>(NO_TAP);
+  const roomMade = useRef<HTMLElement | null>(null);
   const tapHold = useTapHold();
-  const askDelete = (e: MouseEvent, ask: boolean) => {
-    tapHold.moved(e);
-    deleteTap.current = { finger: e.detail > 0, y: e.clientY };
+  const askDelete = (e: MouseEvent | null, ask: boolean) => {
+    if (e) tapHold.moved(e);
+    deleteTap.current = { finger: !!e && e.detail > 0, y: e ? e.clientY : 0 };
+    if (ask && e) asked.current = tapAt(e);
     setConfirmDelete(ask);
   };
+  useEffect(() => {
+    if (!confirmDelete || !backRef) return;
+    const back = () => { askDelete(null, false); return true; };
+    backRef.current = back;
+    return () => { if (backRef.current === back) backRef.current = null; };
+  });
   useLayoutEffect(() => {
     const tap = deleteTap.current;
     deleteTap.current = null;
     if (!tap) return;
     if (!confirmDelete) {
+      if (roomMade.current) roomMade.current.style.paddingBottom = '';
+      roomMade.current = null;
       deleteRef.current?.focus({ preventScroll: tap.finger });
       return;
     }
-    const ask = askRef.current, yes = yesRef.current, cancel = cancelRef.current;
+    const ask = askRef.current, what = whatRef.current, yes = yesRef.current, cancel = cancelRef.current;
     const scroller = ask?.closest<HTMLElement>('.settings-scroll');
-    if (!ask || !yes || !cancel || !scroller) return;
-    cancel.focus({ preventScroll: tap.finger });
+    if (!ask || !what || !yes || !cancel || !scroller) return;
+    cancel.focus({ preventScroll: true });
+    const view = scroller.getBoundingClientRect();
     const vv = window.visualViewport;
-    const floor = Math.min(scroller.getBoundingClientRect().bottom, vv ? vv.offsetTop + vv.height : window.innerHeight) - 8;
-    let up = ask.getBoundingClientRect().bottom - floor;
-    if (up <= 0) return;
-    if (tap.finger && tap.y + up > yes.getBoundingClientRect().top - NEAR_PX) {
-      const c = cancel.getBoundingClientRect();
-      up = Math.max(up, c.top + c.height / 2 - tap.y);
+    const floor = Math.min(view.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight) - 8;
+    const w = what.getBoundingClientRect(), y = yes.getBoundingClientRect(), c = cancel.getBoundingClientRect();
+    // How far the screen goes up (down, below 0): at least `least`, for Cancel above the floor; at most
+    // `most`, for the first line at or below the screen's top (when the whole question fits).
+    const least = c.bottom - floor;
+    const fits = c.bottom - w.top <= floor - view.top;
+    const most = fits ? w.top - view.top : Infinity;
+    const room = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    const down = -scroller.scrollTop;
+    let up = fits ? Math.min(Math.max(0, least), most) : least;
+    // NEAR_PX, and the pixel the click's place may have been rounded by.
+    const near = NEAR_PX + 1;
+    const clear = (u: number) => !tap.finger || y.bottom - u <= tap.y - near || y.top - u >= tap.y + near;
+    if (!clear(up)) {
+      // Cancel under the finger, Yes NEAR_PX or more above it: Cancel's middle under the finger, or
+      // (where that would take the first line off the top) as little higher as puts Yes NEAR_PX above.
+      const above = Math.max(up, y.bottom + near - tap.y);
+      const middle = Math.max(above, c.top + c.height / 2 - tap.y);
+      // Yes NEAR_PX below the finger (Cancel then down to the screen's very bottom, if need be).
+      const below = y.top - near - tap.y;
+      const fine = (u: number) => u <= most && u <= room && y.top - u >= view.top;
+      if (fine(middle)) up = middle;
+      else if (fine(above)) up = above;
+      else if (below >= least - 8 && below >= down) up = below;
+      else up = above;
     }
-    scroller.scrollTop += Math.ceil(up);
+    if (up > room) {
+      // The end of Settings (or all of it fits on the screen): room after it for the screen to go up
+      // that far, while the question shows.
+      const last = scroller.lastElementChild;
+      if (last) {
+        const end = last.getBoundingClientRect().bottom + parseFloat(getComputedStyle(last).marginBottom) - view.top - scroller.clientTop + scroller.scrollTop;
+        const pad = Math.ceil(scroller.scrollTop + up + scroller.clientHeight - end);
+        if (pad > parseFloat(getComputedStyle(scroller).paddingBottom)) {
+          scroller.style.paddingBottom = `${pad}px`;
+          roomMade.current = scroller;
+        }
+      }
+    }
+    // Whole pixels, rounded away from the finger.
+    if (up !== 0) scroller.scrollTop += up > 0 ? Math.ceil(up) : Math.floor(up);
   }, [confirmDelete]);
 
   return (
@@ -229,10 +286,18 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
                 </button>
               ) : (
                 <div ref={askRef} className="delete-confirm">
-                  <p id="delete-what" className="settings-row-sub mb-4">
+                  <p id="delete-what" ref={whatRef} className="settings-row-sub mb-4">
                     This permanently erases your check-ins, notes, practice history, saved meditations, API key and settings. It can't be undone.
                   </p>
-                  <button ref={yesRef} className="btn btn-outline w-full danger-text danger-border" aria-describedby="delete-what" onClick={onDeleteAll}>Yes, delete everything</button>
+                  <button
+                    ref={yesRef}
+                    className="btn btn-outline w-full danger-text danger-border"
+                    aria-describedby="delete-what"
+                    onMouseDown={e => { if (secondTap(e, asked.current, LONG_HOLD_MS)) e.preventDefault(); }}
+                    onClick={e => { if (!secondTap(e, asked.current, LONG_HOLD_MS)) onDeleteAll(); }}
+                  >
+                    Yes, delete everything
+                  </button>
                   <button ref={cancelRef} className="btn btn-ghost w-full mt-4" aria-describedby="delete-what" onClick={e => askDelete(e, false)}>Cancel</button>
                 </div>
               )}

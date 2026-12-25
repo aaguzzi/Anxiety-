@@ -536,7 +536,9 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
       try {
         await s.load();
         await s.openExercise(r.title);
-        await s.wait(400);
+        // (Begin can come where the exercise's card was tapped, as at 360x780: a tap there within
+        // STEP_AGAIN_MS of that one is held, so it comes well after.)
+        await s.wait(600);
         const shots = [['before Begin', await s.page.evaluate(snap)]];
         const first = shots[0][1];
         if (!first.need.length || first.need.some(x => !x)) covered.push(`${where}, before Begin: what is needed to start`);

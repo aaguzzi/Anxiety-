@@ -109,7 +109,7 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
           {opening.draft.restored && !ended && (
             <div className="draft-note">
               <p>You're back where you left off.</p>
-              <button type="button" className="btn btn-ghost" onClick={startAgain}>Start again</button>
+              <button type="button" className="btn btn-ghost" data-irreversible onClick={startAgain}>Start again</button>
             </div>
           )}
           {rationaleFirst && rationale}

@@ -33,6 +33,17 @@ export const STEP_AGAIN_MS = 450;
  */
 export const NEAR_PX = 40;
 
+/**
+ * How long, after a finger's tap that opened a question or a screen, what cannot be undone takes no
+ * finger's tap where that tap was (within NEAR_PX of it): Settings' 'Yes, delete everything' after
+ * 'Delete all my data', an exercise's 'Start again' and the player's 'Start from the beginning' and
+ * 'Start over' after the tap that opened them (App); and, on Meditate, the place a delete X was
+ * tapped, when the screen's going up to show Delete and Keep has taken the X from under the finger.
+ * A person reading what came there and then choosing it is slower than this; a second tap made
+ * because nothing seemed to happen is not.
+ */
+export const LONG_HOLD_MS = 1500;
+
 /** Where and when a finger's tap was made (far off and long ago for a keyboard's or a screen reader's
     click, which has no place of its own: e.detail is 0). */
 export type TapAt = { x: number; y: number; t: number };
@@ -56,9 +67,10 @@ export const secondTap = (e: Click, first: TapAt, ms: number) =>
  */
 export function useTapHold(ms = STEP_AGAIN_MS) {
   const at = useRef<TapAt>(NO_TAP);
+  const span = useRef(ms);
   return useMemo(() => {
     const held = (e: Click & { type: string; preventDefault(): void; stopPropagation(): void }) => {
-      if (secondTap(e, at.current, ms)) {
+      if (secondTap(e, at.current, span.current)) {
         e.preventDefault();
         e.stopPropagation();
       } else if (e.type === 'click' && e.detail > 0) {
@@ -67,7 +79,9 @@ export function useTapHold(ms = STEP_AGAIN_MS) {
       }
     };
     return {
-      moved: (e: Click) => { at.current = tapAt(e); },
+      moved: (e: Click) => { at.current = tapAt(e); span.current = ms; },
+      /** The last tap's place is held for `longer` ms from that tap instead (LONG_HOLD_MS). */
+      longer: (longer: number) => { span.current = Math.max(span.current, longer); },
       hold: { onMouseDownCapture: held, onClickCapture: held },
     };
   }, [ms]);

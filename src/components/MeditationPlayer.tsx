@@ -727,7 +727,7 @@ export default function MeditationPlayer({
           {showResumed && (
             <div className="player-resumed" ref={resumedRef}>
               Picking up where you left off.{' '}
-              <button onClick={startOver}>Start from the beginning</button>
+              <button data-irreversible onClick={startOver}>Start from the beginning</button>
             </div>
           )}
 
@@ -780,7 +780,7 @@ export default function MeditationPlayer({
           />
           <div className="player-time">
             <span>{clock(shown)}</span>
-            <button className="player-restart" onClick={startOver} disabled={busy || (index === 0 && status === 'paused')}>
+            <button className="player-restart" data-irreversible onClick={startOver} disabled={busy || (index === 0 && status === 'paused')}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
                 <path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
