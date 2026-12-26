@@ -62,7 +62,7 @@ export function MakeRoom({ onComplete }: ExerciseProps) {
   if (done) {
     return (
       <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">🌊</span>
+        <span className="completion-icon" aria-hidden="true">🌊</span>
         <div className="completion-title">You faced it.</div>
         <div className="completion-msg">
           Making room isn't about eliminating anxiety. It's about changing your relationship with it — from struggle to willingness. That's where freedom lives.
@@ -212,7 +212,7 @@ export function SoftenAllow({ onComplete }: ExerciseProps) {
   if (phase === 'done') {
     return (
       <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">🌊</span>
+        <span className="completion-icon" aria-hidden="true">🌊</span>
         <div className="completion-title">Opening, not closing.</div>
         <div className="completion-msg">
           Acceptance doesn't mean giving up. It means stopping the war with your own experience — and from that place of peace, you can choose freely.

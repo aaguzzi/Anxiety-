@@ -1404,6 +1404,213 @@ async function appSwitch() {
   check(`(round 17) SOS over Settings (at the phone field, a number half typed), the history (at an old month, and scrolled) and Voice & sounds (from Settings and from Meditate, a sample playing) (${r17n.keep} checks at 360x640 100% and 200%, 320x640 130%, 412x915 85%): the screen stays under SOS, inert and out of the tree; Close SOS and the phone's Back show it again with its scroll and what was typed, focus on the pill, no ring; the sample and the sounds stop as SOS opens, the sounds again as Voice & sounds shows; one Back closes one screen, then focus on what opened it; Voice & sounds over the player closes with it`,
     r17.keep.length === 0 && r17n.keep >= 100, r17.keep.slice(0, 6).join('; '));
 
+  // Round 17 (r17-08): the check-in kept while another tab shows, and what answers, cards and badges
+  // are read as, at 360x640 100% and 200%, with no check-in this week (Home offers 'Do a check-in'),
+  // two older ones in the history, and practices done today.
+  // - 'Do a check-in' on a check-in left at its first or its second question: focus on that question
+  //   (a heading), not on '← Back'; no ring, the tab at its top. A tap on the tab bar keeps focus on
+  //   its button.
+  // - Each question is a heading that starts 'Question N of 3.'; the answers are named without their
+  //   emoji; back at an answered question its answers say which was chosen (pressed: true for it,
+  //   false for the rest), and on a question not yet answered no answer has a pressed state. SOS's
+  //   'How are you now?' answers are named without their emoji too.
+  // - A card done today is named 'Done today. <title> …', with no tick and no emoji in its name (Home
+  //   and the Toolbox), one not done starts with its title; no emoji is read on Home (the month's
+  //   chip), the Toolbox, the check-in's steps and results (its icon), the history's category pills,
+  //   an exercise (the pill in its top bar) and its closing screen (the icon), SOS's 'How are you
+  //   now?' or Welcome (its icon).
+  const r17l = [];
+  let r17ln = 0;
+  const PICT = /\p{Extended_Pictographic}|\u2713/u;
+  const OLDER = [10, 20].map(i => { const at = new Date(Date.now() - i * day); return { id: String(at.getTime()), at: at.toISOString(), level: 6, feeling: 'Caught in anxious thoughts', focus: ['defusion', 'grounding'] }; });
+  // Each element's own node in the accessibility tree: its role, name and pressed state.
+  const axOf = async (cdp, sel) => {
+    const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+    const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: sel });
+    const out = [];
+    for (const nodeId of nodeIds) {
+      const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+      const n = nodes[0] || {};
+      out.push({ role: n.role?.value, ignored: !!n.ignored, name: (n.name?.value || '').replace(/[\u00AD\u200B]/g, '').replace(/\s+/g, ' ').trim(), pressed: (n.properties || []).find(p => p.name === 'pressed')?.value.value });
+    }
+    return out;
+  };
+  // What is read with an emoji (or the tick) in it, anywhere on the page.
+  const readEmoji = async cdp => (await cdp.send('Accessibility.getFullAXTree')).nodes
+    .filter(n => !n.ignored && n.role?.value !== 'InlineTextBox' && PICT.test(n.name?.value || '')).map(n => `${n.role?.value} '${n.name.value.trim().slice(0, 40)}'`);
+  await Promise.all([[360, 640, 1], [360, 640, 2]].map(async ([w, h, text]) => {
+    const size = `${w}x${h} ${Math.round(text * 100)}%`;
+    const c = await C.openScene(browser, { id: 'l', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE, contactName: 'Sam', contactPhone: '416 555 0199' }, 'ac-checkins': OLDER } } });
+    await c.page.addInitScript(AF.init, AF.css);
+    const s = C.sceneApi(c), page = c.page;
+    const cdp = await c.context.newCDPSession(page);
+    const pause = ms => page.waitForTimeout(ms);
+    const touch = async (loc, wait = 750) => {
+      await loc.evaluate(e => e.scrollIntoView({ block: 'nearest' }));
+      await pause(80);
+      const b = await loc.boundingBox();
+      if (!b) throw new Error(`nothing to tap: ${loc}`);
+      const bar = await loc.evaluate(e => (e.closest('.screen') ? document.querySelector('.app > .nav').getBoundingClientRect().top : innerHeight));
+      const p = { x: b.x + b.width / 2, y: Math.min(b.y + b.height / 2, bar - 10), radiusX: 12, radiusY: 12, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await pause(60);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await pause(wait);
+    };
+    const now = () => page.evaluate(() => {
+      const a = document.activeElement, cs = a !== document.body ? getComputedStyle(a) : null;
+      return {
+        focus: a === document.body ? 'BODY' : `${a.tagName.toLowerCase()}${a.classList.contains('q-text') ? '.q-text' : ''} "${(a.getAttribute('aria-label') || a.textContent || '').trim().replace(/[\u00AD\u200B]/g, '').slice(0, 60)}"`,
+        heading: a !== document.body && a.getAttribute('role') === 'heading',
+        ring: !!cs && a.matches(':focus-visible') && cs.outlineStyle !== 'none', scroll: Math.round(document.querySelector('.screen').scrollTop),
+      };
+    });
+    const noEmoji = async where => {
+      const e = await readEmoji(cdp);
+      r17ln++;
+      if (e.length) r17l.push(`${size} ${where}: read with an emoji: ${e.slice(0, 3).join(', ')}`);
+    };
+    const Q = ['Right now, I feel…', "What's showing up most?", 'What I need most right now…'];
+    // The question's heading, and its answers: named without emoji, pressed as `chosen` says (the
+    // index of the chosen one, or null for none pressed).
+    const question = async (where, i, chosen) => {
+      const [hd] = await axOf(cdp, '.q-text');
+      const answers = await axOf(cdp, '.options-stack .option-btn');
+      const words = await page.locator('.options-stack .option-text').allTextContents();
+      r17ln++;
+      if (!hd || hd.role !== 'heading' || hd.name !== `Question ${i + 1} of 3. ${Q[i]}`) r17l.push(`${size} ${where}: the question is read as ${JSON.stringify(hd)}`);
+      const bad = answers.filter((a, k) => a.name !== words[k] || PICT.test(a.name) || (chosen === null ? a.pressed !== undefined : a.pressed !== String(k === chosen)));
+      if (answers.length < 4 || bad.length) r17l.push(`${size} ${where}: the answers are read as ${JSON.stringify(bad.length ? bad : answers)}`);
+    };
+    // Focus on the question `i` after 'Do a check-in' (a heading), no ring, the tab at its top.
+    const onQuestion = async (where, i) => {
+      const m = await now();
+      r17ln++;
+      if (!m.focus.startsWith(`div.q-text "Question ${i + 1} of 3. ${Q[i]}`) || !m.heading || m.ring || m.scroll !== 0) r17l.push(`${size} ${where}: ${JSON.stringify(m)}`);
+    };
+    // The practices' cards: one done today named 'Done today. <title> …', one not done '<title> …';
+    // with no tick or emoji in either. How many were done.
+    const cards = async where => {
+      const dom = await page.locator('.exercise-card').evaluateAll(cs => cs.map(c => ({ done: !!c.querySelector('.exercise-card-tick'), title: c.querySelector('.exercise-card-title').lastChild.textContent.replace(/[\u00AD\u200B]/g, '') })));
+      const ax = await axOf(cdp, '.exercise-card');
+      dom.forEach((d, k) => {
+        const name = ax[k]?.name || '';
+        r17ln++;
+        if (!name.startsWith(d.done ? `Done today. ${d.title}` : d.title) || PICT.test(name)) r17l.push(`${size} ${where}: the card ${d.title}${d.done ? ' (done)' : ''} is read as '${name.slice(0, 70)}'`);
+      });
+      return dom.filter(d => d.done).length;
+    };
+    try {
+      await s.load();
+      // Practices done today, as the page counts the day.
+      await page.evaluate(() => {
+        const d = new Date(), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        localStorage.setItem('ac-history', JSON.stringify({ [k]: ['physiological-sigh', '4-7-8', 'box-breathing', 'soften-allow', '5-4-3-2-1', 'leaves-on-stream', 'body-scan'] }));
+      });
+      await page.reload();
+      await page.waitForSelector('.app');
+      await page.evaluate(() => document.fonts.ready);
+      await pause(400);
+      await cards('Home');
+      if (!await page.locator('.streak-chip').count()) r17l.push(`${size}: Home shows no month's chip (what this checks)`);
+      await noEmoji('Home');
+      await touch(page.locator('.nav-tab', { hasText: 'Toolbox' }));
+      const done = await cards('the Toolbox');
+      if (done < 5) r17l.push(`${size}: the Toolbox shows ${done} cards done today, not the 7 seeded`);
+      await noEmoji('the Toolbox');
+
+      // The check-in: the first question, a first visit.
+      await touch(page.locator('.nav-tab', { hasText: 'Check-In' }));
+      await noEmoji('the check-in\'s level');
+      await touch(page.getByRole('button', { name: 'Continue', exact: true }));
+      await question('the first question', 0, null);
+      await noEmoji('the first question');
+      // Left there by the tab bar; 'Do a check-in': the same question, with focus.
+      await touch(page.locator('.nav-tab', { hasText: 'Home' }));
+      await touch(page.getByRole('button', { name: 'Do a check-in' }), 900);
+      await onQuestion("'Do a check-in', the check-in left at its first question", 0);
+      await question("the first question, after 'Do a check-in'", 0, null);
+      await touch(page.locator('.options-stack .option-btn').nth(1), 900);
+      await question('the second question', 1, null);
+      // '← Back': the first question's answers say which was chosen.
+      await touch(page.getByRole('button', { name: 'Back', exact: true }), 900);
+      await question("the first question after '← Back'", 0, 1);
+      await touch(page.locator('.options-stack .option-btn').nth(1), 900);
+      await question('the second question again', 1, null);
+      // Left at the second question; 'Do a check-in': it, with focus.
+      await touch(page.locator('.nav-tab', { hasText: 'Home' }));
+      await touch(page.getByRole('button', { name: 'Do a check-in' }), 900);
+      await onQuestion("'Do a check-in', the check-in left at its second question", 1);
+      // Left again; back by the tab bar: focus stays on its button.
+      await touch(page.locator('.nav-tab', { hasText: 'Home' }));
+      await touch(page.locator('.nav-tab', { hasText: 'Check-In' }));
+      const m = await now();
+      r17ln++;
+      if (!/^button "Check-In/.test(m.focus) || m.ring) r17l.push(`${size}: back to the kept check-in by the tab bar, focus on ${JSON.stringify(m)}`);
+      await question('the second question, back by the tab bar', 1, null);
+      await touch(page.locator('.options-stack .option-btn').nth(0), 900);
+      await question('the third question', 2, null);
+      await touch(page.locator('.options-stack .option-btn').nth(0), 900);
+      await page.locator('.results-wrap').waitFor();
+      await noEmoji("the check-in's results");
+
+      // The history's category pills.
+      await touch(page.locator('.nav-tab', { hasText: 'Home' }));
+      await touch(page.getByRole('button', { name: 'View check-in history' }));
+      const pills = await page.locator('.history-item .badge-cat').count();
+      const st = await stops(cdp);
+      r17ln++;
+      if (!pills || !st.some(x => /^text: Defuse$/i.test(x))) r17l.push(`${size}: the history's pills (${pills}) are not read as 'Defuse': ${JSON.stringify(st.filter(x => /Defuse/i.test(x)).slice(0, 3))}`);
+      await noEmoji('the history');
+      await touch(page.getByRole('button', { name: 'Go back' }));
+
+      // An exercise's top bar, and its closing screen.
+      await touch(page.locator('.nav-tab', { hasText: 'Toolbox' }));
+      await touch(page.locator('.toolbox-list .exercise-card').filter({ has: page.locator('.exercise-card-title', { hasText: 'Name the Story' }) }).first(), 900);
+      const bar = (await stops(cdp)).slice(0, 4);
+      r17ln++;
+      if (!bar.some(x => /^text: Defuse$/i.test(x))) r17l.push(`${size}: Name the Story's top bar is read as ${JSON.stringify(bar)}`);
+      await noEmoji('Name the Story');
+      await page.locator('.exercise-modal .label-input').fill("I'm not good enough");
+      await pause(300);
+      await touch(page.getByRole('button', { name: 'I practiced the phrase' }), 900);
+      await page.locator('.exercise-modal .completion-screen').waitFor();
+      await noEmoji("Name the Story's closing screen");
+      await touch(page.getByRole('button', { name: 'Finish', exact: true }));
+
+      // SOS's 'How are you now?'.
+      await touch(page.locator('.sos-fab'), 900);
+      await touch(page.getByRole('button', { name: 'Skip breathing' }));
+      for (let i = 0; i < 5; i++) await touch(page.getByRole('button', { name: 'Next', exact: true }));
+      await touch(page.getByRole('button', { name: 'Continue', exact: true }), 900);
+      const how = await axOf(cdp, '.sos-options .option-btn');
+      r17ln++;
+      if (JSON.stringify(how.map(a => [a.name, a.pressed ?? null])) !== JSON.stringify([['A little calmer', null], ['About the same — go again', null], ["I'm still really struggling", null]])) r17l.push(`${size}: SOS's answers are read as ${JSON.stringify(how)}`);
+      await noEmoji("SOS's 'How are you now?'");
+    } catch (e) {
+      r17l.push(`${size}: ${String(e.message).split('\n')[0]}`);
+    }
+    for (const e of c.errors) errors.push(e);
+    await c.context.close();
+    // Welcome, on a first start: its icon is not read.
+    const f = await C.openScene(browser, { id: 'l', w, h, text }, { seed: { storage: {} } });
+    try {
+      const fs2 = C.sceneApi(f);
+      const fcdp = await f.context.newCDPSession(f.page);
+      await fs2.load();
+      await f.page.waitForTimeout(400);
+      const e = await readEmoji(fcdp);
+      r17ln++;
+      if (!await f.page.locator('.welcome-icon').count() || e.length) r17l.push(`${size} Welcome: read with an emoji: ${e.join(', ')}`);
+    } catch (e) {
+      r17l.push(`${size} Welcome: ${String(e.message).split('\n')[0]}`);
+    }
+    for (const e of f.errors) errors.push(e);
+    await f.context.close();
+  }));
+  check(`(round 17) The check-in kept, and answers, cards and pills, for a screen reader (${r17ln} checks at 360x640 100% and 200%): 'Do a check-in' on a check-in left at its first or second question puts focus on that question (a heading), no ring, the tab at its top, and a tap on the tab bar keeps it on its button; each question is read 'Question N of 3. …', its answers without their emoji, and back at an answered question with the chosen one pressed and the rest not (none pressed on a first visit); SOS's answers without emoji; a card done today read 'Done today. <title> …', with no tick or emoji; no emoji read on Home, the Toolbox, the check-in, its results, the history's pills, an exercise's top bar and closing screen, SOS's 'How are you now?' or Welcome`,
+    r17l.length === 0 && r17ln >= 60, r17l.slice(0, 6).join('; '));
+
   // Round 17 (r17-03): focus put back quietly (no ring) after typing and the phone's Back stays quiet
   // when the app goes to the background and comes back (another app, the lock screen), which takes
   // focus from the page and gives it back. In a browser with a window (headed: under xvfb-run where

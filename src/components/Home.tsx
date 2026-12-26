@@ -121,8 +121,9 @@ export default function Home({
         <div className="home-tagline">{config.tagline}</div>
         {practicesThisMonth > 0 && (
           <div className="streak-row">
+            {/* Its emoji not read out; in one span with the words, which the chip lays out as one run. */}
             <div className="streak-chip">
-              🌱 {practicesThisMonth} practice{practicesThisMonth !== 1 ? 's' : ''} this month
+              <span><span aria-hidden="true">🌱 </span>{practicesThisMonth} practice{practicesThisMonth !== 1 ? 's' : ''} this month</span>
             </div>
           </div>
         )}

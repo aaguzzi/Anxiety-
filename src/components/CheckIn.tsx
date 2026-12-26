@@ -124,9 +124,18 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
   // on the results to what they start with ('That sounds really hard right now' after a hard
   // check-in, else 'Here's what might help'), which TalkBack then reads. Only where focus was in the
   // step that went (the answer tapped, Continue, '← Back') or was lost with it, not where the person
-  // is elsewhere (the tab bar, the SOS pill); not as the tab opens (the tab bar's button keeps it, or
-  // App gives the tab's first words, the same question). Never the note's field. Nothing seen
-  // changes: no scroll (the step opens at its top, above), no ring.
+  // is elsewhere (the tab bar, the SOS pill). Never the note's field. Nothing seen changes: no scroll
+  // (the step opens at its top, above), no ring.
+  // As the tab opens from what went with it ('Do a check-in' on Home), focus goes to the question of
+  // the step it opens on, a kept check-in's too: App would give the tab's first words, which on a
+  // question are '← Back'. (This runs before App's: a child's layout effects come first.) A tap on
+  // the tab bar keeps focus on its button.
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current, a = document.activeElement;
+    if (!wrap || (a && a !== document.body && a.isConnected) || wrap.closest('[inert], [aria-hidden="true"]')) return;
+    const to = wrap.querySelector<HTMLElement>('.q-text');
+    if (to) focusQuietly(to);
+  }, []);
   const stepShown = useRef(`${phase}-${currentQ}`);
   useLayoutEffect(() => {
     const now = `${phase}-${currentQ}`;
@@ -333,7 +342,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
         )}
 
         <div className="results-hero">
-          <span className="results-icon">🌿</span>
+          <span className="results-icon" aria-hidden="true">🌿</span>
           <div className="results-title" role="heading" aria-level={1}>Here's what might help</div>
           <div className="results-sub">
             Based on your check-in, these practices fit what you're experiencing right now.
@@ -394,17 +403,23 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
         {SOS_SPACE}
       </div>
 
-      <div className="q-text" role="heading" aria-level={1}>{q.text}</div>
+      {/* Which question this is, for a screen reader (the progress above it says so to the eye). */}
+      <div className="q-text" role="heading" aria-level={1}>
+        <span className="sr-only">Question {currentQ + 1} of {questions.length}. </span>{q.text}
+      </div>
       <div className="q-sub">{q.subtitle}</div>
 
+      {/* An answer's emoji is not read out. Back at a question already answered, its answers say
+          which was chosen (pressed), as it shows; on a question not yet answered, none says it is not. */}
       <div className="options-stack" ref={answersRef}>
         {q.options.map(opt => (
           <button
             key={opt.id}
             className={`option-btn ${selectedId === opt.id ? 'selected' : ''}`}
+            aria-pressed={selectedId ? selectedId === opt.id : undefined}
             onClick={e => handleSelect(opt.id, e)}
           >
-            <span className="option-emoji">{opt.emoji}</span>
+            <span className="option-emoji" aria-hidden="true">{opt.emoji}</span>
             <span className="option-text">{opt.text}</span>
           </button>
         ))}

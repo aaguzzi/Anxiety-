@@ -43,7 +43,7 @@ export function Grounding54321({ onComplete }: ExerciseProps) {
   if (done) {
     return (
       <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">🌿</span>
+        <span className="completion-icon" aria-hidden="true">🌿</span>
         <div className="completion-title">You're here.</div>
         <div className="completion-msg">
           You just anchored yourself in the present moment through your senses. Whatever you notice now is fine, just as it is.
@@ -128,7 +128,7 @@ export function BodyScan({ onComplete }: ExerciseProps) {
   if (done) {
     return (
       <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">🌊</span>
+        <span className="completion-icon" aria-hidden="true">🌊</span>
         <div className="completion-title">Well done.</div>
         <div className="completion-msg">
           You just practiced acceptance with your body — meeting sensation with curiosity instead of struggle.

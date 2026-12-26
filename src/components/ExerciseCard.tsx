@@ -8,12 +8,14 @@ interface Props {
   completed?: boolean;
 }
 
-/** A category's pill: a pale tint of its colour with the words in its dark shade. */
+/** A category's pill: a pale tint of its colour with the words in its dark shade. Its emoji is not
+    read out (as the Toolbox's chips'), only its name: in a span of its own, inside one span with the
+    name, so the pill still lays them out as one run of words (it is a flex box). */
 export function CategoryBadge({ category }: { category: Category }) {
   const meta = categoryMeta[category];
   return (
     <span className="badge badge-cat" style={{ backgroundColor: `${meta.color}29`, color: meta.ink }}>
-      {meta.emoji} {meta.label}
+      <span><span aria-hidden="true">{meta.emoji} </span>{meta.label}</span>
     </span>
   );
 }
@@ -35,8 +37,9 @@ export default function ExerciseCard({ exercise, onClick, completed = false }: P
           <span className="exercise-card-title" ref={titleRef}>
             {/* Done today: a tick, then a space, so a long title can start a line of its own after it
                 rather than being joined to it ('✓Physiological'). The space is drawn 0 wide; the
-                tick's margin is the gap. */}
-            {completed && <><span className="exercise-card-tick">✓</span><span className="exercise-card-tick-gap"> </span></>}
+                tick's margin is the gap. A screen reader hears 'Done today.' before the title, not
+                the tick's name. */}
+            {completed && <><span className="sr-only">Done today. </span><span className="exercise-card-tick" aria-hidden="true">✓</span><span className="exercise-card-tick-gap"> </span></>}
             {title}
           </span>
           <span className="exercise-card-subtitle">{exercise.subtitle}</span>

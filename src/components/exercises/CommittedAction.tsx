@@ -22,7 +22,7 @@ export default function OneSmallStep({ onComplete }: ExerciseProps) {
   if (done) {
     return (
       <CompletionScreen gap={8} actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">🌱</span>
+        <span className="completion-icon" aria-hidden="true">🌱</span>
         <div className="completion-title">A step forward.</div>
         <div className="user-text" style={{ width: '100%', background: 'var(--surface)', borderRadius: 'var(--radius)', padding: '20px', fontSize: 14, color: 'var(--text-2)', lineHeight: 1.8, textAlign: 'left' }}>
           <div style={{ marginBottom: 12 }}>

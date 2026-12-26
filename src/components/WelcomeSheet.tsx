@@ -12,7 +12,7 @@ export default function WelcomeSheet({ onAccept }: Props) {
           words never scroll under it. */}
       <div className="exercise-top-bar welcome-top-bar" />
       <div className="exercise-scroll welcome-scroll">
-        <span className="welcome-icon">🌿</span>
+        <span className="welcome-icon" aria-hidden="true">🌿</span>
         <div className="exercise-title" id="welcome-title" data-layer-title>Welcome</div>
         <p className="welcome-text">
           Anxiety Companion offers short self-help practices drawn from mindfulness and acceptance-based approaches.

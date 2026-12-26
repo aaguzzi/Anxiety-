@@ -418,7 +418,8 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
           b = { top: Math.round(r.top), bottom: Math.round(r.bottom), nav: Math.round(nav), h: Math.round(r.height), hit: back.contains(hit), name: back.textContent.trim() };
         }
         return {
-          step: document.querySelector('.results-wrap') ? 'results' : q ? q.textContent : '?',
+          // (The question as it shows: the 'Question N of 3.' said before it to a screen reader left out.)
+          step: document.querySelector('.results-wrap') ? 'results' : q ? [...q.childNodes].filter(n => !n.classList?.contains('sr-only')).map(n => n.textContent).join('') : '?',
           chosen: [...document.querySelectorAll('.option-btn.selected')].map(o => o.querySelector('.option-text').textContent),
           scrolled: document.querySelector('.screen').scrollTop, back: b,
           exercise: !!document.querySelector('.exercise-modal'),
@@ -677,7 +678,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         }
         await page.waitForTimeout(400);
         const m = await page.evaluate(() => ({
-          step: document.querySelector('.q-text')?.textContent, chosen: [...document.querySelectorAll('.option-btn.selected')].map(o => o.querySelector('.option-text').textContent),
+          step: (q => (q ? [...q.childNodes].filter(n => !n.classList?.contains('sr-only')).map(n => n.textContent).join('') : undefined))(document.querySelector('.q-text')), chosen: [...document.querySelectorAll('.option-btn.selected')].map(o => o.querySelector('.option-text').textContent),
           apart: window.__clicks.length === 2 ? Math.round(window.__clicks[1] - window.__clicks[0]) : `${window.__clicks.length} clicks`,
         }));
         const two = gap === 'phone' || gap > 450;
@@ -729,7 +730,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
       };
       const tab = name => touch(page.locator('.nav-tab', { hasText: name }));
       const at = () => page.evaluate(() => ({
-        step: document.querySelector('.results-wrap') ? 'results' : document.querySelector('.q-text')?.textContent,
+        step: document.querySelector('.results-wrap') ? 'results' : (q => (q ? [...q.childNodes].filter(n => !n.classList?.contains('sr-only')).map(n => n.textContent).join('') : undefined))(document.querySelector('.q-text')),
         level: document.querySelector('.intensity-num')?.textContent || null,
         chosen: [...document.querySelectorAll('.option-btn.selected')].map(o => o.querySelector('.option-text').textContent),
         tab: document.querySelector('.nav-tab.active')?.textContent.trim(),
@@ -877,7 +878,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
     const wrong = [];
     const at = () => page.evaluate(() => ({
       tab: document.querySelector('.nav-tab.active')?.textContent.trim(),
-      step: document.querySelector('.results-wrap') ? 'results' : document.querySelector('.q-text')?.textContent,
+      step: document.querySelector('.results-wrap') ? 'results' : (q => (q ? [...q.childNodes].filter(n => !n.classList?.contains('sr-only')).map(n => n.textContent).join('') : undefined))(document.querySelector('.q-text')),
       level: document.querySelector('.intensity-num')?.textContent,
       chosen: [...document.querySelectorAll('.option-btn.selected')].map(o => o.querySelector('.option-text').textContent),
       sos: !!document.querySelector('.sos-overlay'),

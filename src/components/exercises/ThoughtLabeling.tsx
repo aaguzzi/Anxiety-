@@ -33,7 +33,7 @@ export function ThoughtLabeling({ onComplete }: ExerciseProps) {
   if (finished) {
     return (
       <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">🍃</span>
+        <span className="completion-icon" aria-hidden="true">🍃</span>
         <div className="completion-title">Nicely done.</div>
         <div className="completion-msg">
           Each time you say "I notice I'm having the thought that…" you create a moment of space between you and your mind. That space is freedom.
@@ -103,15 +103,31 @@ export function ThoughtLabeling({ onComplete }: ExerciseProps) {
 }
 
 // ─── Name the Story ───────────────────────────────────
+
+/**
+ * The story as the practice phrase names it: "Oh, there goes the <this> again." Written as the field
+ * suggests ('The I can't cope story') or as the thought alone ("I'm not good enough", 'I can't
+ * cope.'), it is named as a story ("the I'm not good enough story"). The phrase gives its own 'the'
+ * (one typed at the start is left out) and its own full stop (a . ! ? or the like typed at the end
+ * is left out), and calls it a story unless the words already do, anywhere in them ('the story where
+ * I fail', 'the same old stories').
+ */
+export function namedStory(raw: string): string {
+  const body = raw.trim().replace(/[\s.!?…,;:]+$/u, '').replace(/^the(?:\s+|$)/i, '');
+  if (!body) return 'story';
+  return /\bstor(?:y|ies)\b/i.test(body) ? body : `${body} story`;
+}
+
 export function NameTheStory({ onComplete }: ExerciseProps) {
   const [storyName, setStoryName] = useDraft('storyName', '');
   const [practiced, setPracticed] = useState(false);
   const story = storyName.trim();
+  // The same phrase on the practice and on the closing screen.
   const phrase = (
     <div className="label-box">
       <div className="label-box-tag">Your practice phrase</div>
       <div className="label-box-text user-text" style={{ fontSize: 18 }}>
-        "Oh, there goes {/^the\b/i.test(story) ? '' : 'the '}{story.replace(/^The\b/, 'the')} again."
+        "Oh, there goes the {namedStory(story)} again."
       </div>
     </div>
   );
@@ -122,7 +138,7 @@ export function NameTheStory({ onComplete }: ExerciseProps) {
   if (practiced) {
     return (
       <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">📖</span>
+        <span className="completion-icon" aria-hidden="true">📖</span>
         <div className="completion-title">Nicely done.</div>
         <div className="completion-phrase">{phrase}</div>
         <div className="completion-msg">

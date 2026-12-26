@@ -45,7 +45,7 @@ export function ObserverSelf({ onComplete }: ExerciseProps) {
   if (done) {
     return (
       <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">☁️</span>
+        <span className="completion-icon" aria-hidden="true">☁️</span>
         <div className="completion-title">The sky remains.</div>
         <div className="completion-msg">
           No matter what weather passes through, the observer in you is always here — steady, spacious, and free.
@@ -112,7 +112,7 @@ export function PresentMoment({ onComplete }: ExerciseProps) {
   if (done) {
     return (
       <CompletionScreen gap={16} actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">🌿</span>
+        <span className="completion-icon" aria-hidden="true">🌿</span>
         <div className="completion-title">You're here.</div>
         <div className="completion-msg">
           You just landed in the present moment. Carry your intention forward — not as pressure, but as a gentle compass.

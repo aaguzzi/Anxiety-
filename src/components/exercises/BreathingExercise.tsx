@@ -446,7 +446,7 @@ function BreathingDone({ onFinish, onAgain }: { onFinish: () => void; onAgain: (
         <button className="btn btn-ghost" onClick={onAgain}>Go again</button>
       </>}
     >
-      <span className="completion-icon">🌬️</span>
+      <span className="completion-icon" aria-hidden="true">🌬️</span>
       <div className="completion-title">Nicely done.</div>
       <div className="completion-msg">
         Notice how your body feels now, whatever that is. You can come back to this breath any time.

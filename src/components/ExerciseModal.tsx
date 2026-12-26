@@ -155,7 +155,7 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
             className="exercise-cat-label"
             style={{ color: meta.ink }}
           >
-            {meta.emoji} {meta.label}
+            <span aria-hidden="true">{meta.emoji} </span>{meta.label}
           </span>
         </div>
 

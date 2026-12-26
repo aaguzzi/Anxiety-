@@ -72,7 +72,7 @@ export default function LeavesOnStream({ onComplete }: ExerciseProps) {
   if (done) {
     return (
       <CompletionScreen actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">🍃</span>
+        <span className="completion-icon" aria-hidden="true">🍃</span>
         <div className="completion-title">Well practiced.</div>
         <div className="completion-msg">
           You placed {count} thought{count !== 1 ? 's' : ''} on leaves and watched them float away. You are not your thoughts — you are the observer.

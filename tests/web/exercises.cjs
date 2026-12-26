@@ -31,7 +31,7 @@ const { chromium } = require('playwright');
 // written for the next opening, with 'Start again' on its first screen (and, once tapped, an Undo
 // for 10 seconds or until a new answer), until the closing screen is reached, and an answer taken
 // back again is not kept; Values Compass says why a fourth area is not chosen; Name the Story ends on
-// a closing screen; a button that waits for an answer says what it needs; and every main button is
+// a closing screen, and its phrase names the story as a story however it is written; a button that waits for an answer says what it needs; and every main button is
 // the same navy.
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
@@ -2135,6 +2135,45 @@ const offColour = page => page.evaluate(navy => [...document.querySelectorAll('.
     }
     check("Name the Story: 'I practiced the phrase' opens its closing screen, with the phrase and what to do with it, and Finish in its bar; the practice counted once, Finish leaving, the next opening new (360x640 at 100% and 200%, 412x915 at 130%)",
       story.length === 0, story.slice(0, 4).join(' | '));
+
+    // Name the Story's phrase, as the story is written (round 17): the thought alone is named as a
+    // story too; a story that says it is one gets no second 'story'; the phrase gives its own 'the'
+    // and full stop. The same on the practice and on the closing screen.
+    const ROWS = [
+      ["The I'm not good enough story", "the I'm not good enough story"],
+      ["I'm not good enough", "the I'm not good enough story"],
+      ['the story where I fail', 'the story where I fail'],
+      ["I can't cope.", "the I can't cope story"],
+      ['The worst will happen!', 'the worst will happen story'],
+      ['  The Something bad will happen story  ', 'the Something bad will happen story'],
+      ['Catastrophizing?', 'the Catastrophizing story'],
+      ['The story.', 'the story'],
+    ];
+    const phrases = [];
+    {
+      const { c, s, page } = await scene(360, 640, 1);
+      for (const [typed, named] of ROWS) {
+        try {
+          await s.openExercise('Name the Story');
+          await s.ov().locator('.label-input').fill(typed);
+          await s.wait(150);
+          const want = `"Oh, there goes ${named} again."`;
+          const practice = await s.ov().locator('.label-box-text').first().textContent();
+          await touch(page, s.ov().getByRole('button', { name: 'I practiced the phrase' }));
+          await s.ov().locator('.completion-screen').waitFor();
+          const end = await s.ov().locator('.completion-screen .label-box-text').textContent();
+          if (practice !== want || end !== want) phrases.push(`'${typed}': practice ${practice}, closing ${end}, not ${want}`);
+          await s.ov().locator('.completion-screen .main-action .btn-primary').evaluate(e => e.click());
+          await s.wait(300);
+        } catch (e) {
+          phrases.push(`'${typed}': ${String(e.message).split('\n')[0]}`);
+        }
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+    check(`Name the Story's practice phrase names the story as a story however it is written (${ROWS.length} ways: "I'm not good enough" gives "Oh, there goes the I'm not good enough story again.", 'the story where I fail' no second 'story', "I can't cope." no stray full stop, "The I'm not good enough story" as before), the same on the practice and the closing screen`,
+      phrases.length === 0, phrases.slice(0, 4).join(' | '));
   }
 
   // ── No word split without a hyphen: every exercise's title, and the Values Compass's areas on

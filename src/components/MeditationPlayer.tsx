@@ -746,7 +746,7 @@ export default function MeditationPlayer({
           <div className="player-end" key="end">
             {status === 'done' ? (
               <div className="completion-screen">
-                <span className="completion-icon">🌿</span>
+                <span className="completion-icon" aria-hidden="true">🌿</span>
                 <div className="completion-title" id="player-end-title">Welcome back.</div>
                 <div className="completion-msg">
                   Take a moment before you move on. This meditation is saved, so you can return to it any time.

@@ -54,7 +54,7 @@ export default function ValuesCompass({ onComplete }: ExerciseProps) {
     const selectedDomains = DOMAINS.filter(d => selected.includes(d.id) && intentions[d.id]?.trim());
     return (
       <CompletionScreen gap={16} actions={<button className="btn btn-primary" onClick={onComplete}>Finish</button>}>
-        <span className="completion-icon">🧭</span>
+        <span className="completion-icon" aria-hidden="true">🧭</span>
         <div className="completion-title">Compass set.</div>
         <div className="completion-msg user-text">
           {selectedDomains.map(d => (

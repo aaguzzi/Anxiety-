@@ -466,15 +466,15 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
               <div className="sos-heading" {...heading}>How are you now?</div>
               <div className="options-stack w-full mt-6 sos-options">
                 <button className="option-btn" onClick={e => { moveOn(e); setStep('calmer'); }}>
-                  <span className="option-emoji">🌿</span>
+                  <span className="option-emoji" aria-hidden="true">🌿</span>
                   <span className="option-text">A little calmer</span>
                 </button>
                 <button className="option-btn" onClick={e => { moveOn(e); restart(); }}>
-                  <span className="option-emoji">🔁</span>
+                  <span className="option-emoji" aria-hidden="true">🔁</span>
                   <span className="option-text">About the same — go again</span>
                 </button>
                 <button className="option-btn" onClick={e => { moveOn(e, STRUGGLE_AGAIN_MS); setStep('support'); }}>
-                  <span className="option-emoji">🤝</span>
+                  <span className="option-emoji" aria-hidden="true">🤝</span>
                   <span className="option-text">I'm still really struggling</span>
                 </button>
               </div>
@@ -483,7 +483,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
 
           {step === 'calmer' && (
             <div className="completion-screen sos-done">
-              <span className="completion-icon">🌊</span>
+              <span className="completion-icon" aria-hidden="true">🌊</span>
               <div className="completion-title" {...heading}>You rode the wave.</div>
               <div className="completion-msg">
                 You didn't have to make the anxiety disappear — you made room for it, and it moved. That's a skill, and you just practiced it.
