@@ -8,7 +8,8 @@ import { RefObject, useEffect, useLayoutEffect, useRef } from 'react';
  * sounds) is inert and aria-hidden (aria-hidden for WebViews without inert), so TalkBack neither reads
  * it nor can act on it; the SOS pill is not (it is above every layer but SOS itself), and is read as
  * part of the layer on top (aria-owns), so it stays in reach even where the phone hides all that is
- * outside a modal dialog.
+ * outside a modal dialog: in its top bar, after its Close or Back and before its title, as it is seen
+ * (first on the page, App.tsx, it is read first on a tab too).
  *
  * Focus goes with the layers, for a screen reader, and so that a keyboard's Tab stays in the layer:
  * - a layer opening: to its title ([data-layer-title]; SOS: the step's heading), unless something in
@@ -32,8 +33,9 @@ import { RefObject, useEffect, useLayoutEffect, useRef } from 'react';
  * is typed into a text field, nor the phone's Back), and shows no ring: a heading or words given focus
  * ([tabindex="-1"]:focus, index.css), and a control given focus while no keyboard is in use (marked
  * data-quiet-focus until it loses focus or the keyboard's Tab or an arrow is pressed: Chrome rings
- * what a script focuses after any key, a soft keyboard's too). A text field is never given focus this
- * way (that would put the keyboard up).
+ * what a script focuses after any key, a soft keyboard's too; not when only the app went to the
+ * background, as another app or the lock screen came, which gives it focus back as it returns). A text
+ * field is never given focus this way (that would put the keyboard up).
  */
 
 const LAYER = '.exercise-overlay';
@@ -41,6 +43,17 @@ const CONTROL = 'button:not(:disabled), a[href], [role="button"]:not([aria-disab
 const FIELD = 'input, textarea, select, [contenteditable]';
 
 const layersOf = (app: HTMLElement) => [...app.children].filter((e): e is HTMLElement => e instanceof HTMLElement && e.matches(LAYER));
+
+/** The SOS pill read in the top bar of the layer on top (Close or Back, then the pill, then the title:
+    as it is seen), and in no other (see above). Again whenever the page changes, should the bar be
+    drawn anew. */
+function ownPill(app: HTMLElement) {
+  const now = layersOf(app), top = now[now.length - 1];
+  const pill = app.querySelector<HTMLElement>(':scope > .sos-fab');
+  const owner = top && pill?.id ? top.querySelector<HTMLElement>('.exercise-top-bar') ?? top : null;
+  for (const el of app.querySelectorAll('[aria-owns]')) if (el !== owner) el.removeAttribute('aria-owns');
+  if (owner && pill && owner.getAttribute('aria-owns') !== pill.id) owner.setAttribute('aria-owns', pill.id);
+}
 
 /** Drawn, not hidden from a screen reader, and (for a control) able to take focus. */
 function shown(el: Element) {
@@ -151,11 +164,13 @@ export function useModalLayers(appRef: RefObject<HTMLElement>, layers: string): 
       if (t) used(t);
     };
     // Focus put away by the person (a tap on no control): nothing to put back if what had it goes.
+    // Focus gone from what was marked quiet: the mark with it, unless only the app went to the
+    // background (it keeps focus there, and has it again as it comes back: still no ring).
     const onFocusOut = (e: FocusEvent) => {
       const t = e.target;
-      if (t instanceof Element) t.removeAttribute(QUIET);
       window.setTimeout(() => {
         const a = document.activeElement;
+        if (t instanceof Element && a !== t) t.removeAttribute(QUIET);
         if (s.focus === t && (!a || a === document.body) && t instanceof Element && usable(t)) s.focus = null;
       }, 0);
     };
@@ -199,10 +214,7 @@ export function useModalLayers(appRef: RefObject<HTMLElement>, layers: string): 
       }
     }
     const pill = app.querySelector<HTMLElement>(':scope > .sos-fab');
-    for (const el of now) {
-      if (el === top && pill?.id) el.setAttribute('aria-owns', pill.id);
-      else el.removeAttribute('aria-owns');
-    }
+    ownPill(app);
     if (top !== s.top) {
       const before = s.shown;
       const opened = top && !before.includes(top);
@@ -266,6 +278,7 @@ export function useModalLayers(appRef: RefObject<HTMLElement>, layers: string): 
     if (!app) return;
     const s = st.current;
     const watch = new MutationObserver(records => {
+      ownPill(app);
       const lost = s.focus, layer = s.focusLayer as HTMLElement | null;
       if (!lost || !layer || !layer.isConnected) return;
       const now = layersOf(app);

@@ -2260,7 +2260,14 @@ const sosStep = page => page.evaluate(() => {
     check('Voice & sounds has the SOS pill, on top', p && p.pill && p.onTop, JSON.stringify(p));
     await page.locator('.sos-fab').click();
     await page.getByText('This feeling will pass.').waitFor();
-    check('SOS from Voice & sounds closes it (and Settings behind it)', await page.locator('.exercise-overlay').count() === 1);
+    // (Round 17: SOS no longer closes Voice & sounds opened from Settings; it is kept under SOS.)
+    const under = () => page.evaluate(() => {
+      const layers = [...document.querySelectorAll('.app > .exercise-overlay')];
+      const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      return { layers: layers.map(e => e.dataset.layer).join(','), onTop: !!hit && layers[layers.length - 1].contains(hit) };
+    });
+    let u = await under();
+    check('SOS from Voice & sounds (opened from Settings) is over it, Voice & sounds kept under it, SOS seen on top', u.layers === 'voice,sos' && u.onTop, JSON.stringify(u));
     await page.waitForTimeout(HELP_READY);
     await page.getByRole('button', { name: 'Get help' }).click();
     const contact = page.locator('.support-btn', { hasText: 'Call Sam' });
@@ -2268,15 +2275,24 @@ const sosStep = page => page.evaluate(() => {
     await page.screenshot({ path: `${OUT}/s05-sos-support.png` });
     await page.getByRole('button', { name: 'Close SOS' }).click();
     p = await pill();
-    check('closing SOS lands on the tab, with the SOS pill back in its corner', p && p.pill && p.onTop && await page.locator('.exercise-overlay').count() === 0, JSON.stringify(p));
+    u = await under();
+    check('closing SOS shows Voice & sounds again, with the SOS pill back in its corner', p && p.pill && p.onTop && u.layers === 'voice' && u.onTop, JSON.stringify({ p, u }));
     await page.waitForTimeout(AFTER_CLOSE);
+    await page.getByRole('button', { name: 'Go back' }).click();
+    u = await under();
+    check('back from it, Settings', u.layers === 'settings', JSON.stringify(u));
+    // (A second tap where the first changed the screen is not taken at once: App.tsx.)
+    await page.waitForTimeout(AFTER_CLOSE);
+    await page.getByRole('button', { name: 'Go back' }).click();
+    check('and back from that, the tab', await page.locator('.exercise-overlay').count() === 0);
     await page.getByRole('button', { name: 'Meditate', exact: true }).click();
     await page.locator('.voice-card').click();
     await page.locator('.exercise-title', { hasText: 'Voice & sounds' }).waitFor();
     await page.getByRole('button', { name: 'Go back' }).click();
     check('Voice & sounds opened from Meditate afterwards goes back to Meditate, not Settings',
       await page.locator('.exercise-overlay').count() === 0 && await page.locator('.nav-tab.active', { hasText: 'Meditate' }).count() === 1);
-    // 'Add API key' opens Settings at the key field; SOS from there, then Settings from Home: at its top.
+    // 'Add API key' opens Settings at the key field; SOS from there, closed: Settings again, still at
+    // the key field; closed, then Settings from Home: at its top.
     await page.getByRole('button', { name: 'Add API key' }).click();
     await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
     await page.waitForTimeout(200);
@@ -2285,12 +2301,16 @@ const sosStep = page => page.evaluate(() => {
     await page.getByText('This feeling will pass.').waitFor();
     await page.getByRole('button', { name: 'Close SOS' }).click();
     await page.waitForTimeout(AFTER_CLOSE);
+    const stillAtKey = await page.evaluate(() => [...document.querySelectorAll('.app > .exercise-overlay')].map(e => `${e.dataset.layer}:${e.querySelector('.exercise-scroll').scrollTop}`).join(','));
+    check('SOS from Settings-at-the-key-field, closed: Settings again, still at the key field', stillAtKey === `settings:${atKey}`, `${atKey} then ${stillAtKey}`);
+    await page.getByRole('button', { name: 'Go back' }).click();
+    await page.waitForTimeout(AFTER_CLOSE);
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
     await page.waitForTimeout(200);
     const top = await page.evaluate(() => document.querySelector('.exercise-overlay .exercise-scroll').scrollTop);
-    check('after SOS from Settings-at-the-key-field, Settings from Home opens at its top', atKey > 0 && top === 0, `${atKey} then ${top}`);
+    check('after Settings-at-the-key-field (and SOS over it), Settings from Home opens at its top', atKey > 0 && top === 0, `${atKey} then ${top}`);
     await page.getByRole('button', { name: 'Go back' }).click();
     await page.evaluate(() => {
       localStorage.setItem('ac-checkins', JSON.stringify([{ id: '1', at: new Date().toISOString(), level: 9, focus: ['grounding'] }]));

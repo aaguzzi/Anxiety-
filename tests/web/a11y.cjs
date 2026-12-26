@@ -12,7 +12,10 @@ const { chromium } = require('playwright');
 //   buttons), or on the tab's first words where that is gone (Welcome's 'Get started');
 // - a script's (a screen reader's) click on a tab button under SOS does nothing;
 // - nothing a sighted person sees changes: the tab's and the screen's scroll stay as they were, and
-//   focus moved after a finger's tap shows no ring.
+//   focus moved after a finger's tap shows no ring;
+// - (round 17) the SOS pill is among the first things read everywhere; SOS keeps what it opens over
+//   (Settings, the history, Voice & sounds) under it; and focus put back quietly stays quiet when the
+//   app goes to the background and back (run in a browser with a window: under xvfb-run, or skipped).
 // Screenshots go to the folder given as the first argument, or to the system's temp folder.
 const OUT = process.argv[2] || require('os').tmpdir();
 const C = require('../layout/capture.cjs');
@@ -23,6 +26,41 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  
 const MEDITATIONS = [{ id: '1790000000001', title: 'Evening unwind', prompt: 'Stress about work', minutes: 5, createdAt: new Date(Date.UTC(2026, 10, 1)).toISOString(), segments: [{ text: 'Let yourself settle.', pause: 1 }, { text: 'Breathe out slowly.', pause: 1 }] }];
 const day = 86400000;
 const CHECKINS = [1, 2].map(i => { const at = new Date(Date.now() - i * day); return { id: String(at.getTime()), at: at.toISOString(), level: 5, feeling: 'Caught in anxious thoughts', focus: ['defusion'] }; });
+
+// A year of check-ins every fifth day (the history in several months, an old one to go to).
+const OLD_CHECKINS = Array.from({ length: 70 }, (_, i) => { const at = new Date(Date.now() - (i + 1) * 5 * day); return { id: String(at.getTime()), at: at.toISOString(), level: (i % 9) + 1, feeling: 'Caught in anxious thoughts', focus: ['defusion', 'grounding'] }; });
+
+// What a screen reader's swipes go through, in order: Chrome's accessibility tree in tree order (its
+// children as Chrome gives them, aria-owns taken into account), as TalkBack's linear navigation
+// follows it. A control, a heading, a field and the like is one stop (what is inside it is read with
+// it); words in an element that holds only words are one stop with them ('🌬️ Breathe'), as Chrome
+// on Android gives such an element as one; other words are a stop each.
+async function stops(cdp) {
+  const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+  const byId = new Map(nodes.map(n => [n.nodeId, n]));
+  const UNIT = ['button', 'link', 'textbox', 'slider', 'switch', 'heading', 'image', 'checkbox', 'combobox', 'toggleButton', 'tab', 'status', 'radio', 'spinButton', 'searchBox', 'listBox', 'menuItem'];
+  const text = n => (n && !n.ignored && n.role?.value === 'StaticText' ? (n.name?.value || '').trim() : '');
+  const out = [];
+  const walk = id => {
+    const n = byId.get(id);
+    if (!n) return;
+    const role = n.role?.value;
+    if (!n.ignored && UNIT.includes(role)) {
+      if ((n.name?.value || '').trim()) out.push(`${role}: ${n.name.value.trim().slice(0, 40)}`);
+      return;
+    }
+    const kids = (n.childIds || []).map(c => byId.get(c)).filter(c => c && !(c.ignored && !(c.childIds || []).length));
+    if (role !== 'StaticText' && kids.length > 1 && kids.every(c => c.role?.value === 'StaticText' || c.role?.value === 'InlineTextBox')) {
+      const words = kids.map(text).filter(Boolean).join(' ');
+      if (words) out.push(`text: ${words.slice(0, 40)}`);
+      return;
+    }
+    if (text(n)) { out.push(`text: ${text(n).slice(0, 40)}`); return; }
+    for (const c of n.childIds || []) walk(c);
+  };
+  walk(nodes[0].nodeId);
+  return out;
+}
 
 // Where each node of the page is: the tab ('screen'), the tab bar ('nav'), the n-th screen over the
 // tabs ('layer n'), or none of them (the SOS pill); from the DOM as CDP has it.
@@ -73,8 +111,8 @@ async function readerView(page, cdp) {
     return {
       layers: layers.length,
       dialog: !!top && top.getAttribute('role') === 'dialog' && top.getAttribute('aria-modal') === 'true' && !!document.getElementById(top.getAttribute('aria-labelledby') || '-')?.textContent.trim(),
-      // The SOS pill is read as part of the screen on top (aria-owns).
-      inTop: !!top && (top.contains(a) || (!!a.id && (top.getAttribute('aria-owns') || '').split(' ').includes(a.id))),
+      // The SOS pill is read as part of the screen on top (aria-owns, on its top bar).
+      inTop: !!top && (top.contains(a) || (!!a.id && [top, ...top.querySelectorAll('[aria-owns]')].some(e => (e.getAttribute('aria-owns') || '').split(' ').includes(a.id)))),
       focus: a === document.body ? 'BODY' : `${a.tagName.toLowerCase()} "${(a.getAttribute('aria-label') || a.textContent || '').trim().slice(0, 40)}"`,
       ring: a !== document.body && a.matches(':focus-visible') && getComputedStyle(a).outlineStyle !== 'none',
       full: !!box && box.width >= innerWidth - 1,
@@ -83,7 +121,105 @@ async function readerView(page, cdp) {
   return { ...at, below, pill };
 }
 
+// Round 17 (r17-03): the app going to the background and back, in a browser with a window (only there
+// does the page lose focus as another comes in front): here where there is a display, else under
+// xvfb-run (this file again, with --app-switch); null where neither is there. Its check's line.
+async function appSwitch() {
+  if (!process.env.DISPLAY) {
+    const { spawnSync } = require('child_process');
+    if (spawnSync('sh', ['-c', 'command -v xvfb-run'], { encoding: 'utf8' }).status !== 0) return null;
+    const r = spawnSync('xvfb-run', ['-a', process.execPath, __filename, OUT, '--app-switch'], { encoding: 'utf8', env: process.env, timeout: 600000 });
+    const lines = (r.stdout || '').split('\n').filter(l => /^(PASS|FAIL)/.test(l));
+    return lines.length ? lines : [`FAIL  (round 17) the app going to the background and back: nothing from the run under xvfb-run (${(r.stderr || String(r.error || '')).trim().split('\n').slice(-2).join(' ')})`];
+  }
+  const browser = await chromium.launch({ headless: false });
+  const bad = [], errs = [];
+  let n = 0;
+  for (const [w, h, text] of [[360, 640, 1], [360, 640, 2], [412, 915, 0.85]]) {
+    const size = `${w}x${h} ${Math.round(text * 100)}%`;
+    const c = await C.openScene(browser, { id: 'z', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE } } } });
+    await c.page.addInitScript(AF.init, AF.css);
+    const s = C.sceneApi(c), page = c.page;
+    const cdp = await c.context.newCDPSession(page);
+    const pause = ms => page.waitForTimeout(ms);
+    const touch = async (loc, wait = 700) => {
+      const b = await loc.boundingBox();
+      if (!b) throw new Error(`nothing to tap: ${loc}`);
+      const bar = await loc.evaluate(e => (e.closest('.screen') ? document.querySelector('.app > .nav').getBoundingClientRect().top : innerHeight));
+      const p = { x: b.x + b.width / 2, y: Math.min(b.y + Math.min(b.height / 2, 20), bar - 10), radiusX: 12, radiusY: 12, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await pause(60);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await pause(wait);
+    };
+    const key = async (code, k) => {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k === 'Enter' ? 'Enter' : '', windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+      if (k === 'Enter') await cdp.send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', text: '\r', unmodifiedText: '\r', windowsVirtualKeyCode: 13 });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k === 'Enter' ? 'Enter' : '', windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+    };
+    const now = () => page.evaluate(() => {
+      const a = document.activeElement, cs = a !== document.body ? getComputedStyle(a) : null;
+      return { focus: a === document.body ? 'BODY' : (a.textContent || '').trim().slice(0, 30), ring: !!cs && a.matches(':focus-visible') && cs.outlineStyle !== 'none', page: document.hasFocus() };
+    });
+    try {
+      await s.load();
+      await page.evaluate(() => document.fonts.ready);
+      await pause(300);
+      await s.tab('Toolbox');
+      const card = page.locator('.toolbox-list .exercise-card').filter({ has: page.locator('.exercise-card-title', { hasText: 'Thought Labeling' }) }).first();
+      await card.evaluate(e => e.scrollIntoView({ block: 'center' }));
+      await pause(250);
+      await touch(card);
+      // Typed on the soft keyboard (keyCode 229 and its text), then its Done (Enter), then the phone's Back.
+      const field = page.locator('#thought');
+      await field.evaluate(e => e.scrollIntoView({ block: 'center' }));
+      await pause(200);
+      await touch(field, 300);
+      for (const ch of 'I fail') { await key(229, 'Unidentified'); await cdp.send('Input.insertText', { text: ch }); await pause(30); }
+      await key(13, 'Enter');
+      await pause(300);
+      await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false }));
+      await pause(700);
+      const quiet = await now();
+      // Another app in front (focus emulation off, so the page loses focus as a phone's would), then this one.
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+      const other = await c.context.newPage();
+      await other.bringToFront();
+      await pause(400);
+      const gone = await now();
+      await page.bringToFront();
+      await pause(400);
+      const again = await now();
+      await other.close();
+      // A keyboard's Tab then, and Shift+Tab back to the card: their rings.
+      await page.keyboard.press('Tab');
+      await pause(200);
+      const tabbed = await now();
+      await page.keyboard.press('Shift+Tab');
+      await pause(200);
+      const back = await now();
+      n++;
+      if (!/Thought Labeling/.test(quiet.focus) || quiet.ring) bad.push(`${size}: after the phone's Back ${JSON.stringify(quiet)}`);
+      if (gone.page) bad.push(`${size}: the page kept focus with another in front (what this checks)`);
+      if (!/Thought Labeling/.test(again.focus) || again.ring || !again.page) bad.push(`${size}: back in front ${JSON.stringify(again)}`);
+      if (!tabbed.ring || /Thought Labeling/.test(tabbed.focus) || !/Thought Labeling/.test(back.focus) || !back.ring) bad.push(`${size}: a keyboard's Tab then ${JSON.stringify(tabbed)}, Shift+Tab ${JSON.stringify(back)}`);
+    } catch (e) {
+      bad.push(`${size}: ${String(e.message).split('\n')[0]}`);
+    }
+    errs.push(...c.errors);
+    await c.context.close();
+  }
+  await browser.close();
+  const ok = bad.length === 0 && n === 3 && errs.length === 0;
+  return [`${ok ? 'PASS' : 'FAIL'}  (round 17) Typed in Thought Labeling on the soft keyboard (keyCode 229, Enter), then the phone's Back: the card has focus with no ring, and still none when the app has gone to the background and come back (another page in front, in a browser with a window; ${n} sizes, 360x640 100% and 200%, 412x915 85%); a keyboard's Tab and Shift+Tab then show rings${ok ? '' : ' — ' + [...bad, ...errs].slice(0, 4).join('; ')}`];
+}
+
 (async () => {
+  if (process.argv.includes('--app-switch')) {
+    const lines = await appSwitch();
+    console.log(lines.join('\n'));
+    process.exit(lines.every(l => l.startsWith('PASS')) ? 0 : 1);
+  }
   const browser = await chromium.launch();
   const errors = [];
   const SIZES = [[360, 640, 1], [360, 640, 2], [412, 915, 0.85]];
@@ -430,9 +566,12 @@ async function readerView(page, cdp) {
         for (const visits of frac === null ? [1, 2, 3] : [1, 2]) for (const closeBy of ['back', 'button']) {
           await voiceTrip(opener, want, await at(), visits, closeBy === 'back' ? 'button' : 'back', closeBy, `from ${from}, ${visits} visit${visits > 1 ? 's' : ''}`);
         }
-        // SOS from its pill over Voice & sounds (Settings under it), closed: focus on the pill; then
-        // Settings and Voice & sounds again, back, and closed.
+        // SOS from its pill over Voice & sounds (Settings behind it), closed: Voice & sounds again
+        // (round 17: it stays under SOS), focus on the pill; back from it, Settings, focus on 'Open
+        // Voice & sounds'; Settings closed, what opened it. Then Settings and Voice & sounds again,
+        // back, and closed.
         for (const sosBy of ['back', 'button']) {
+          const label = `from ${from}: SOS over Voice & sounds closed by ${sosBy === 'back' ? "the phone's Back" : 'Close SOS'}`;
           const y = await at();
           await touch(opener);
           await page.locator('#open-voice').evaluate(e => e.scrollIntoView({ block: 'center' }));
@@ -440,7 +579,13 @@ async function readerView(page, cdp) {
           await touch(page.locator('#open-voice'));
           await touch(page.locator('.sos-fab'));
           if (sosBy === 'back') await phoneBack(); else await touch(page.getByRole('button', { name: 'Close SOS' }));
-          await closedOn(r16.nested, `from ${from}: SOS over Voice & sounds closed by ${sosBy === 'back' ? "the phone's Back" : 'Close SOS'}`, /SOS: I need help/, y);
+          const m = await now();
+          if (m.layers !== 1 || !/SOS: I need help/.test(m.focus) || m.ring) r16.nested.push(`${size} ${label}: ${JSON.stringify(m)}, not Voice & sounds with focus on the pill`);
+          if (sosBy === 'back') await phoneBack(); else await touch(page.getByRole('button', { name: 'Go back' }));
+          await focusOn(r16.nested, `${label}, then Voice & sounds closed`, /Open Voice/);
+          if (sosBy === 'back') await phoneBack(); else await touch(page.getByRole('button', { name: 'Go back' }));
+          await closedOn(r16.nested, `${label}, then Settings closed`, want, y);
+          r16n.nested++;
           await voiceTrip(opener, want, await at(), 1, 'button', sosBy, `from ${from}, after SOS over Voice & sounds`);
         }
       }
@@ -972,6 +1117,301 @@ async function readerView(page, cdp) {
     r16b.tabs.length === 0 && r16bn.tabs === 4, r16b.tabs.slice(0, 6).join('; '));
   check(`(round 16) Small labels (${r16bn.labels} checks): Leaves on a Stream's + waits dimmed while the field is blank, saying 'Write a thought first.', still reachable and doing nothing; nothing moves as the first letter comes or a leaf is placed, which is said with how many so far; Meditate's delete question is a group 'Delete <title>?' with 'Keep <title>' focused and 'Delete <title>'`,
     r16b.labels.length === 0 && r16bn.labels === 6, r16b.labels.slice(0, 6).join('; '));
+
+  // Round 17 (r17-01): the SOS pill in a screen reader's order. It is among the first 3 stops on each
+  // tab, and in Settings, the history, Voice & sounds (from Meditate and from Settings), the player,
+  // exercises and Welcome, read there in the screen's top bar (Close or Back, then the pill, then the
+  // title: one swipe back from the title, which has focus as the screen opens). It is the first thing
+  // on the page, and the only screen that has it read in it (aria-owns) is the one on top.
+  const r17 = { order: [], keep: [], away: [] };
+  const r17n = { order: 0, keep: 0, away: 0 };
+  await Promise.all([[360, 640, 1], [360, 640, 2]].map(async ([w, h, text]) => {
+    const size = `${w}x${h} ${Math.round(text * 100)}%`;
+    for (const first of [false, true]) {
+      const c = await C.openScene(browser, { id: 'o', w, h, text }, { seed: { storage: first ? {} : { 'ac-settings': { ...C.PHONE, contactName: 'Sam', contactPhone: '416 555 0199' }, 'ac-meditations': MEDITATIONS, 'ac-checkins': [...CHECKINS, ...OLD_CHECKINS] } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const cdp = await c.context.newCDPSession(page);
+      const pause = ms => page.waitForTimeout(ms);
+      // Where the pill is in the order now (1 for first), and that the stop after it is the title
+      // with focus (`title`, on a screen over the tabs).
+      const look = async (where, title) => {
+        const st = await stops(cdp);
+        const i = st.findIndex(x => /^button: SOS: I need help/.test(x));
+        const dom = await page.evaluate(() => {
+          const app = document.querySelector('.app'), layers = [...app.children].filter(e => e.matches('.exercise-overlay')), top = layers[layers.length - 1];
+          const owners = [...document.querySelectorAll('[aria-owns]')];
+          const a = document.activeElement;
+          return {
+            firstChild: app.firstElementChild?.id, owners: owners.length,
+            ownedByTopBar: top ? owners.length === 1 && owners[0] === top.querySelector('.exercise-top-bar') && owners[0].getAttribute('aria-owns') === 'sos-pill' : owners.length === 0,
+            focus: a === document.body ? 'BODY' : (a.getAttribute('aria-label') || a.textContent || '').trim().replace(/[\u00AD\u200B]/g, '').slice(0, 30),
+          };
+        });
+        r17n.order++;
+        // (The next words: a decorative emoji alone, Welcome's 🌿, is passed over.)
+        const after = (st.slice(i + 1).find(x => /\p{L}/u.test(x.replace(/^\w+: /, ''))) || '').replace(/^\w+: /, '').replace(/[\u00AD\u200B]/g, '');
+        if (i < 0 || i > 2) r17.order.push(`${size} ${where}: the pill is stop ${i + 1} of ${st.length} (${st.slice(0, Math.max(3, i + 1)).join(' | ')})`);
+        if (dom.firstChild !== 'sos-pill' || !dom.ownedByTopBar) r17.order.push(`${size} ${where}: ${JSON.stringify(dom)}`);
+        if (title && (!title.test(after) || !title.test(dom.focus))) r17.order.push(`${size} ${where}: after the pill '${after}', focus on '${dom.focus}', not ${title}`);
+      };
+      try {
+        await s.load();
+        await page.evaluate(() => document.fonts.ready);
+        await pause(400);
+        if (first) {
+          await look('Welcome', /Welcome/);
+        } else {
+          await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+          for (const name of ['Home', 'Check-In', 'Meditate', 'Toolbox']) {
+            await s.tap(page.getByRole('button', { name, exact: true }));
+            await pause(400);
+            await look(name);
+          }
+          for (const title of ['Box Breathing', 'Thought Labeling', 'Soften and Allow']) {
+            await s.openExercise(title);
+            await pause(600);
+            await look(`${title} (an exercise)`, new RegExp(title));
+            await s.tap(page.getByRole('button', { name: 'Close exercise' }));
+            await pause(500);
+          }
+          await s.tab('Meditate');
+          await s.tap(page.locator('.saved-med .saved-med-main', { hasText: 'Evening unwind' }));
+          await pause(700);
+          await look('the player', /Evening unwind/);
+          await s.tap(page.locator('.player-voice-btn'));
+          await pause(700);
+          await look('Voice & sounds over the player', /Voice & sounds/);
+          await s.tap(page.getByRole('button', { name: 'Back to the meditation' }));
+          await pause(500);
+          await s.tap(page.getByRole('button', { name: 'Close meditation' }));
+          await pause(500);
+          await s.tap(page.locator('.voice-card'));
+          await pause(700);
+          await look('Voice & sounds (from Meditate)', /Voice & sounds/);
+          await s.tap(page.getByRole('button', { name: 'Go back' }));
+          await pause(500);
+          await s.tab('Home');
+          await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
+          await pause(700);
+          await look('Settings', /^Settings$/);
+          await page.locator('#open-voice').evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await s.tap(page.locator('#open-voice'));
+          await pause(700);
+          await look('Voice & sounds (from Settings)', /Voice & sounds/);
+          await s.tap(page.getByRole('button', { name: 'Go back' }));
+          await pause(500);
+          await s.tap(page.getByRole('button', { name: 'Go back' }));
+          await pause(500);
+          const hist = page.getByRole('button', { name: 'View check-in history' });
+          await hist.evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await s.tap(hist);
+          await pause(700);
+          await look('the history', /Check-in history/);
+          // Scrolled down, 'Go to a month' comes in the bar too: the pill still third, the title next.
+          await page.evaluate(() => { const sc = document.querySelector('[data-layer="history"] .exercise-scroll'); sc.scrollTop = sc.scrollHeight / 2; });
+          await pause(500);
+          if (!await page.locator('.history-to-picker').count()) r17.order.push(`${size}: the history scrolled down shows no 'Go to a month' (what this checks)`);
+          const st = await stops(cdp);
+          const i = st.findIndex(x => /^button: SOS: I need help/.test(x));
+          r17n.order++;
+          if (i < 0 || i > 2) r17.order.push(`${size} the history scrolled down: the pill is stop ${i + 1} (${st.slice(0, 4).join(' | ')})`);
+        }
+      } catch (e) {
+        r17.order.push(`${size}${first ? ' Welcome' : ''}: ${String(e.message).split('\n')[0]}`);
+      }
+      for (const e of c.errors) errors.push(e);
+      await c.context.close();
+    }
+  }));
+  check(`(round 17) The SOS pill in a screen reader's order (${r17n.order} screens at 360x640 100% and 200%: the four tabs, Box Breathing, Thought Labeling, Soften and Allow, the player, Voice & sounds over it, from Meditate and from Settings, Settings, the history, scrolled down too, Welcome): among the first 3 stops, first on the page, read in the top bar of the screen on top and in no other screen, and on a screen over the tabs just before the title, which has focus`,
+    r17.order.length === 0 && r17n.order >= 30, r17.order.slice(0, 6).join('; '));
+
+  // Round 17 (r17-02): SOS over Settings, the history and Voice & sounds (from Settings and from
+  // Meditate's card) leaves them under it, out of the tree and inert; Close SOS and the phone's Back
+  // show them again where they were (their scroll, what was typed), with focus on the pill, no ring; a
+  // sample that was playing stops as SOS opens, and the sounds with it (again as Voice & sounds
+  // shows); one Back closes one screen, and focus then goes back to what opened it. Voice & sounds
+  // over the player closes with the player.
+  await Promise.all([[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 0.85]].map(async ([w, h, text]) => {
+    const size = `${w}x${h} ${Math.round(text * 100)}%`;
+    const c = await C.openScene(browser, { id: 'q', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE, contactName: 'Sam', contactPhone: '416 555 0199' }, 'ac-meditations': MEDITATIONS, 'ac-checkins': [...CHECKINS, ...OLD_CHECKINS] } } });
+    await c.page.addInitScript(AF.init, AF.css);
+    const s = C.sceneApi(c), page = c.page;
+    const cdp = await c.context.newCDPSession(page);
+    const pause = ms => page.waitForTimeout(ms);
+    const touch = async (loc, wait = 700) => {
+      const b = await loc.boundingBox();
+      if (!b) throw new Error(`nothing to tap: ${loc}`);
+      const bar = await loc.evaluate(e => (e.closest('.screen') ? document.querySelector('.app > .nav').getBoundingClientRect().top : innerHeight));
+      const p = { x: b.x + b.width / 2, y: Math.min(b.y + b.height / 2, bar - 10), radiusX: 12, radiusY: 12, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await pause(60);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await pause(wait);
+    };
+    const phoneBack = async () => { await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false })); await pause(700); };
+    const now = () => page.evaluate(() => {
+      const layers = [...document.querySelectorAll('.app > .exercise-overlay')];
+      const a = document.activeElement, cs = a !== document.body ? getComputedStyle(a) : null;
+      return {
+        layers: layers.map(e => e.dataset.layer).join(','),
+        scroll: layers.map(e => Math.round(e.querySelector('.exercise-scroll')?.scrollTop ?? -1)),
+        tab: Math.round(document.querySelector('.screen').scrollTop),
+        under: layers.slice(0, -1).every(e => e.hasAttribute('inert') && e.getAttribute('aria-hidden') === 'true'),
+        focus: a === document.body ? 'BODY' : `${a.tagName.toLowerCase()} "${(a.getAttribute('aria-label') || a.textContent || '').trim().slice(0, 40)}"`,
+        ring: !!cs && a.matches(':focus-visible') && cs.outlineStyle !== 'none',
+        playing: window.__phone.playing, sounds: window.__phone.preview, stop: !!document.querySelector('.voice-listen'),
+      };
+    });
+    // SOS opened over `kind` as it is now, then closed by `by`: it is under SOS, out of the tree, and
+    // back as it was, with focus on the pill.
+    const overAndBack = async (where, kind, by, extra = async () => ({})) => {
+      const before = await now(), was = await extra();
+      await touch(page.locator('.sos-fab'));
+      const over = await now();
+      const v = await readerView(page, cdp);
+      r17n.keep++;
+      if (over.layers !== `${kind},sos` || !over.under || v.below.length || !/This feeling will pass/.test(over.focus)) r17.keep.push(`${size} ${where}: under SOS ${JSON.stringify({ ...over, below: v.below.slice(0, 3) })}`);
+      if (by === 'back') await phoneBack(); else await touch(page.getByRole('button', { name: 'Close SOS' }), 900);
+      const back = await now(), is = await extra();
+      if (back.layers !== kind || Math.abs(back.scroll[0] - before.scroll[0]) > 1 || back.tab !== before.tab || !/SOS: I need help/.test(back.focus) || back.ring || JSON.stringify(is) !== JSON.stringify(was)) {
+        r17.keep.push(`${size} ${where}, SOS closed by ${by === 'back' ? "the phone's Back" : 'Close SOS'}: ${JSON.stringify({ before: { ...before, ...was }, after: { ...back, ...is } })}`);
+      }
+      return { over, back };
+    };
+    // Then closed, one screen at a time: focus on `want`, the tab's scroll as it was, no ring.
+    const closesTo = async (where, want, layers, tab) => {
+      const m = await now();
+      r17n.keep++;
+      if (m.layers !== layers || !want.test(m.focus) || m.ring || m.tab !== tab) r17.keep.push(`${size} ${where}: ${JSON.stringify(m)}, not ${want} over '${layers}'`);
+    };
+    try {
+      await s.load();
+      await page.evaluate(() => document.fonts.ready);
+      await s.phone(() => { Object.assign(window.__phone.config, { lineMs: 1e8, playLineMs: 60000, prepareLineMs: 10 }); });
+      await pause(300);
+
+      // Settings scrolled to the phone field, half a number typed in it.
+      for (const by of ['button', 'back']) {
+        await touch(page.getByRole('button', { name: 'Settings', exact: true }));
+        const field = page.getByRole('textbox', { name: 'Phone number' });
+        await field.evaluate(e => { e.scrollIntoView({ block: 'center' }); });
+        await pause(250);
+        await field.fill('416-555-01');
+        const value = () => field.inputValue();
+        await overAndBack('Settings at the phone field', 'settings', by, async () => ({ value: await value() }));
+        // Once more, then the phone's Back: Settings again; again: Home, focus on Settings' button.
+        await overAndBack('Settings at the phone field (again)', 'settings', 'back');
+        await phoneBack();
+        await closesTo(`Settings closed by the phone's Back after SOS (${by})`, /^button "Settings"/, '', 0);
+      }
+
+      // The history at an old month (the picker), and scrolled by hand.
+      const hist = page.getByRole('button', { name: 'View check-in history' });
+      for (const how of ['picker', 'scroll']) {
+        await hist.evaluate(e => e.scrollIntoView({ block: 'center' }));
+        await pause(200);
+        const tab = (await now()).tab;
+        await touch(hist);
+        if (how === 'picker') await page.locator('#history-jump').selectOption({ index: 6 });
+        else await page.evaluate(() => { const sc = document.querySelector('[data-layer="history"] .exercise-scroll'); sc.scrollTop = sc.scrollHeight * 0.4; });
+        await pause(500);
+        const at = (await now()).scroll[0];
+        if (at < 500) r17.keep.push(`${size}: the history ${how === 'picker' ? 'at an old month' : 'scrolled'} is at ${at} (what this checks)`);
+        await overAndBack(`the history (${how === 'picker' ? 'at an old month' : 'scrolled'})`, 'history', how === 'picker' ? 'button' : 'back');
+        await phoneBack();
+        await closesTo(`the history closed after SOS (${how})`, /View check-in history/, '', tab);
+      }
+
+      // Voice & sounds from Settings and from Meditate's card, a sample playing as SOS opens.
+      for (const from of ['Settings', 'Meditate']) for (const by of ['button', 'back']) {
+        const where = `Voice & sounds from ${from}`;
+        if (from === 'Settings') {
+          await s.tab('Home');
+          await page.evaluate(() => { document.querySelector('.screen').scrollTop = 0; });
+          await touch(page.getByRole('button', { name: 'Settings', exact: true }));
+          await page.locator('#open-voice').evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await pause(200);
+          await touch(page.locator('#open-voice'));
+        } else {
+          await s.tab('Meditate');
+          await page.evaluate(() => { document.querySelector('.screen').scrollTop = 0; });
+          await touch(page.locator('.voice-card'));
+        }
+        const jenny = page.locator('.voice-pick', { hasText: 'Jenny' });
+        await jenny.evaluate(e => e.scrollIntoView({ block: 'center' }));
+        await pause(200);
+        await touch(jenny, 900);
+        const playing = await now();
+        if (!playing.playing || !playing.stop || !playing.sounds) r17.keep.push(`${size} ${where}: no sample playing before SOS (what this checks): ${JSON.stringify(playing)}`);
+        const { over, back } = await overAndBack(`${where}, a sample playing`, 'voice', by);
+        if (over.playing || over.stop || over.sounds || back.playing || back.stop || !back.sounds) r17.keep.push(`${size} ${where}: the sample and sounds under SOS ${JSON.stringify({ playing: over.playing, stop: over.stop, sounds: over.sounds })}, back from it ${JSON.stringify({ playing: back.playing, stop: back.stop, sounds: back.sounds })}`);
+        if (from === 'Settings') {
+          if (by === 'back') await phoneBack(); else await touch(page.getByRole('button', { name: 'Go back' }));
+          await closesTo(`${where}: back from it after SOS`, /Open Voice/, 'settings', 0);
+          if (by === 'back') await phoneBack(); else await touch(page.getByRole('button', { name: 'Go back' }));
+          await closesTo(`${where}: Settings closed after SOS`, /^button "Settings"/, '', 0);
+        } else {
+          if (by === 'back') await phoneBack(); else await touch(page.getByRole('button', { name: 'Go back' }));
+          await closesTo(`${where}: closed after SOS`, /Voice & sounds/, '', 0);
+        }
+      }
+
+      // Settings from Meditate's 'Add API key' (at the key field), SOS over it and closed: still there;
+      // the phone's Back: Meditate, focus on 'Add API key'; then Settings from Home: at its top.
+      {
+        await s.tab('Meditate');
+        const add = page.getByRole('button', { name: 'Add API key' });
+        await add.evaluate(e => e.scrollIntoView({ block: 'center' }));
+        await pause(200);
+        const tab = (await now()).tab;
+        await touch(add, 900);
+        const at = (await now()).scroll[0];
+        await overAndBack("Settings from 'Add API key' (at the key field)", 'settings', 'button');
+        await phoneBack();
+        await closesTo("Settings from 'Add API key' closed by the phone's Back after SOS", /Add API key/, '', tab);
+        await s.tab('Home');
+        await page.evaluate(() => { document.querySelector('.screen').scrollTop = 0; });
+        await touch(page.getByRole('button', { name: 'Settings', exact: true }), 900);
+        const top = (await now()).scroll[0];
+        r17n.keep++;
+        if (at < 200 || top !== 0) r17.keep.push(`${size}: Settings from 'Add API key' at ${at}; then from Home at ${top}, not its top`);
+        await phoneBack();
+      }
+
+      // Voice & sounds over the player: SOS closes both, as their voice cannot go on under it.
+      for (const by of ['button', 'back']) {
+        await s.tab('Meditate');
+        const play = page.locator('.saved-med .saved-med-main', { hasText: 'Evening unwind' });
+        await play.evaluate(e => e.scrollIntoView({ block: 'center' }));
+        await pause(200);
+        await touch(play, 900);
+        await touch(page.locator('.player-voice-btn'));
+        await touch(page.locator('.sos-fab'));
+        const over = await now();
+        if (by === 'back') await phoneBack(); else await touch(page.getByRole('button', { name: 'Close SOS' }), 900);
+        r17n.keep++;
+        const m = await now();
+        if (over.layers !== 'sos' || over.sounds || m.layers !== '' || !/SOS: I need help/.test(m.focus) || m.ring) r17.keep.push(`${size} SOS over Voice & sounds over the player (closed by ${by}): ${JSON.stringify({ over, after: m })}`);
+      }
+    } catch (e) {
+      r17.keep.push(`${size}: ${String(e.message).split('\n')[0]}`);
+    }
+    for (const e of c.errors) errors.push(e);
+    await c.context.close();
+  }));
+  check(`(round 17) SOS over Settings (at the phone field, a number half typed), the history (at an old month, and scrolled) and Voice & sounds (from Settings and from Meditate, a sample playing) (${r17n.keep} checks at 360x640 100% and 200%, 320x640 130%, 412x915 85%): the screen stays under SOS, inert and out of the tree; Close SOS and the phone's Back show it again with its scroll and what was typed, focus on the pill, no ring; the sample and the sounds stop as SOS opens, the sounds again as Voice & sounds shows; one Back closes one screen, then focus on what opened it; Voice & sounds over the player closes with it`,
+    r17.keep.length === 0 && r17n.keep >= 100, r17.keep.slice(0, 6).join('; '));
+
+  // Round 17 (r17-03): focus put back quietly (no ring) after typing and the phone's Back stays quiet
+  // when the app goes to the background and comes back (another app, the lock screen), which takes
+  // focus from the page and gives it back. In a browser with a window (headed: under xvfb-run where
+  // there is no display), as only there does the page lose focus; a keyboard's Tab afterwards still
+  // shows rings.
+  const away = await appSwitch();
+  if (away === null) console.log("NOTE  (round 17) the app going to the background and back: skipped, as there is no display and no xvfb-run to run a browser with a window");
+  else for (const r of away) results.push(r);
 
   // Welcome, on a first start: its title has focus, the tab is out of the tree; 'Get started', the
   // tab's first words.

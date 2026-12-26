@@ -2656,6 +2656,9 @@ a.btn { text-decoration: none; }
 }
 
 .sos-fab { z-index: 250; }
+/* SOS over every screen it opens over: an exercise, Settings, the history, Voice & sounds (z-index
+   230), kept under it (App.tsx). Under the pill's 250, which is not there while SOS shows. */
+.sos-overlay { z-index: 240; }
 
 /* The SOS flow has no SOS pill over it and keeps its 988 button in a footer below the scroll.
    (.sos-main-bar's bottom offset matches this padding.) */

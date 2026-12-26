@@ -26,6 +26,8 @@ interface Props {
   duringMeditation?: boolean;
   /** That meditation has lines queued for the voice, which stopping a sample must not cancel. */
   keepQueued?: boolean;
+  /** SOS is over this screen (kept under it: App.tsx): nothing of it plays meanwhile. */
+  suspended?: boolean;
   onClose: () => void;
 }
 
@@ -97,7 +99,7 @@ function amount(v: number): string {
 }
 
 /** Voice, pace and background sounds in one place, reachable from the Meditate tab and the player. */
-export default function VoicePanel({ settings, onChange, duringMeditation, keepQueued, onClose }: Props) {
+export default function VoicePanel({ settings, onChange, duringMeditation, keepQueued, suspended, onClose }: Props) {
   const [installed, setInstalled] = useState<InstalledModels | null>(null);
   // The voice whose sample is under way (from the tap until it has been said), and whether it is still
   // being prepared (a natural voice at its best takes a few seconds before it speaks).
@@ -147,6 +149,16 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
     setPreparing(false);
     await silence();
   }
+
+  // SOS over this screen: a sample under way stops (as if its Stop were tapped), and the sounds with
+  // it; they play again as this screen shows again.
+  const wasSuspended = useRef(false);
+  useEffect(() => {
+    if (!!suspended === wasSuspended.current) return;
+    wasSuspended.current = !!suspended;
+    if (suspended) stopSample();
+    playSounds(!suspended);
+  }, [suspended]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Everything here is chosen by ear: picking a voice or letting go of a slider plays the sample.
   // What it is doing shows where it takes no room of its own (the playing voice's Stop, in the place

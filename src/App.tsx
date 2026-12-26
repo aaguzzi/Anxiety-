@@ -48,12 +48,17 @@ const defaultSettings: Settings = {
   meditationSetup: DEFAULT_SETUP,
 };
 
-type Overlay = 'none' | 'sos' | 'settings' | 'history' | 'voice';
+type Overlay = 'none' | 'settings' | 'history' | 'voice';
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [activeExercise, setActiveExercise] = useState<Exercise | null>(null);
   const [overlay, setOverlay] = useState<Overlay>('none');
+  // SOS, over whatever shows: a tab, an exercise (paused under it), Settings, the history, Voice & sounds
+  // (kept under it as they were: their scroll, their state, what was typed), each there again as SOS
+  // closes. Not over the player, nor Voice & sounds opened from it: SOS closes them, as their voice and
+  // sounds cannot go on under it. Nor over Welcome, whose place it takes (as it closes, Welcome again).
+  const [sos, setSOS] = useState(false);
   const [checkins, setCheckins] = useLocalStorage<CheckinEntry[]>('ac-checkins', []);
   const [history, setHistory] = useLocalStorage<PracticeHistory>('ac-history', {});
   const [settings, setSettings] = useLocalStorage<Settings>('ac-settings', defaultSettings);
@@ -88,7 +93,7 @@ export default function App() {
   const tapHoldTimer = useRef(0);
   const closeSOS = useCallback((tap?: { timeStamp: number }) => {
     const at = sosClosedAt.current = tap ? tapTime(tap) : performance.now();
-    setOverlay('none');
+    setSOS(false);
     setTapHold(true);
     window.clearTimeout(tapHoldTimer.current);
     tapHoldTimer.current = window.setTimeout(() => setTapHold(false), Math.max(0, at + SECOND_TAP_MS - performance.now()));
@@ -97,7 +102,7 @@ export default function App() {
     sosClosedAt.current = -Infinity;
     window.clearTimeout(tapHoldTimer.current);
     setTapHold(false);
-    setOverlay('sos');
+    setSOS(true);
   }, []);
   useEffect(() => () => window.clearTimeout(tapHoldTimer.current), []);
   // In the same way, a finger's tap that opens or closes a screen over the tabs (an exercise, the
@@ -113,7 +118,7 @@ export default function App() {
   // never held.
   const fingerTap = useRef<TapAt | null>(null);
   const changedAt = useRef<TapAt>(NO_TAP);
-  const layer = `${settings.onboarded}|${overlay}|${activeExercise?.id ?? ''}|${activeMeditation?.id ?? ''}`;
+  const layer = `${settings.onboarded}|${overlay}|${sos}|${activeExercise?.id ?? ''}|${activeMeditation?.id ?? ''}`;
   useLayoutEffect(() => {
     if (fingerTap.current) changedAt.current = fingerTap.current;
   }, [layer]);
@@ -198,17 +203,18 @@ export default function App() {
   // meanwhile (its phone's Back and its scrolling are for while it shows), so it starts from this.
   const checkinDraft = useRef<CheckinDraft | null>(null);
 
-  const navRef = useRef({ tab, activeExercise, overlay, activeMeditation });
-  navRef.current = { tab, activeExercise, overlay, activeMeditation };
+  const navRef = useRef({ tab, activeExercise, overlay, sos, activeMeditation });
+  navRef.current = { tab, activeExercise, overlay, sos, activeMeditation };
 
   useEffect(() => {
     const listener = CapApp.addListener('backButton', () => {
       layersBack(); // (no keyboard's: focus going back with it neither scrolls nor shows a ring)
-      const { tab: t, activeExercise: ex, overlay: o, activeMeditation: med } = navRef.current;
-      if (o === 'voice') closeVoiceRef.current();
-      else if (o === 'sos') closeSOS();
+      const { tab: t, activeExercise: ex, overlay: o, sos: inSOS, activeMeditation: med } = navRef.current;
+      // One screen at a time: SOS first, then what it was over.
+      if (inSOS) closeSOS();
+      else if (o === 'voice') closeVoiceRef.current();
       else if (o === 'settings' && settingsBack.current?.()) return;
-      else if (o !== 'none') setOverlay('none');
+      else if (o !== 'none') { setFocusKey(false); setOverlay('none'); }
       else if (med) setActiveMeditation(null);
       else if (ex) setActiveExercise(null);
       else if (tabBack.current?.()) return;
@@ -221,6 +227,7 @@ export default function App() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     const listener = LocalNotifications.addListener('localNotificationActionPerformed', () => {
+      setSOS(false);
       setOverlay('none');
       setVoiceFromSettings(null);
       setActiveExercise(null);
@@ -289,7 +296,7 @@ export default function App() {
       setWriting({ busy: false, error: null });
       const open = () => {
         const nav = navRef.current;
-        if (nav.tab === 'meditate' && nav.overlay === 'none' && !nav.activeExercise && !nav.activeMeditation) {
+        if (nav.tab === 'meditate' && nav.overlay === 'none' && !nav.sos && !nav.activeExercise && !nav.activeMeditation) {
           setActiveMeditation(meditation);
         }
       };
@@ -332,7 +339,7 @@ export default function App() {
   // tabs as over everything that covers them (exercises, the player, Settings, Check-in history,
   // Voice & sounds, Welcome). Every screen's top row keeps that corner free (.sos-space). Over a tab
   // it steps aside while a field is typed in (.app.kb-open), as the tab's words scroll under it.
-  const sosOverTab = !activeExercise && !activeMeditation && overlay === 'none' && settings.onboarded;
+  const sosOverTab = !activeExercise && !activeMeditation && overlay === 'none' && !sos && settings.onboarded;
   const sosClass = `sos-fab${sosOverTab ? ' sos-on-tab' : ''}${settings.onboarded ? '' : ' sos-over-welcome'}`;
 
   const recordPractice = useCallback((exerciseId: string) => {
@@ -364,6 +371,28 @@ export default function App() {
       onMouseDownCapture={holdSecondTap}
       onClickCapture={holdSecondTap}
     >
+      {/* SOS is on every screen but its own (sosClass above says in which form). First on the page, so
+          a screen reader comes to it first on a tab; over a screen, it is read in that screen's top bar,
+          after its Close or Back (lib/layers.ts). Being fixed in its corner, where it is on the page
+          moves nothing. Opening it closes the player (and Voice & sounds over it); what else shows stays
+          under it, an exercise paused, and is there again when SOS is closed. */}
+      {!sos && (
+        <button
+          id="sos-pill"
+          className={sosClass}
+          onClick={() => {
+            if (activeMeditation) {
+              setActiveMeditation(null);
+              setOverlay('none');
+            }
+            openSOS();
+          }}
+          aria-label="SOS: I need help calming down now"
+        >
+          SOS
+        </button>
+      )}
+
       <div className="screen" ref={screenRef}>
         {tab === 'home' && (
           <Home
@@ -425,7 +454,7 @@ export default function App() {
           exercise={activeExercise}
           onClose={() => setActiveExercise(null)}
           onReachedEnd={() => recordPractice(activeExercise.id)}
-          suspended={overlay === 'sos'}
+          suspended={sos}
         />
       )}
 
@@ -443,32 +472,6 @@ export default function App() {
         />
       )}
 
-      {/* SOS is on every screen but its own (sosClass above says in which form). Opening it closes the
-          player and the panels; an exercise stays underneath, paused, and is there again when SOS is
-          closed. */}
-      {overlay !== 'sos' && (
-        <button
-          id="sos-pill"
-          className={sosClass}
-          onClick={() => {
-            setActiveMeditation(null);
-            setVoiceFromSettings(null);
-            setFocusKey(false);
-            openSOS();
-          }}
-          aria-label="SOS: I need help calming down now"
-        >
-          SOS
-        </button>
-      )}
-
-      {overlay === 'sos' && (
-        <SOSFlow
-          settings={settings}
-          onClose={closeSOS}
-          onComplete={() => recordPractice('sos')}
-        />
-      )}
       {overlay === 'settings' && (
         <SettingsView
           settings={settings}
@@ -488,6 +491,7 @@ export default function App() {
           onChange={setSettings}
           duringMeditation={!!activeMeditation}
           keepQueued={!!activeMeditation && voiceKeepsQueue}
+          suspended={sos}
           onClose={closeVoice}
         />
       )}
@@ -495,8 +499,17 @@ export default function App() {
         <HistoryView checkins={checkins} onClose={() => setOverlay('none')} />
       )}
 
+      {/* Over everything it shows over (above): the last screen on the page is the one on top. */}
+      {sos && (
+        <SOSFlow
+          settings={settings}
+          onClose={closeSOS}
+          onComplete={() => recordPractice('sos')}
+        />
+      )}
+
       {/* SOS opened from the welcome screen takes its place; closing SOS comes back to it. */}
-      {!settings.onboarded && overlay !== 'sos' && (
+      {!settings.onboarded && !sos && (
         <WelcomeSheet onAccept={() => setSettings(prev => ({ ...prev, onboarded: true }))} />
       )}
     </div>
