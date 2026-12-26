@@ -25,7 +25,7 @@ export default function Toolbox({ onOpenExercise, completedToday }: Props) {
     <div>
       <div className="toolbox-header">
         <div className="tab-corner"><SosSpace /></div>
-        <div className="toolbox-title">Toolbox</div>
+        <div className="toolbox-title" role="heading" aria-level={1}>Toolbox</div>
         {/* With a filter on, how many of them it shows ('3 of 14 practices'), read out as it changes.
             The line keeps the height of the All text whatever the filter (an unseen copy of it under
             the words shown), so the chips and the list below never move under the finger: at large
@@ -41,9 +41,12 @@ export default function Toolbox({ onOpenExercise, completedToday }: Props) {
       </div>
 
       <div className="filter-scroll">
+        {/* Which is on, said as well as shown (aria-pressed); the emoji not read out. One span in
+            each, so the chip lays out its words as one, as before. */}
         <button
           className={`filter-chip ${filter === 'all' ? 'active' : ''}`}
           onClick={() => setFilter('all')}
+          aria-pressed={filter === 'all'}
         >
           All
         </button>
@@ -52,9 +55,10 @@ export default function Toolbox({ onOpenExercise, completedToday }: Props) {
             key={key}
             className={`filter-chip ${filter === key ? 'active' : ''}`}
             onClick={() => setFilter(key)}
+            aria-pressed={filter === key}
             style={filter === key ? {} : { borderColor: `${meta.color}50` }}
           >
-            {meta.emoji} {meta.label}
+            <span><span aria-hidden="true">{meta.emoji} </span>{meta.label}</span>
           </button>
         ))}
       </div>

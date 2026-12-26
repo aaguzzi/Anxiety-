@@ -117,7 +117,7 @@ export default function Home({
           <SosSpace />
         </div>
         <div className="home-time-label">{config.label}</div>
-        <div className="home-greeting">{config.greeting}</div>
+        <div className="home-greeting" role="heading" aria-level={1}>{config.greeting}</div>
         <div className="home-tagline">{config.tagline}</div>
         {practicesThisMonth > 0 && (
           <div className="streak-row">

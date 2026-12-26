@@ -878,6 +878,8 @@ html, body, #root {
   flex-shrink: 0;
 }
 .thought-add-btn > span { font-size: 22px; }
+/* With nothing written yet: dimmed, as the other exercises' buttons wait (.btn:disabled). */
+.thought-add-btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 
 /* ─── Thought Labeling ────────────────────────────── */
 .label-input-group {

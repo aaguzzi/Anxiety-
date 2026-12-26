@@ -9,6 +9,7 @@ import { DEFAULT_SOUND_VOLUME, playSounds, SOUND_LAYERS } from '../lib/sounds';
 import { clearPosition, savedPosition, savePosition } from '../lib/positions';
 import { estimateSeconds, splitSentences } from '../lib/meditationScript';
 import { useHyphenated } from '../hooks/useHyphenated';
+import { useLiveNode } from '../lib/live';
 
 interface Props {
   meditation: Meditation;
@@ -713,6 +714,18 @@ export default function MeditationPlayer({
     return () => window.clearInterval(timer);
   }, [status]);
 
+  // 'Preparing the voice…' (and its long form) is said to a screen reader from a node of the player's
+  // own, there from the start (lib/live.ts); the words on the screen are not read out a second time.
+  // The lines themselves are not: the app speaks each one, and a screen reader must not read it over
+  // the voice (the caption is not live), though it can be swiped to.
+  const [liveNode, say] = useLiveNode();
+  const preparing = status === 'preparing'
+    ? slowStart
+      ? 'Preparing the voice… This one takes up to a minute the first time; replays start straight away.'
+      : 'Preparing the voice…'
+    : '';
+  useEffect(() => { say(preparing); }, [preparing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const closeButton = (
     <button className="back-btn" onClick={onClose} aria-label="Close meditation">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -758,6 +771,7 @@ export default function MeditationPlayer({
             )}
           </div>
         </div>
+        {liveNode}
       </div>
     );
   }
@@ -802,13 +816,9 @@ export default function MeditationPlayer({
             </div>
           )}
 
-          <div className="player-caption" aria-live="polite" ref={captionRef}>
+          <div className="player-caption" ref={captionRef}>
             {busy ? (
-              <span className="player-status">
-                {slowStart
-                  ? 'Preparing the voice… This one takes up to a minute the first time; replays start straight away.'
-                  : 'Preparing the voice…'}
-              </span>
+              <span className="player-status" aria-hidden="true">{preparing}</span>
             ) : (
               <span key={index}>{segments[index].text}</span>
             )}
@@ -879,6 +889,7 @@ export default function MeditationPlayer({
           </div>
         </div>
       </div>
+      {liveNode}
     </div>
   );
 }

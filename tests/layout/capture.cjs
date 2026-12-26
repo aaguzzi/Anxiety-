@@ -1043,7 +1043,7 @@ scene('meditate-saved', { seed: { storage: { 'ac-settings': PHONE, 'ac-meditatio
   await s.tap(s.page.locator('.saved-med-remove').first(), 'Delete (first saved meditation)');
   await s.page.locator('.saved-med-confirm').waitFor();
   await s.shot('meditate-delete-confirm', { focus: '.saved-med-confirm' });
-  await s.tap(s.btn('Keep'));
+  await s.tap(s.page.locator('.saved-med-confirm').getByRole('button', { name: /^Keep\b/ }), 'Keep');
   await s.phone(() => { window.__phone.config.lineMs = 1e8; });
   await s.tap(s.page.locator('.saved-med-main', { hasText: 'A Gentle Practice' }), 'long-titled meditation');
   await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');

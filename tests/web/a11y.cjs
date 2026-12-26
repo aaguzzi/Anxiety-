@@ -523,6 +523,456 @@ async function readerView(page, cdp) {
   check(`(round 16) A keyboard's Tab and Enter on a card, then on the exercise's close button with the Toolbox scrolled away: focus back on the card, brought into view, with its ring (${r16n.keys} sizes)`,
     r16.keys.length === 0 && r16n.keys === 4, r16.keys.slice(0, 4).join('; '));
 
+  // Round 16 (r16-05, r16-06, r16-07): what a screen reader is told where focus stays put, and where
+  // focus goes on the tabs. Each screen over the tabs that speaks (an exercise, SOS, the player) has one
+  // visually hidden live node of its own (role=status), there from the start; what is written into it
+  // is recorded as it is written (a MutationObserver), with the count's ticks beside it.
+  // - Breathing (Box Breathing, 4-7-8, the Toolbox Sigh, SOS's Sigh): each breath as it starts, with
+  //   its length ('Hold, 7 seconds'; the Sigh's names alone), how far through on Begin and as it
+  //   changes ('Cycle 2 of 4', 'Sigh 2 of 3'), 'Paused', and on Resume the breath again with how far
+  //   through; one full cycle and into the next; never on a tick of the count; focus on Pause all the
+  //   while; nothing while SOS is over the exercise, and 'Paused' back from it; taken away on Stop.
+  // - Steps that keep their button (SOS grounding's Next, the Brief Body Scan's and The Observer Self's
+  //   Continue and Back, Make Room's Next and Back): after each, the node starts with the new step's
+  //   heading (the words with focus on the first step: none there, and none after 'Begin body scan').
+  // - The player: no live node holds the line the app is speaking; while the voice is prepared, the
+  //   status node says 'Preparing the voice…', and the words on the screen are not read a second time.
+  // - The check-in (r16-06): after every step change, forward and '← Back', focus is on the new step's
+  //   question, or the results' first heading ('That sounds really hard right now' after a hard
+  //   check-in), never on the page, with no scroll and no ring; 'Do a check-in' gives the check-in's
+  //   question, and the phone's Back from the results and from the Toolbox (a chip focused) gives
+  //   Home's first words, Home's scroll as it opens. Headings on every tab and step. The Toolbox's
+  //   chips say which is on (pressed), without their emoji; the tab bar says which tab is showing.
+  // - Small labels (r16-07): Leaves on a Stream's + waits, dimmed, saying 'Write a thought first.',
+  //   while the field is blank, does nothing, and nothing moves as the first letter comes or a leaf is
+  //   placed, which is said with how many so far; Meditate's delete question is read as one, with
+  //   'Keep <title>' focused.
+  const r16b = { breath: [], steps: [], player: [], checkin: [], tabs: [], labels: [] };
+  const r16bn = { breath: 0, steps: 0, player: 0, checkin: 0, tabs: 0, labels: 0 };
+  const recorder = () => {
+    window.__said = [];
+    window.__ticks = 0;
+    new MutationObserver(rs => {
+      for (const r of rs) {
+        const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+        if (!el || !el.closest) continue;
+        const live = el.closest('.exercise-overlay > p.sr-only[role="status"]');
+        if (live && r.type === 'childList') window.__said.push({ at: performance.now(), layer: live.parentElement.dataset.layer, words: live.textContent, ticks: window.__ticks });
+        else if (el.closest('.breathing-countdown')) window.__ticks++;
+      }
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  };
+  await Promise.all([[360, 640, 1], [360, 640, 2], [393, 851, 0.85]].map(async ([w, h, text]) => {
+    const size = `${w}x${h} ${Math.round(text * 100)}%`;
+    const c = await C.openScene(browser, { id: 't', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE, contactName: 'Sam', contactPhone: '416 555 0199' }, 'ac-meditations': MEDITATIONS } } });
+    await c.page.addInitScript(AF.init, AF.css);
+    await c.page.addInitScript(recorder);
+    const s = C.sceneApi(c), page = c.page;
+    const cdp = await c.context.newCDPSession(page);
+    const pause = ms => page.waitForTimeout(ms);
+    const said = () => page.evaluate(() => window.__said.map(x => ({ ...x })));
+    const forget = () => page.evaluate(() => { window.__said = []; window.__ticks = 0; });
+    // The top screen's live node, and where focus is.
+    const nodeNow = () => page.evaluate(() => {
+      const layers = [...document.querySelectorAll('.app > .exercise-overlay')];
+      const p = layers[layers.length - 1]?.querySelector(':scope > p.sr-only[role="status"]');
+      return p ? p.textContent : null;
+    });
+    const focusNow = () => page.evaluate(() => {
+      const a = document.activeElement;
+      return a === document.body ? 'BODY' : `${a.tagName.toLowerCase()} "${(a.getAttribute('aria-label') || a.textContent || '').trim().replace(/[\u00AD\u200B]/g, '').slice(0, 50)}"`;
+    });
+    const ringNow = () => page.evaluate(() => { const a = document.activeElement; return a !== document.body && a.matches(':focus-visible') && getComputedStyle(a).outlineStyle !== 'none'; });
+    const waitSaid = async (n, ms) => { const end = Date.now() + ms; while (Date.now() < end && (await said()).length < n) await pause(50); return said(); };
+    const touch = async (loc, wait = 700) => {
+      const b = await loc.boundingBox();
+      if (!b) throw new Error(`nothing to tap: ${loc}`);
+      const bar = await loc.evaluate(e => (e.closest('.screen') ? document.querySelector('.app > .nav').getBoundingClientRect().top : innerHeight));
+      const p = { x: b.x + b.width / 2, y: Math.min(b.y + b.height / 2, bar - 10), radiusX: 12, radiusY: 12, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await pause(60);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await pause(wait);
+    };
+    // (A tap whose button may be below the screen at large text: brought into view first, as a person
+    // scrolls to it.)
+    const press = async (loc, wait = 700) => { await loc.evaluate(e => e.scrollIntoView({ block: 'nearest' })); await pause(80); await touch(loc, wait); };
+    const phoneBack = async () => { await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false })); await pause(650); };
+    try {
+      await s.load();
+      await page.evaluate(() => document.fonts.ready);
+      await pause(300);
+
+      // ── Breathing: the three Toolbox exercises, a cycle and into the next, at 8 times the speed.
+      for (const [title, breaths, rounds, unit] of [
+        ['Box Breathing', ['Breathe in, 4 seconds', 'Hold, 4 seconds', 'Breathe out, 4 seconds', 'Hold, 4 seconds'], 4, 'Cycle'],
+        ['4-7-8 Breathing', ['Breathe in, 4 seconds', 'Hold, 7 seconds', 'Breathe out slowly, 8 seconds'], 4, 'Cycle'],
+        ['Physiological Sigh', ['First inhale', 'Top-up inhale', 'Long exhale'], 5, 'Sigh'],
+      ]) {
+        const where = `${size} ${title}`;
+        await s.openExercise(title);
+        await pause(300);
+        await s.ticks({ scale: 8 });
+        if (await nodeNow() !== '') r16b.breath.push(`${where}: before Begin the node says '${await nodeNow()}'`);
+        await forget();
+        await press(s.btn('Begin', s.ov()), 100);
+        const want = [`${breaths[0]}. ${unit} 1 of ${rounds}`, ...breaths.slice(1), `${breaths[0]}. ${unit} 2 of ${rounds}`];
+        const got = (await waitSaid(want.length, 8000)).slice(0, want.length);
+        if (got.map(g => g.words).join(' | ') !== want.join(' | ')) r16b.breath.push(`${where}: said '${got.map(g => g.words).join(' | ')}', not '${want.join(' | ')}'`);
+        // Never on a tick: each breath is said once, though the count ticks in it.
+        const ticks = got.length ? got[got.length - 1].ticks - got[0].ticks : 0;
+        if (ticks < want.length) r16b.breath.push(`${where}: the count ticked only ${ticks} times while it was said (what this checks)`);
+        if (got.some(g => g.layer !== 'exercise')) r16b.breath.push(`${where}: said in ${got.map(g => g.layer).join(',')}`);
+        if (!/Pause/.test(await focusNow())) r16b.breath.push(`${where}: focus on ${await focusNow()} while it runs, not Pause`);
+        await s.ticks({ scale: 1 });
+        await forget();
+        await press(s.btn('Pause', s.ov()), 400);
+        const paused = await nodeNow();
+        await press(s.btn('Resume', s.ov()), 400);
+        const shown = (await s.ov().locator('.breathing-words > .breathing-running .breathing-phase-label').textContent()).trim();
+        const resumed = await nodeNow();
+        if (paused !== 'Paused' || !resumed.startsWith(`${shown},`) && resumed.split('.')[0] !== shown || !resumed.endsWith(`${unit} 2 of ${rounds}`)) r16b.breath.push(`${where}: Pause said '${paused}', Resume '${resumed}' (shown: '${shown}')`);
+        if (!/Pause/.test(await focusNow())) r16b.breath.push(`${where}: focus on ${await focusNow()} after Resume`);
+        await press(s.btn('Stop', s.ov()), 400);
+        if (await nodeNow() !== '') r16b.breath.push(`${where}: after Stop the node says '${await nodeNow()}'`);
+        await s.ticks({ scale: 1 });
+        await s.tap(s.page.getByRole('button', { name: 'Close exercise' }));
+        await pause(500);
+        r16bn.breath++;
+      }
+      // Box Breathing under SOS: nothing said in it while SOS is over it; 'Paused' back from it.
+      {
+        const where = `${size} Box Breathing under SOS`;
+        await s.openExercise('Box Breathing');
+        await pause(300);
+        await s.ticks({ scale: 4 });
+        await press(s.btn('Begin', s.ov()), 1200);
+        await touch(page.locator('.sos-fab'), 150);
+        await forget();
+        await pause(2400);
+        const under = (await said()).filter(x => x.layer === 'exercise');
+        if (under.length) r16b.breath.push(`${where}: said in the exercise under SOS: ${under.map(x => `'${x.words}'`).join(', ')}`);
+        await touch(page.getByRole('button', { name: 'Close SOS' }), 900);
+        if (await nodeNow() !== 'Paused') r16b.breath.push(`${where}: back from SOS the node says '${await nodeNow()}'`);
+        await s.ticks({ scale: 1 });
+        await s.tap(s.page.getByRole('button', { name: 'Close exercise' }));
+        await pause(500);
+        r16bn.breath++;
+      }
+      // SOS's Sigh, from its first breath, then the grounding's prompts after each Next.
+      {
+        const where = `${size} SOS`;
+        await s.tab('Home');
+        await forget();
+        await touch(page.locator('.sos-fab'), 100);
+        // (The first breath at its own speed: it is said once SOS has been open a moment, within it.)
+        await waitSaid(1, 3000);
+        await s.ticks({ scale: 8 });
+        const want = ['First inhale. Sigh 1 of 3', 'Top-up inhale', 'Long exhale', 'First inhale. Sigh 2 of 3'];
+        const got = (await waitSaid(want.length, 8000)).slice(0, want.length);
+        if (got.map(g => g.words).join(' | ') !== want.join(' | ') || got.some(g => g.layer !== 'sos')) r16b.breath.push(`${where}: said '${got.map(g => `${g.layer}: ${g.words}`).join(' | ')}', not '${want.join(' | ')}'`);
+        if (!/This feeling will pass/.test(await focusNow())) r16b.breath.push(`${where}: focus on ${await focusNow()} while it breathes`);
+        r16bn.breath++;
+        await s.ticks({ scale: 1 });
+        await press(page.getByRole('button', { name: 'Skip breathing' }));
+        if (await nodeNow() !== '' || !/Look around/.test(await focusNow())) r16b.steps.push(`${where}: the first prompt: the node says '${await nodeNow()}', focus on ${await focusNow()}`);
+        for (let i = 1; i < 5; i++) {
+          await press(page.getByRole('button', { name: 'Next', exact: true }));
+          const heading = (await page.locator('.sos-overlay [data-step-heading]').first().textContent()).trim();
+          const now = await nodeNow(), f = await focusNow();
+          if (!now.startsWith(heading) || !/"Next"/.test(f)) r16b.steps.push(`${where}: after Next ${i}, the node says '${now}' (the prompt: '${heading}'), focus on ${f}`);
+          if (await ringNow()) r16b.steps.push(`${where}: a ring after Next ${i}`);
+          r16bn.steps++;
+        }
+        await press(page.getByRole('button', { name: 'Next', exact: true }));
+        if (await nodeNow() !== '' || !/Make room for it/.test(await focusNow())) r16b.steps.push(`${where}: after the last Next, the node says '${await nodeNow()}', focus on ${await focusNow()}`);
+        await touch(page.getByRole('button', { name: 'Close SOS' }), 900);
+      }
+
+      // ── Steps: the Brief Body Scan, The Observer Self, Make Room.
+      const stepCheck = async (where, wantStart, wantFocus) => {
+        const now = await nodeNow(), f = await focusNow();
+        r16bn.steps++;
+        if (wantStart === '' ? now !== '' : !now.startsWith(wantStart)) r16b.steps.push(`${where}: the node says '${now.slice(0, 60)}', not ${wantStart === '' ? 'nothing' : `'${wantStart}…'`}`);
+        if (!wantFocus.test(f)) r16b.steps.push(`${where}: focus on ${f}, not ${wantFocus}`);
+        if (await ringNow()) r16b.steps.push(`${where}: a ring on ${f}`);
+      };
+      {
+        const where = `${size} Brief Body Scan`;
+        await s.openExercise('Brief Body Scan');
+        await press(s.btn('Begin body scan', s.ov()));
+        await stepCheck(`${where}, after 'Begin body scan'`, '', /Feet/);
+        const main = s.ov().locator('.step-action .btn-primary'), back = s.ov().getByRole('button', { name: 'Back', exact: true });
+        await press(main); await stepCheck(`${where}, Continue to 2`, 'Hips & belly. Shift your attention', /Continue/);
+        await press(main); await stepCheck(`${where}, Continue to 3`, 'Chest & shoulders. Bring awareness', /Continue/);
+        await press(back); await stepCheck(`${where}, Back to 2`, 'Hips & belly. Shift your attention', /"Back"/);
+        await press(back); await stepCheck(`${where}, Back to 1 (Back goes)`, '', /Feet/);
+        await s.tap(s.page.getByRole('button', { name: 'Close exercise' }));
+        await pause(500);
+      }
+      {
+        const where = `${size} The Observer Self`;
+        await s.openExercise('The Observer Self');
+        await pause(300);
+        const main = s.ov().locator('.step-action .btn-primary'), back = s.ov().getByRole('button', { name: 'Back', exact: true });
+        await press(main); await stepCheck(`${where}, Continue to 2`, 'You have had thousands of thoughts today.', /Continue/);
+        await press(main); await stepCheck(`${where}, Continue to 3`, 'There is a part of you', /Continue/);
+        await press(back); await stepCheck(`${where}, Back to 2`, 'You have had thousands of thoughts today.', /"Back"/);
+        await press(back); await stepCheck(`${where}, Back to 1 (Back goes)`, '', /Close your eyes/);
+        await s.tap(s.page.getByRole('button', { name: 'Close exercise' }));
+        await pause(500);
+      }
+      {
+        const where = `${size} Make Room`;
+        await s.openExercise('Make Room');
+        await pause(300);
+        const main = s.ov().locator('.btn-primary', { hasText: /^(Next|Complete)/ }), back = s.ov().getByRole('button', { name: 'Back', exact: true });
+        await press(main); await stepCheck(`${where}, Next to Allow`, 'Allow. Allow the bodily sensations', /Next: Turn toward/);
+        await press(main); await stepCheck(`${where}, Next to Turn toward`, 'Turn toward. Instead of escaping', /Next: Engage/);
+        await press(back); await stepCheck(`${where}, Back to Allow`, 'Allow. Allow the bodily sensations', /"Back"/);
+        await press(back); await stepCheck(`${where}, Back to Notice (Back goes)`, '', /Notice the thought/);
+        await s.tap(s.page.getByRole('button', { name: 'Close exercise' }));
+        await pause(500);
+      }
+
+      // ── Leaves on a Stream's +, and what is said as a leaf is placed.
+      {
+        const where = `${size} Leaves on a Stream`;
+        await s.openExercise('Leaves on a Stream');
+        await pause(300);
+        const add = s.ov().locator('.thought-add-btn');
+        const look = () => add.evaluate(b => {
+          const d = b.getAttribute('aria-describedby');
+          const sc = document.querySelector('.exercise-modal .exercise-scroll');
+          const at = sel => { const e = document.querySelector(sel); return e ? Math.round((e.getBoundingClientRect().top + sc.scrollTop) * 10) / 10 : null; };
+          return { waits: b.getAttribute('aria-disabled'), dim: getComputedStyle(b).opacity, need: d ? document.getElementById(d)?.textContent : null, focusable: b.tabIndex >= 0 && !b.disabled,
+            row: at('.thought-input-row'), stream: at('.stream-wrap'), count: at('.exercise-modal .thought-input-row ~ p'), done: at('.exercise-modal .thought-input-row ~ .btn-primary'), leaves: document.querySelectorAll('.leaf').length };
+        });
+        const blank = await look();
+        if (blank.waits !== 'true' || blank.dim !== '0.4' || blank.need !== 'Write a thought first.' || !blank.focusable) r16b.labels.push(`${where}: with the field blank, + ${JSON.stringify(blank)}`);
+        const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+        const ax = nodes.find(n => !n.ignored && n.name?.value === 'Add leaf');
+        const axDesc = ax?.description?.value, axDisabled = (ax?.properties || []).find(p => p.name === 'disabled')?.value.value;
+        if (axDesc !== 'Write a thought first.' || axDisabled !== true) r16b.labels.push(`${where}: + in the tree: description '${axDesc}', disabled ${axDisabled}`);
+        await press(add, 400);
+        const after = await look();
+        if (after.leaves || await nodeNow() !== '') r16b.labels.push(`${where}: a tap on the waiting + placed ${after.leaves} leaves, said '${await nodeNow()}'`);
+        await s.ov().locator('.thought-input').fill('W');
+        await pause(150);
+        const typed = await look();
+        if (typed.waits !== null || typed.dim !== '1' || typed.need !== null || typed.row !== blank.row || typed.stream !== blank.stream) r16b.labels.push(`${where}: with one letter typed, + ${JSON.stringify(typed)} (blank: ${JSON.stringify(blank)})`);
+        await press(add, 400);
+        const one = await look(), oneSaid = await nodeNow();
+        await s.ov().locator('.thought-input').fill('What if');
+        await pause(150);
+        await press(add, 400);
+        const two = await look(), twoSaid = await nodeNow();
+        if (oneSaid !== 'Placed on the stream. 1 thought so far.' || twoSaid !== 'Placed on the stream. 2 thoughts so far.') r16b.labels.push(`${where}: said '${oneSaid}', then '${twoSaid}'`);
+        if (one.waits !== 'true' || one.row !== blank.row || two.row !== blank.row || two.count !== one.count || two.done !== one.done) r16b.labels.push(`${where}: after each leaf: ${JSON.stringify({ one, two })}`);
+        if (!/Add leaf/.test(await focusNow())) r16b.labels.push(`${where}: focus on ${await focusNow()} after adding, not +`);
+        r16bn.labels++;
+        await s.tap(s.page.getByRole('button', { name: 'Close exercise' }));
+        await pause(500);
+      }
+
+      // ── The player: the line not live; 'Preparing the voice…' in the status node.
+      {
+        const where = `${size} the player`;
+        await s.tab('Meditate');
+        await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+        await s.hold('NeuralVoice.startSession');
+        const play = page.locator('.saved-med .saved-med-main', { hasText: 'Evening unwind' });
+        await play.evaluate(e => e.scrollIntoView({ block: 'center' }));
+        await pause(150);
+        await touch(play, 900);
+        const prep = await page.evaluate(() => {
+          const shown = document.querySelector('.player-caption .player-status');
+          return { node: document.querySelector('.player-overlay > p.sr-only[role="status"]')?.textContent, shown: shown?.textContent, hidden: shown?.closest('[aria-hidden="true"]') === shown, live: !!document.querySelector('.player-caption').closest('[aria-live], [role="status"], [role="alert"], [role="log"]') };
+        });
+        if (!/^Preparing the voice…/.test(prep.node || '') || prep.node !== prep.shown || !prep.hidden || prep.live) r16b.player.push(`${where}: while preparing ${JSON.stringify(prep)}`);
+        await s.release('NeuralVoice.startSession');
+        await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+        await pause(500);
+        const lines = [];
+        for (let i = 0; i < 2; i++) {
+          const now = await page.evaluate(() => {
+            const line = document.querySelector('.player-caption > span');
+            const lives = [...document.querySelectorAll('[aria-live], [role="status"], [role="alert"], [role="log"], [role="timer"], [role="marquee"]')].filter(e => !e.closest('[inert], [aria-hidden="true"]'));
+            return { line: line.textContent, inLive: !!line.closest('[aria-live], [role="status"], [role="alert"], [role="log"]'), said: lives.map(e => e.textContent).filter(t => t.includes(line.textContent)), node: document.querySelector('.player-overlay > p.sr-only[role="status"]').textContent };
+          });
+          const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+          const axLive = nodes.filter(n => !n.ignored && (n.properties || []).some(p => p.name === 'live' && p.value.value !== 'off') && (n.name?.value || '').includes(now.line));
+          if (now.inLive || now.said.length || now.node !== '' || axLive.length) r16b.player.push(`${where}: line ${i + 1} ('${now.line.slice(0, 30)}') ${JSON.stringify({ ...now, ax: axLive.length })}`);
+          lines.push(now.line);
+          await page.getByRole('button', { name: 'Next line' }).click();
+          await pause(600);
+        }
+        if (lines[0] === lines[1]) r16b.player.push(`${where}: 'Next line' did not change the line (what this checks)`);
+        r16bn.player++;
+        await s.tap(page.getByRole('button', { name: 'Close meditation' }));
+        await pause(500);
+      }
+
+      // ── Meditate's delete question.
+      {
+        const where = `${size} Meditate's delete question`;
+        await s.tab('Meditate');
+        const row = page.locator('.saved-med', { hasText: 'Evening unwind' });
+        await row.evaluate(e => e.scrollIntoView({ block: 'center' }));
+        await pause(200);
+        await touch(row.locator('.saved-med-remove'), 900);
+        const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+        const focused = nodes.find(n => !n.ignored && n.role?.value !== 'RootWebArea' && (n.properties || []).some(p => p.name === 'focused' && p.value.value));
+        const group = nodes.find(n => !n.ignored && n.role?.value === 'group' && n.name?.value === 'Delete Evening unwind?');
+        const del = nodes.find(n => !n.ignored && n.role?.value === 'button' && n.name?.value === 'Delete Evening unwind');
+        const fn = focused?.name?.value || '';
+        if (!fn.startsWith('Keep') || !fn.includes('Evening unwind') || !group || !del) r16b.labels.push(`${where}: focused '${fn}', the group ${!!group}, Delete ${!!del}`);
+        r16bn.labels++;
+        await touch(row.getByRole('button', { name: /^Keep/ }), 700);
+      }
+    } catch (e) {
+      r16b.breath.push(`${size}: ${String(e.message).split('\n')[0]}`);
+    }
+    for (const e of c.errors) errors.push(e);
+    await c.context.close();
+  }));
+
+  // The check-in and the tabs (r16-06), at 360x640 100% and 200%, with no check-ins yet (Home offers
+  // 'Do a check-in').
+  await Promise.all([[360, 640, 1], [360, 640, 2]].map(async ([w, h, text]) => {
+    const size = `${w}x${h} ${Math.round(text * 100)}%`;
+    const c = await C.openScene(browser, { id: 'k', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE } } } });
+    await c.page.addInitScript(AF.init, AF.css);
+    const s = C.sceneApi(c), page = c.page;
+    const cdp = await c.context.newCDPSession(page);
+    const pause = ms => page.waitForTimeout(ms);
+    const touch = async (loc, wait = 750) => {
+      await loc.evaluate(e => e.scrollIntoView({ block: 'nearest' }));
+      await pause(80);
+      const b = await loc.boundingBox();
+      if (!b) throw new Error(`nothing to tap: ${loc}`);
+      const bar = await loc.evaluate(e => (e.closest('.screen') ? document.querySelector('.app > .nav').getBoundingClientRect().top : innerHeight));
+      const p = { x: b.x + b.width / 2, y: Math.min(b.y + b.height / 2, bar - 10), radiusX: 12, radiusY: 12, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await pause(60);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await pause(wait);
+    };
+    const phoneBack = async () => { await page.evaluate(() => window.__phone.emit('App', 'backButton', { canGoBack: false })); await pause(650); };
+    const now = () => page.evaluate(() => {
+      const a = document.activeElement, cs = a !== document.body ? getComputedStyle(a) : null;
+      return {
+        focus: a === document.body ? 'BODY' : `${a.tagName.toLowerCase()} "${(a.getAttribute('aria-label') || a.textContent || '').trim().replace(/[\u00AD\u200B]/g, '').slice(0, 50)}"`,
+        heading: a !== document.body && a.getAttribute('role') === 'heading',
+        ring: !!cs && a.matches(':focus-visible') && cs.outlineStyle !== 'none', scroll: Math.round(document.querySelector('.screen').scrollTop),
+      };
+    });
+    // After a step change: focus on `want` (a heading), the step at its top, no ring.
+    const on = async (where, want, scroll = 0) => {
+      const m = await now();
+      r16bn.checkin++;
+      if (!want.test(m.focus) || !m.heading) r16b.checkin.push(`${size} ${where}: focus on ${m.focus}${m.heading ? '' : ' (not a heading)'}, not ${want}`);
+      if (Math.abs(m.scroll - scroll) > 1) r16b.checkin.push(`${size} ${where}: the tab's scroll is ${m.scroll}, not ${scroll}`);
+      if (m.ring) r16b.checkin.push(`${size} ${where}: a ring on ${m.focus}`);
+    };
+    const setLevel = n => page.locator('.intensity-slider').evaluate((el, v) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, String(v));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, n);
+    const answer = i => touch(page.locator('.options-stack .option-btn').nth(i), 900);
+    const Q = ['Right now, I feel', "What's showing up most", 'What I need most right now'];
+    try {
+      await s.load();
+      await page.evaluate(() => document.fonts.ready);
+      await pause(300);
+      const headings = async () => (await cdp.send('Accessibility.getFullAXTree')).nodes.filter(n => !n.ignored && n.role?.value === 'heading').map(n => n.name?.value);
+      const homeHeads = await headings();
+      if (!homeHeads.some(n => /Ease into rest|Start with presence|How are you doing|Time to decompress/.test(n))) r16b.checkin.push(`${size}: Home's headings: ${JSON.stringify(homeHeads)}`);
+      for (const [level, results] of [[9, /That sounds really hard right now/], [5, /Here's what might help/]]) {
+        const where = `level ${level}`;
+        if (level === 9) {
+          // From Home's 'Do a check-in' (there while there are no check-ins this week): its question.
+          await touch(page.getByRole('button', { name: 'Do a check-in' }));
+          await on(`${where}: 'Do a check-in'`, /How strong is your anxiety/);
+        } else {
+          // From the tab bar: focus stays on its button.
+          await touch(page.locator('.nav-tab', { hasText: 'Check-In' }));
+          const m = await now();
+          r16bn.checkin++;
+          if (!/Check-In/.test(m.focus) || m.ring) r16b.checkin.push(`${size} ${where}: after the tab bar's Check-In, ${JSON.stringify(m)}`);
+        }
+        await setLevel(level);
+        await touch(page.getByRole('button', { name: 'Continue', exact: true }));
+        await on(`${where}: Continue`, new RegExp(Q[0]));
+        await answer(1); await on(`${where}: the first answer`, new RegExp(Q[1]));
+        await touch(page.getByRole('button', { name: 'Back', exact: true })); await on(`${where}: '← Back' to the first question`, new RegExp(Q[0]));
+        await touch(page.getByRole('button', { name: 'Back', exact: true })); await on(`${where}: '← Back' to the level`, /How strong is your anxiety/);
+        await touch(page.getByRole('button', { name: 'Continue', exact: true }));
+        await on(`${where}: Continue again`, new RegExp(Q[0]));
+        await answer(level === 9 ? 0 : 1); await on(`${where}: the first answer again`, new RegExp(Q[1]));
+        await answer(1); await on(`${where}: the second answer`, new RegExp(Q[2]));
+        // The phone's Back on a question steps back too.
+        await phoneBack(); await on(`${where}: the phone's Back to the second question`, new RegExp(Q[1]));
+        await answer(1); await on(`${where}: the second answer again`, new RegExp(Q[2]));
+        await answer(0); await on(`${where}: the last answer (the results)`, results);
+        const heads = await headings();
+        if (!heads.includes("Here's what might help") || (level === 9) !== heads.includes('That sounds really hard right now')) r16b.checkin.push(`${size} ${where}: the results' headings ${JSON.stringify(heads)}`);
+        // The phone's Back from the results: Home's first words, Home at its top.
+        await phoneBack();
+        const m = await now();
+        r16bn.checkin++;
+        if (!/^div "Good /.test(m.focus) || m.scroll !== 0 || m.ring) r16b.checkin.push(`${size} ${where}: the phone's Back from the results: ${JSON.stringify(m)}`);
+      }
+      const ckHeads = await headings();
+
+      // The Toolbox: the chips say which is on, without their emoji; the tab bar says which tab shows.
+      await touch(page.locator('.nav-tab', { hasText: 'Toolbox' }));
+      const navNow = await now();
+      if (!/Toolbox/.test(navNow.focus)) r16b.tabs.push(`${size}: after a tap on the tab bar's Toolbox, focus on ${navNow.focus}`);
+      await touch(page.locator('.filter-chip', { hasText: 'Ground' }));
+      const ax = (await cdp.send('Accessibility.getFullAXTree')).nodes.filter(n => !n.ignored && n.role?.value === 'button');
+      const chips = ax.filter(n => ['All', 'Breathe', 'Ground', 'Defuse', 'Accept', 'Values', 'Mindful', 'Act'].includes(n.name?.value));
+      const pressed = Object.fromEntries(chips.map(n => [n.name.value, (n.properties || []).find(p => p.name === 'pressed')?.value.value]));
+      const emoji = (await page.locator('.filter-chip').evaluateAll(bs => bs.map(b => b.textContent))).length !== 8 ? ['(no chips)']
+        : ax.filter(n => /^\W*(🌬|🌿|🍃|🌊|🧭|☁|🌱)\W*(Breathe|Ground|Defuse|Accept|Values|Mindful|Act)$/u.test(n.name?.value || '')).map(n => n.name.value);
+      if (chips.length !== 8 || pressed.Ground !== 'true' || Object.entries(pressed).some(([k, v]) => k !== 'Ground' && v !== 'false') || emoji.length) r16b.tabs.push(`${size}: the chips ${JSON.stringify(pressed)} (${chips.length}), with emoji: ${JSON.stringify(emoji)}`);
+      const current = await page.evaluate(() => [...document.querySelectorAll('.nav-tab')].map(b => `${b.textContent.trim()}:${b.getAttribute('aria-current')}`).join(' '));
+      if (current !== 'Home:null Check-In:null Meditate:null Toolbox:page') r16b.tabs.push(`${size}: the tab bar says ${current}`);
+      const toolboxHead = (await cdp.send('Accessibility.getFullAXTree')).nodes.some(n => !n.ignored && n.role?.value === 'heading' && n.name?.value === 'Toolbox');
+      if (!toolboxHead) r16b.tabs.push(`${size}: the Toolbox's title is not a heading`);
+      // The phone's Back with a chip focused: Home, focus on its first words, Home at its top.
+      const chipFocused = await page.evaluate(() => document.activeElement.classList.contains('filter-chip'));
+      await phoneBack();
+      const back = await now();
+      r16bn.tabs++;
+      if (!chipFocused || !/^div "Good /.test(back.focus) || back.scroll !== 0 || back.ring) r16b.tabs.push(`${size}: the phone's Back from the Toolbox (a chip ${chipFocused ? '' : 'not '}focused): ${JSON.stringify(back)}`);
+      // Meditate's title, and the check-in's question, are headings too.
+      await touch(page.locator('.nav-tab', { hasText: 'Meditate' }));
+      const medHead = (await cdp.send('Accessibility.getFullAXTree')).nodes.some(n => !n.ignored && n.role?.value === 'heading' && n.name?.value === 'Meditate');
+      await touch(page.locator('.nav-tab', { hasText: 'Check-In' }));
+      const ckHead = (await cdp.send('Accessibility.getFullAXTree')).nodes.some(n => !n.ignored && n.role?.value === 'heading' && /How strong is your anxiety/.test(n.name?.value || ''));
+      const tabFocus = await now();
+      if (!medHead || !ckHead || !/Check-In/.test(tabFocus.focus)) r16b.tabs.push(`${size}: Meditate's title a heading ${medHead}, the check-in's question ${ckHead}; after the tab bar's Check-In, focus on ${tabFocus.focus}`);
+      r16bn.tabs++;
+    } catch (e) {
+      r16b.checkin.push(`${size}: ${String(e.message).split('\n')[0]}`);
+    }
+    for (const e of c.errors) errors.push(e);
+    await c.context.close();
+  }));
+  check(`(round 16) Breathing is said as it goes, for a screen reader (${r16bn.breath} runs at 360x640 100% and 200%, 393x851 85%: Box Breathing, 4-7-8, the Toolbox Sigh, SOS's Sigh, and Box Breathing under SOS): each breath as it starts with its length, how far through on Begin and as it changes, 'Paused' and on Resume the breath again, through a full cycle into the next; never on a tick of the count; focus on Pause throughout; nothing under SOS, 'Paused' back from it; nothing after Stop`,
+    r16b.breath.length === 0 && r16bn.breath >= 15, r16b.breath.slice(0, 6).join('; '));
+  check(`(round 16) Steps whose button stays say the new step's words (${r16bn.steps} step changes: SOS grounding's Next, the Brief Body Scan's and The Observer Self's Continue and Back, Make Room's Next and Back): the live node starts with the new step's heading and focus stays on the button, no ring; nothing said on a first step (after 'Begin body scan', the first prompt, Back going), where focus is on its words`,
+    r16b.steps.length === 0 && r16bn.steps >= 45, r16b.steps.slice(0, 6).join('; '));
+  check(`(round 16) The player (${r16bn.player} sizes): no live node holds the line the app is speaking; while the voice is prepared, the player's status node says 'Preparing the voice…' and the words on the screen are not read out again`,
+    r16b.player.length === 0 && r16bn.player === 3, r16b.player.slice(0, 4).join('; '));
+  check(`(round 16) The check-in for a screen reader (${r16bn.checkin} step changes at 360x640 100% and 200%, levels 9 and 5): after 'Do a check-in', Continue, each answer, '← Back' and the phone's Back, focus is on the new step's question (a heading), and on the results on 'That sounds really hard right now' after a hard check-in, else 'Here's what might help'; never on the page; the tab at its top, no ring; the phone's Back from the results: Home's first words`,
+    r16b.checkin.length === 0 && r16bn.checkin >= 48, r16b.checkin.slice(0, 6).join('; '));
+  check(`(round 16) The tabs for a screen reader (${r16bn.tabs} checks): the Toolbox's chips say which is on (pressed) and are named without their emoji, the tab bar says which tab shows (aria-current), the tabs' titles are headings, a tap on the tab bar keeps focus on its button, and the phone's Back from the Toolbox with a chip focused gives Home's first words with Home at its top`,
+    r16b.tabs.length === 0 && r16bn.tabs === 4, r16b.tabs.slice(0, 6).join('; '));
+  check(`(round 16) Small labels (${r16bn.labels} checks): Leaves on a Stream's + waits dimmed while the field is blank, saying 'Write a thought first.', still reachable and doing nothing; nothing moves as the first letter comes or a leaf is placed, which is said with how many so far; Meditate's delete question is a group 'Delete <title>?' with 'Keep <title>' focused and 'Delete <title>'`,
+    r16b.labels.length === 0 && r16bn.labels === 6, r16b.labels.slice(0, 6).join('; '));
+
   // Welcome, on a first start: its title has focus, the tab is out of the tree; 'Get started', the
   // tab's first words.
   for (const [w, h, text] of [[360, 640, 1], [360, 640, 2]]) {

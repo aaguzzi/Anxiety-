@@ -7,6 +7,7 @@ import { Reach988 } from './CrisisLines';
 import SosSpace from './SosSpace';
 import MainAction, { MoreBelow } from './MainAction';
 import { NEAR_PX, STEP_AGAIN_MS, tapTime } from '../lib/taps';
+import { focusQuietly } from '../lib/layers';
 
 interface Props {
   onOpenSOS: () => void;
@@ -117,6 +118,28 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
     wrapRef.current?.closest('.screen')?.scrollTo(0, 0);
     shownAt.current = performance.now();
   }, [phase, currentQ]);
+
+  // A screen reader's focus goes with the steps, as it does in the screens over the tabs
+  // (lib/layers.ts): as each step comes, forward or back, to its question (the level's included), or
+  // on the results to what they start with ('That sounds really hard right now' after a hard
+  // check-in, else 'Here's what might help'), which TalkBack then reads. Only where focus was in the
+  // step that went (the answer tapped, Continue, '← Back') or was lost with it, not where the person
+  // is elsewhere (the tab bar, the SOS pill); not as the tab opens (the tab bar's button keeps it, or
+  // App gives the tab's first words, the same question). Never the note's field. Nothing seen
+  // changes: no scroll (the step opens at its top, above), no ring.
+  const stepShown = useRef(`${phase}-${currentQ}`);
+  useLayoutEffect(() => {
+    const now = `${phase}-${currentQ}`;
+    if (stepShown.current === now) return;
+    stepShown.current = now;
+    const wrap = wrapRef.current, a = document.activeElement;
+    if (!wrap || (a && a !== document.body && a.isConnected && !wrap.contains(a))) return;
+    const to = wrap.querySelector<HTMLElement>(phase !== 'results' ? '.q-text' : highDistress ? '.distress-title' : '.results-title');
+    if (!to) return;
+    // (Already on the question, whose words have changed: given it again, so they are read.)
+    if (to === a) to.blur();
+    focusQuietly(to);
+  }, [phase, currentQ]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The level's scale takes no touch until its step has settled, as the other steps' answers (a
   // second tap on 'Do a check-in' or 'Take the check-in again' can land on it, and set a level).
@@ -245,7 +268,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
           </div>
           {SOS_SPACE}
         </div>
-        <div className="q-text">How strong is your anxiety right now?</div>
+        <div className="q-text" role="heading" aria-level={1}>How strong is your anxiety right now?</div>
         <div className="q-sub">There's no right answer. Just notice.</div>
 
         <div className="intensity-display">
@@ -300,7 +323,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
         {!highDistress && <div className="checkin-top">{SOS_SPACE}</div>}
         {highDistress && (
           <div className="card distress-card">
-            <div className="distress-title">That sounds really hard right now</div>
+            <div className="distress-title" role="heading" aria-level={2}>That sounds really hard right now</div>
             <p className="distress-text">If it feels like too much, start with SOS, or talk to someone.</p>
             <button className="btn btn-sos w-full" onClick={onOpenSOS}>
               Open SOS
@@ -311,7 +334,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
 
         <div className="results-hero">
           <span className="results-icon">🌿</span>
-          <div className="results-title">Here's what might help</div>
+          <div className="results-title" role="heading" aria-level={1}>Here's what might help</div>
           <div className="results-sub">
             Based on your check-in, these practices fit what you're experiencing right now.
           </div>
@@ -371,7 +394,7 @@ export default function CheckIn({ onOpenSOS, onOpenExercise, onSaveCheckin, onUp
         {SOS_SPACE}
       </div>
 
-      <div className="q-text">{q.text}</div>
+      <div className="q-text" role="heading" aria-level={1}>{q.text}</div>
       <div className="q-sub">{q.subtitle}</div>
 
       <div className="options-stack" ref={answersRef}>

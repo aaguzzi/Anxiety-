@@ -97,11 +97,16 @@ function replacement(layer: HTMLElement, group: Element | null, added: Element[]
   return titleOf(layer);
 }
 
-/** The tab's first words, for when nothing else is left (a layer closed whose opener is gone). */
-const tabStart = (app: HTMLElement) => {
+/** The tab's first words, for when nothing else is left (a layer closed whose opener is gone, the
+    tab changed from what had focus in it: App.tsx). */
+export const tabStart = (app: HTMLElement) => {
   const screen = app.querySelector('.screen');
   return screen ? firstWords(screen) : null;
 };
+
+/** Focus put on words (or a control) by the app for a screen reader, not by a keyboard: no scroll,
+    no ring (see above). A tab's steps (the check-in) and the tab coming (App.tsx). */
+export const focusQuietly = (el: HTMLElement) => focusOn(el, true);
 
 /**
  * In App, with the app's element and what changes when a layer opens or closes (`layers`): keeps

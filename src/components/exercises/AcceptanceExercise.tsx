@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ExerciseProps } from '../../types';
-import CompletionScreen, { StepBack, useStepStart, WaitingButton } from './CompletionScreen';
+import CompletionScreen, { StepBack, useSpokenStep, useStepStart, WaitingButton } from './CompletionScreen';
 import { useDraft } from './draft';
 import AnswerField from './AnswerField';
 
@@ -43,6 +43,13 @@ export function MakeRoom({ onComplete }: ExerciseProps) {
   const [reflections, setReflections] = useDraft<string[]>('reflections', ['', '', '', '']);
   const [done, setDone] = useState(false);
   const stepRef = useStepStart<HTMLDivElement>(step);
+  // Focus stays on Next as it becomes the next step's ('Next: Turn toward'), and on Back: the step that
+  // came is said (its title, what it is and its question). Back on the first step, focus goes to its
+  // title as Back goes, and it is read there.
+  useSpokenStep(done ? 'done' : step, () => {
+    const s = MAKE_ROOM_STEPS[step];
+    return !done && step > 0 && s ? `${s.title}. ${s.desc} ${s.prompt}` : '';
+  });
 
   function handleNext() {
     if (step < MAKE_ROOM_STEPS.length - 1) {

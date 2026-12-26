@@ -339,7 +339,8 @@ const sosStep = page => page.evaluate(() => {
     if (w === 360) await page.screenshot({ path: `${OUT}/s00-sos-breathe-360-100.png` });
     check(`${w} wide, 100%: 'Two breaths in, one long breath out…', 'Call 911' and 'Skip breathing' (8px under it) are on the first screen, above 988`,
       /^Two breaths in, one long breath out\. .*with the circle\.$/.test(first.words) && first.wordsEnd <= first.call[0] && first.call[1] + 8 <= first.skip[0] && first.skip[1] <= first.footer, JSON.stringify(first));
-    await page.getByText('Top-up inhale').waitFor({ timeout: 6000 });
+    // (On the screen: SOS's unseen live node says the breath's name too, for a screen reader.)
+    await page.locator('.sos-overlay > .exercise-overlay-inner').getByText('Top-up inhale').waitFor({ timeout: 6000 });
     const later = await at();
     check(`${w} wide, 100%: the words, 'Call 911' and 'Skip breathing' stay in place from one breath to the next`,
       later.skip[0] === first.skip[0] && later.call[0] === first.call[0] && later.words === first.words, `${JSON.stringify(first)} then ${JSON.stringify(later)}`);
@@ -531,7 +532,7 @@ const sosStep = page => page.evaluate(() => {
       const first = await firstScreen(page);
       const tag = `${w}x${h}-${Math.round(k * 100)}${fonts === 'android' ? '-android' : ''}`;
       await page.screenshot({ path: `${OUT}/s07-sos-911-${tag}.png` });
-      await page.getByText('Top-up inhale', { exact: true }).waitFor({ timeout: 8000 });
+      await page.locator('.sos-overlay > .exercise-overlay-inner').getByText('Top-up inhale', { exact: true }).waitFor({ timeout: 8000 });
       const later = await firstScreen(page);
       if (k === 2) await page.screenshot({ path: `${OUT}/s07-sos-911-${tag}-topup.png` });
       const scrolled = first.line ? { end: await lineAt(page, 'end'), top: await lineAt(page, 'top') } : null;
@@ -685,7 +686,7 @@ const sosStep = page => page.evaluate(() => {
       await page.locator('.nav').waitFor();
       await page.evaluate(() => document.fonts.ready);
       await page.locator('.sos-fab').click();
-      await page.getByText('Sigh 1 of 3').waitFor();
+      await page.locator('.sos-overlay > .exercise-overlay-inner').getByText('Sigh 1 of 3').waitFor();
       await page.waitForTimeout(700);
       return page;
     };
@@ -788,7 +789,7 @@ const sosStep = page => page.evaluate(() => {
       await page.evaluate(() => document.fonts.ready);
       await page.locator('.sos-fab').click();
       await page.getByText('This feeling will pass.').waitFor();
-      await page.getByText('Sigh 1 of 3').waitFor();
+      await page.locator('.sos-overlay > .exercise-overlay-inner').getByText('Sigh 1 of 3').waitFor();
       await page.waitForTimeout(400); // the overlay slides in
       const m = await sighAt(page);
       await page.close();

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ExerciseProps } from '../../types';
 import CompletionScreen, { PageEndContext, useBottomBar, useStepStart, useSuspended } from './CompletionScreen';
 import { useTapHold } from '../../lib/taps';
+import { seconds, useSay } from '../../lib/live';
 
 type Phase = 'ready' | 'inhale' | 'hold-in' | 'exhale' | 'hold-out' | 'done';
 
@@ -454,6 +455,37 @@ function BreathingDone({ onFinish, onAgain }: { onFinish: () => void; onAgain: (
   );
 }
 
+/**
+ * What a screen reader hears as a breathing exercise goes on, where the eye follows the circle and
+ * focus stays on Pause (lib/live.ts): each breath as it starts ('Breathe in, 4 seconds'; the Sigh's
+ * 'First inhale'), then how far through where that changes ('Cycle 2 of 4', 'Sigh 2 of 3'; on Begin
+ * too), 'Paused', and on Resume the breath again ('Hold, 2 seconds left') with how far through.
+ * Never the count from second to second. Nothing while SOS is over the exercise (`suspended`); back
+ * from it, 'Paused'. Nothing before Begin, and the words are taken away on Stop and at the end.
+ * `breath`: which breath it is now (a new one each time one starts), or null before Begin and after
+ * Stop; `words`: what to say of it, as it is when said; `round`: how far through, with its words.
+ */
+function useSpokenBreath(breath: string | null, words: () => string, round: number, roundWords: string, paused: boolean, suspended: boolean) {
+  const say = useSay();
+  const said = useRef({ round: 0, paused: false });
+  useEffect(() => {
+    if (suspended) return;
+    const was = said.current;
+    if (breath === null) {
+      said.current = { round: 0, paused: false };
+      say('');
+    } else if (paused) {
+      said.current = { ...was, paused: true };
+      say('Paused');
+    } else {
+      const withRound = round !== was.round || was.paused;
+      said.current = { round, paused: false };
+      say(withRound ? `${words()}. ${roundWords}` : words());
+    }
+  }, [breath, round, paused, suspended]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => say(''), []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComplete: () => void }) {
   const [started, setStarted] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -502,6 +534,20 @@ function BreathingEngine({ config, onComplete }: { config: CycleConfig; onComple
     setPaused(false);
     setStarted(true);
   }
+
+  // Each breath with its length ('Hold, 7 seconds'); on Resume, with what is left of it.
+  useSpokenBreath(
+    started ? `${cycle}-${phaseIdx}` : null,
+    () => {
+      const p = phases[phaseIdx];
+      const left = count > 0 && count < p.duration ? count : p.duration;
+      return `${p.label}, ${seconds(left)}${left < p.duration ? ' left' : ''}`;
+    },
+    cycle,
+    `Cycle ${cycle} of ${config.cycles}`,
+    paused,
+    suspended,
+  );
 
   function stop() {
     setStarted(false);
@@ -747,6 +793,17 @@ export function PhysiologicalSigh({ onComplete, autoStart = false, reps = 5, gui
     if (paused) { setStep(0); setCount(SIGH_STEPS[0].duration); }
     setPaused(p => !p);
   }
+
+  // Each breath's name as it starts (in SOS, from the first breath, once its room is settled), and
+  // which sigh it is where that changes (see useSpokenBreath).
+  useSpokenBreath(
+    running && primed ? `${rep}-${step}` : null,
+    () => SIGH_STEPS[step].label,
+    rep,
+    `Sigh ${rep} of ${totalReps}`,
+    paused,
+    suspended,
+  );
 
   // SOS: where the step was scrolled to, the circle is brought back into view.
   const sosStageRef = useStepStart<HTMLDivElement>(running);

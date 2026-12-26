@@ -1598,7 +1598,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         if (m.asking.join() !== 'Settling After Work') wrong.push(`${where}: Delete and Keep show for ${JSON.stringify(m.asking)}`);
         if (m.focus !== 'Keep' || !m.focusInRow) wrong.push(`${where}: focus is on '${m.focus}', not Keep`);
         if (gap === 500 && !wrong.some(x => x.startsWith(where))) {
-          const [kx, ky] = center(await card.getByRole('button', { name: 'Keep', exact: true }).boundingBox());
+          const [kx, ky] = center(await card.locator('.saved-med-confirm').getByRole('button', { name: /^Keep\b/ }).boundingBox());
           await page.touchscreen.tap(kx, ky);
           const keptAt = Date.now();
           await page.waitForTimeout(100);
@@ -1614,7 +1614,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
           await page.waitForTimeout(700);
           await page.touchscreen.tap(...center(await card.locator('.saved-med-remove').boundingBox()));
           await page.waitForTimeout(700);
-          await page.touchscreen.tap(...center(await card.getByRole('button', { name: 'Delete', exact: true }).boundingBox()));
+          await page.touchscreen.tap(...center(await card.locator('.saved-med-confirm').getByRole('button', { name: /^Delete\b/ }).boundingBox()));
           await page.waitForTimeout(300);
           const d = await page.evaluate(() => ({
             left: [...document.querySelectorAll('.home-section')].find(e => e.querySelector('.saved-med-remove'))?.querySelectorAll('.saved-med-remove').length,
@@ -1851,7 +1851,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
             await page.waitForTimeout(700);
           }
           const before = await page.evaluate(() => { window.__focus = []; return document.querySelector('.screen').scrollTop; });
-          if (how === 'keyboard') await page.keyboard.press('Enter'); else await tapOn(card.getByRole('button', { name: 'Delete', exact: true }));
+          if (how === 'keyboard') await page.keyboard.press('Enter'); else await tapOn(card.locator('.saved-med-confirm').getByRole('button', { name: /^Delete\b/ }));
           await page.waitForTimeout(400);
           const m = await page.evaluate(() => {
             const a = document.activeElement, bar = document.querySelector('.nav').getBoundingClientRect(), r = a.getBoundingClientRect();
@@ -1895,7 +1895,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
             await page.waitForTimeout(200);
             await card.evaluate((el, top) => { el.closest('.screen').scrollTop += el.getBoundingClientRect().top - top; }, top);
             await page.waitForTimeout(600);
-            const del = card.getByRole('button', { name: 'Delete', exact: true });
+            const del = card.locator('.saved-med-confirm').getByRole('button', { name: /^Delete\b/ });
             const b = await del.boundingBox();
             const bar = await page.evaluate(() => document.querySelector('.nav').getBoundingClientRect().top);
             if (b.y < 0 || b.y + b.height > bar) throw new Error(`Delete is not on the screen (${Math.round(b.y)})`);
@@ -2520,7 +2520,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         await page.waitForTimeout(200);
         await page.touchscreen.tap(...center(await card.locator('.saved-med-remove').boundingBox()));
         await page.waitForTimeout(700);
-        return card.getByRole('button', { name: 'Keep', exact: true });
+        return card.locator('.saved-med-confirm').getByRole('button', { name: /^Keep\b/ });
       }, m => !m.overlays.length && !m.sessions && m.meds.length === 5 && m.rows === 3 && !m.asking],
       ['Meditate Delete', {}, async (s, page) => {
         await toMeditate(s, page);
@@ -2529,7 +2529,7 @@ const fieldsWithoutName = page => page.evaluate(() => [...document.querySelector
         await page.waitForTimeout(200);
         await page.touchscreen.tap(...center(await card.locator('.saved-med-remove').boundingBox()));
         await page.waitForTimeout(700);
-        return card.getByRole('button', { name: 'Delete', exact: true });
+        return card.locator('.saved-med-confirm').getByRole('button', { name: /^Delete\b/ });
       }, m => !m.overlays.length && !m.sessions && m.meds.length === 4 && !m.meds.includes('Settling After Work') && m.rows === 3 && !m.asking],
       ['Meditate Show all', {}, async (s, page) => {
         await toMeditate(s, page);

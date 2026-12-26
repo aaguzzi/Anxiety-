@@ -266,9 +266,11 @@ function SavedRow({ meditation: m, minutes, confirming, onPlay, onAskDelete, onD
         </button>
       )}
       {confirming && (
-        <div ref={confirmRef} className="saved-med-confirm">
-          <button className="btn btn-ghost danger-text" onClick={onDelete}>Delete</button>
-          <button ref={keepRef} className="btn btn-ghost" onClick={e => keep(e)}>Keep</button>
+        // The question, said with the two answers to it (the X that asked it is hidden meanwhile):
+        // 'Keep <title>' has focus as it asks.
+        <div ref={confirmRef} className="saved-med-confirm" role="group" aria-label={`Delete ${m.title}?`}>
+          <button className="btn btn-ghost danger-text" onClick={onDelete} aria-label={`Delete ${m.title}`}>Delete</button>
+          <button ref={keepRef} className="btn btn-ghost" onClick={e => keep(e)} aria-label={`Keep ${m.title}`}>Keep</button>
         </div>
       )}
     </div>
@@ -371,7 +373,7 @@ export default function Meditate({
     <div {...tapHold.hold}>
       <div className="toolbox-header">
         <div className="tab-corner"><SosSpace /></div>
-        <div className="toolbox-title">Meditate</div>
+        <div className="toolbox-title" role="heading" aria-level={1}>Meditate</div>
         <div className="toolbox-sub">Guided meditations, read aloud on your phone</div>
       </div>
 

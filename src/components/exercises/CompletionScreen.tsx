@@ -1,6 +1,7 @@
-import { createContext, ReactNode, RefObject, useContext, useId, useLayoutEffect, useRef } from 'react';
+import { createContext, ReactNode, RefObject, useContext, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import MainAction from '../MainAction';
 import { STEP_AGAIN_MS, tapAt, tapTime } from '../../lib/taps';
+import { useSay, wordsOf } from '../../lib/live';
 
 /**
  * Reaching the end of an exercise counts it as practised, whatever the person taps next ('Finish',
@@ -171,6 +172,7 @@ export function StepBar({ label, labels, onClick, onBack, step, start, words, ro
   // Where focus goes when Back goes from beside it (the first step): the step's words, which a screen
   // reader then reads (lib/layers.ts).
   useLayoutEffect(() => { words.current?.setAttribute('data-step-heading', ''); });
+  useSpokenStep(step, () => (onBack ? wordsOf(words.current) : ''));
   return (
     <MainAction className="step-action" step={step} start={start} words={words} room={room} gap={gap}>
       <StepBack onClick={onBack} />
@@ -187,6 +189,24 @@ export function StepBar({ label, labels, onClick, onBack, step, start, words, ro
       </button>
     </MainAction>
   );
+}
+
+/**
+ * A step's words, said to a screen reader as the step changes where focus stays on the button that
+ * changed it (Continue, Next, Back; lib/live.ts): `words` as they are then, its heading first. Not as
+ * the first step opens, nor back on the first step (`words` gives '' there): focus goes to its words
+ * then (its title, or Back going from beside the main button: lib/layers.ts), and they are read
+ * there, not twice. Taken away as the steps end (the end screen's title has focus).
+ */
+export function useSpokenStep(step: unknown, words: () => string) {
+  const say = useSay();
+  const was = useRef(step);
+  useEffect(() => {
+    if (was.current === step) return;
+    was.current = step;
+    say(words());
+  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => say(''), []); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /**

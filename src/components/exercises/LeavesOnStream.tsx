@@ -1,8 +1,9 @@
-import { useState, useRef, useLayoutEffect } from 'react';
+import { useState, useRef, useLayoutEffect, useEffect, useId } from 'react';
 import { ExerciseProps } from '../../types';
 import CompletionScreen from './CompletionScreen';
 import { useDraft } from './draft';
 import AnswerField from './AnswerField';
+import { useSay } from '../../lib/live';
 
 interface Leaf {
   id: number;
@@ -35,6 +36,20 @@ export default function LeavesOnStream({ onComplete }: ExerciseProps) {
     stream.querySelectorAll('.leaf').forEach(l => resized.observe(l));
     return () => resized.disconnect();
   }, [leaves]);
+
+  // Each leaf placed is said to a screen reader (focus stays on + or in the field), with how many so
+  // far (lib/live.ts); not as the exercise opens with leaves placed before. Taken away at the end.
+  const say = useSay();
+  const placed = useRef(count);
+  useEffect(() => {
+    if (done) say('');
+    else if (count > placed.current) say(`Placed on the stream. ${count} thought${count !== 1 ? 's' : ''} so far.`);
+    placed.current = count;
+  }, [count, done]); // eslint-disable-line react-hooks/exhaustive-deps
+  // With nothing written, + waits, dimmed, and says what it needs (to a screen reader; the field's
+  // example says it on the screen). It keeps its place and can still be reached, and does nothing.
+  const blank = !thought.trim();
+  const needId = useId();
 
   function addLeaf() {
     const text = thought.trim();
@@ -118,9 +133,16 @@ export default function LeavesOnStream({ onComplete }: ExerciseProps) {
           onValue={setThought}
           onEnter={addLeaf}
         />
-        <button className="thought-add-btn" onClick={addLeaf} aria-label="Add leaf">
+        <button
+          className="thought-add-btn"
+          onClick={addLeaf}
+          aria-label="Add leaf"
+          aria-disabled={blank || undefined}
+          aria-describedby={blank ? needId : undefined}
+        >
           <span aria-hidden="true">+</span>
         </button>
+        {blank && <span id={needId} className="sr-only">Write a thought first.</span>}
       </div>
 
       {count > 0 && (

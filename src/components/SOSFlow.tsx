@@ -4,6 +4,7 @@ import { Settings } from '../types';
 import CrisisLines, { PhoneIcon, SupportLink } from './CrisisLines';
 import { readDial, showDial, telHref } from '../lib/phone';
 import { NO_TAP, SECOND_TAP_MS, STEP_AGAIN_MS, secondTap, tapAt, tapTime } from '../lib/taps';
+import { SayContext, useLiveNode } from '../lib/live';
 
 type Step = 'breathe' | 'ground' | 'accept' | 'after' | 'support' | 'calmer';
 
@@ -345,6 +346,15 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
   const room = useBreatheRoom(scrollRef, step === 'breathe');
   const more = useMoreBelow(scrollRef, `${step}-${groundIdx}`);
 
+  // What SOS says to a screen reader where focus stays put (lib/live.ts): each breath's name (the
+  // breathing step, PhysiologicalSigh), and after each Next in the grounding, the prompt that came
+  // (focus stays on Next). Not the first prompt: focus goes to it, and it is read there. A new step
+  // takes away what was said, as focus goes to its heading.
+  const [liveNode, say] = useLiveNode();
+  useEffect(() => {
+    say(step === 'ground' && groundIdx > 0 ? GROUND_PROMPTS[groundIdx].text : '');
+  }, [step, groundIdx]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (step === 'calmer' && !counted.current) {
       counted.current = true;
@@ -405,14 +415,16 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
                   name keeps the room of the longest), so nothing under it ever moves. What the sigh is
                   comes first in the guide, short enough to be on the first screen at large text with
                   the breath's name (see useBreatheRoom). */}
-              <PhysiologicalSigh
-                onComplete={() => setStep('ground')}
-                autoStart
-                reps={3}
-                box={room.box}
-                ready={room.settled}
-                guide={<><span className="sos-howto">Two breaths in, one long breath out.</span> In through your nose, with the circle.</>}
-              />
+              <SayContext.Provider value={say}>
+                <PhysiologicalSigh
+                  onComplete={() => setStep('ground')}
+                  autoStart
+                  reps={3}
+                  box={room.box}
+                  ready={room.settled}
+                  guide={<><span className="sos-howto">Two breaths in, one long breath out.</span> In through your nose, with the circle.</>}
+                />
+              </SayContext.Provider>
               {/* When to call 911 instead (what breathing cannot help), and the way on from breathing,
                   stay in view together like a step's main button, above 'Call 988', at any text size:
                   whatever the screen has no room for scrolls under them. */}
@@ -514,6 +526,7 @@ export default function SOSFlow({ settings, onClose, onComplete }: Props) {
           </a>
         </div>
       </div>
+      {liveNode}
     </div>
   );
 }

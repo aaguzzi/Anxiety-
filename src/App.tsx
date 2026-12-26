@@ -18,7 +18,7 @@ import Toolbox from './components/Toolbox';
 import ExerciseModal from './components/ExerciseModal';
 import SOSFlow from './components/SOSFlow';
 import { LONG_HOLD_MS, NEAR_PX, NO_TAP, SECOND_TAP_MS, STEP_AGAIN_MS, TapAt, tapTime } from './lib/taps';
-import { underTopLayer, useModalLayers } from './lib/layers';
+import { focusQuietly, tabStart, underTopLayer, useModalLayers } from './lib/layers';
 import SettingsView, { SettingsPlace } from './components/SettingsView';
 import HistoryView from './components/HistoryView';
 import WelcomeSheet from './components/WelcomeSheet';
@@ -122,6 +122,19 @@ export default function App() {
   // of what had it inside it (lib/layers.ts).
   const appRef = useRef<HTMLDivElement>(null);
   const layersBack = useModalLayers(appRef, layer);
+  // The tab changed from what it showed ('Do a check-in', the phone's Back to Home): what had focus has
+  // gone with it, and focus goes to the new tab's first words (as when a screen over the tabs closes
+  // and what opened it is gone), which a screen reader then reads, with no scroll and no ring. A tap
+  // on the tab bar keeps focus on its button.
+  const tabShown = useRef(tab);
+  useLayoutEffect(() => {
+    if (tabShown.current === tab) return;
+    tabShown.current = tab;
+    const app = appRef.current, a = document.activeElement;
+    if (!app || (a && a !== document.body && a.isConnected) || app.querySelector(':scope > .exercise-overlay')) return;
+    const start = tabStart(app);
+    if (start) focusQuietly(start);
+  }, [tab]);
   const holdSecondTap = (e: React.PointerEvent | React.MouseEvent) => {
     // What is under the screen on top takes nothing (useModalLayers): a screen reader's or a script's
     // click can reach it where a finger cannot.

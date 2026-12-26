@@ -129,7 +129,7 @@ const SCRIPT = 'Here is your script:\n**TITLE: Settling After Work**\nLine one h
 
   // delete
   await page.getByRole('button', { name: /Delete Settling/ }).click();
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.locator('.saved-med-confirm').getByRole('button', { name: /^Delete\b/ }).click();
   check('delete removes it (ready-made ones stay)', await page.locator('.saved-med').count() === 11);
 
   // the phone's voice fails: the error screen offers another voice, and tries again after it

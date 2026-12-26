@@ -14,6 +14,7 @@ import { PageEndContext, ReachedEndContext, SuspendedContext } from './exercises
 import { Draft, DraftContext, keepAgain } from './exercises/draft';
 import { useHyphenated } from '../hooks/useHyphenated';
 import { LONG_HOLD_MS, useTapHold } from '../lib/taps';
+import { SayContext, useLiveNode } from '../lib/live';
 
 type ExerciseComponent = React.FC<{ onComplete: () => void }>;
 
@@ -63,6 +64,9 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
   const [pageEnd, setPageEnd] = useState<HTMLDivElement | null>(null);
   // The note under the title ('You're back where you left off', 'Answers cleared.').
   const noteRef = useRef<HTMLDivElement>(null);
+  // What the exercise says to a screen reader as it goes on (a breath's name, a step's words after
+  // Continue, a leaf placed), in one node of this screen's own (lib/live.ts).
+  const [liveNode, say] = useLiveNode();
   const reachedEnd = useCallback(() => {
     // From its closing screen on, nothing of this exercise is kept for next time. The note under the
     // title goes with the screen it was about, at once: the closing screen (CompletionScreen) calls
@@ -190,11 +194,13 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
             <SuspendedContext.Provider value={suspended}>
               <DraftContext.Provider value={opening.draft}>
                 <PageEndContext.Provider value={pageEnd}>
-                  {Component ? (
-                    <Component key={opening.n} onComplete={finish} />
-                  ) : (
-                    <div style={{ color: 'var(--text-3)', fontSize: 14 }}>Exercise coming soon.</div>
-                  )}
+                  <SayContext.Provider value={say}>
+                    {Component ? (
+                      <Component key={opening.n} onComplete={finish} />
+                    ) : (
+                      <div style={{ color: 'var(--text-3)', fontSize: 14 }}>Exercise coming soon.</div>
+                    )}
+                  </SayContext.Provider>
                 </PageEndContext.Provider>
               </DraftContext.Provider>
             </SuspendedContext.Provider>
@@ -210,6 +216,7 @@ export default function ExerciseModal({ exercise, onClose, onReachedEnd, suspend
           )}
         </div>
       </div>
+      {liveNode}
     </div>
   );
 }
