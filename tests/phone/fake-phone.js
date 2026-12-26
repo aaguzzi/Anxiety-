@@ -17,7 +17,7 @@
   const phone = window.__phone = {
     calls: [],            // every call the app made: "Plugin.method" plus options
     listeners: {},        // "Plugin:event" -> callback ids
-    config: { permission: 'granted', permissionDelay: 0, startFails: false, startPaused: false, lineMs: 500, prepareMs: 150, gapScale: 0.1, startDelay: 0, prepareLineMs: 30, playLineMs: 300, prepareLineFails: false },
+    config: { permission: 'granted', permissionDelay: 0, startFails: false, startPaused: false, lineMs: 500, prepareMs: 150, gapScale: 0.1, startDelay: 0, prepareLineMs: 30, playLineMs: 300, prepareLineFails: false, info: {} },
     session: null, lastStatus: 'none', lastIndex: 0, sessionsStarted: 0,
     preview: false, sounds: {}, keepAwake: false, active: true, spoken: [], played: [],
     count(name) { return this.calls.filter(c => c.name === name).length; },
@@ -91,7 +91,8 @@
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const handlers = {
     NeuralVoice: {
-      info: () => ({ piper: true, kokoro: false, supertonic: true, sounds: true, cores: 8, ramMb: 8000 }),
+      // (config.info changes what it says: { ramMb: 2000 }, { supertonic: false }, { ramMb: null }.)
+      info: () => ({ piper: true, kokoro: false, supertonic: true, sounds: true, cores: 8, ramMb: 8000, ...phone.config.info }),
       benchmark: () => ({ rtf: 0.1, cores: 8, ramMb: 8000 }),
       prepare: async () => { await wait(phone.config.prepareLineMs); if (phone.config.prepareLineFails) throw new Error('Could not load the voice'); return { cached: false }; },
       play: async o => { phone.played.push(o.id); phone.playing = o.id; await wait(phone.config.playLineMs); const stopped = phone.playing !== o.id; if (!stopped) phone.playing = null; return { stopped }; },

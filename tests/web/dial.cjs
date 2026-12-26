@@ -58,14 +58,18 @@ const { Worker, isMainThread, parentPort, workerData } = require('worker_threads
 // '116 123)', '911 988)'), and where one ')' ends the field, with no '(', after one number that is not
 // opening hours ('416-555-0199)', '06221 12345)'; not '9.00-17.00)' or '416-555-0199 0900-1700)', the
 // note's). Every other input keeps its sentence, the bracket's for the number's own bracket too.
+// Round 17: opening hours are times on the quarter hour ('0900-1700', '8.30-16.30'), so a ')' after a
+// number's dashed groups that only look like times ('0800-1111)', '+55 21 2234-1050)') names the
+// bracket too; and a space the brackets leave at an end does not stop the field being one number
+// without them ('416-555-0199 ext. 2041 )', '( +44 20 7946 0958': the bracket's sentence).
 //
 // Checked here:
 // 1. A table of inputs that are one number: their exact tel: link and what 'Will dial' shows
 //    (extensions in every form, '(0)', '/', full-width digits and other scripts' digits, every kind
 //    of space and dash, soft hyphens and zero-width characters), and the digit limits.
 // 2. The sentence Settings shows for each kind of input that is not one number, with every input in
-//    the round-11 to round-16 reports (r11-01, r12-01, r13-01, r14-03, r15-04, r16-01) and every example
-//    in the round-12 to round-16 notes; that phone.ts has nothing to offer in the field's place; and which
+//    the round-11 to round-17 reports (r11-01, r12-01, r13-01, r14-03, r15-04, r16-01, r17-04) and every
+//    example in the round-12 to round-17 notes; that phone.ts has nothing to offer in the field's place; and which
 //    values Settings holds its sentence for while they are typed.
 // 3. Every way of writing a mobile and a landline in 31 countries, and the helplines, that the old
 //    generator wrote (from abroad after '+', '00', '011', '0011', '010' or '001', at home with every
@@ -186,8 +190,9 @@ function strayName(t) {
   return open + lone > 1 ? 'both' : open ? '(' : lone ? ')' : '';
 }
 // Opening hours: a group that is from one time to another ('0900-1700', '9.00-17.00', '8.30-16.30'), each
-// time 4 digits (hours 00-24, minutes 00-59) or hours, '.' and 2 digits of minutes; a ')' after it too.
-const TIME_RANGE = /^((?:[01]\d|2[0-4])[0-5]\d|(?:[01]?\d|2[0-4])\.[0-5]\d)-((?:[01]\d|2[0-4])[0-5]\d|(?:[01]?\d|2[0-4])\.[0-5]\d)\)?$/;
+// time 4 digits (hours 00-24) or hours, '.' and 2 digits, its minutes on the quarter hour (00, 15, 30,
+// 45; round 17: '0800-1111', '2234-1050' and '1012-0456' are a number's groups); a ')' after it too.
+const TIME_RANGE = /^((?:[01]\d|2[0-4])(?:00|15|30|45)|(?:[01]?\d|2[0-4])\.(?:00|15|30|45))-((?:[01]\d|2[0-4])(?:00|15|30|45)|(?:[01]?\d|2[0-4])\.(?:00|15|30|45))\)?$/;
 // Round 15: an extension's mark with nothing after it, named as written, with an example the phone keypad can type.
 const BLANK_NAMES = { '#': ['the #', '416-555-0199 #2041'], comma: ['the comma', '416-555-0199,2041'], semicolon: ['the semicolon', '416-555-0199;2041'],
   x: ['the x', '416-555-0199 x2041'], ext: ['the ext', '416-555-0199 ext 2041'] };
@@ -260,13 +265,13 @@ function problemByHand(t) {
     else if (c === ')' && --depth < 0) break;
   }
   if (depth !== 0) {
-    // (One number as it stands, its brackets out: a space left at its start before a '+', or at its
-    // end after an extension or another mark, and it is not: '( +44 20 7946 0958', '… ext 12 ('.)
-    const stripped = t.replace(/[()]/g, ''), without = byHand(stripped);
-    const asWritten = !(/^ +\+/.test(stripped) || / $/.test(stripped) && /[^\d ().\/+-]/.test(stripped));
-    if (without && without.ok && asWritten && ownBracketByHand(t)) return 'bracket';
+    // (One number with its brackets out, and the space they leave at either end (round 17): '( +44 20
+    // 7946 0958', '416-555-0199 ext. 2041 )', '… ext 12 ('.)
+    const without = byHand(t.replace(/[()]/g, ''));
+    if (without && without.ok && ownBracketByHand(t)) return 'bracket';
   }
-  // (Round 16: one ')' at the end, no '(', after one number, but not after opening hours.)
+  // (Round 16: one ')' at the end, no '(', after one number (a space before the ')' too), but not after
+  // opening hours.)
   if (/^[^()]*\)$/.test(t) && !t.split(' ').some(g => TIME_RANGE.test(g))) {
     const rest = byHand(t.slice(0, -1));
     if (rest && rest.ok) return 'stray';
@@ -1387,6 +1392,27 @@ const INVALID = [
   ['4165550199)', 'bracket'],
   ['+1 416)', 'bracket'],
   ['416*555)', 'other'],
+  // Round 17 (r17-04, the notes' AI). Opening hours are times on the quarter hour: a ')' after a
+  // number's dashed groups that only look like times names the bracket, as after any number.
+  ['0800-1111)', 'stray:)'],
+  ['0800-0113)', 'stray:)'],
+  ['+55 21 2234-1050)', 'stray:)'],
+  ['2234-1050)', 'stray:)'],
+  ['00 31 1012-0456)', 'stray:)'],
+  ['0800-1111 )', 'stray:)'],
+  // (Times on the quarter hour keep the note's sentence: closing their bracket would dial the hours.)
+  ['0900-1700)', 'note'],
+  ['8.30-16.30)', 'note'],
+  ['416-555-0199 0815-1645)', 'note'],
+  // A space the bracket leaves at the end, after an extension, or at the start before a '+': the field
+  // is one number without it, and the bracket closes the extension, or opens the field, so it is the
+  // number's own: the bracket's sentence, as without the space.
+  ['416-555-0199 ext. 2041 )', 'bracket'],
+  ['416-555-0199 x123 )', 'bracket'],
+  ['416-555-0199 #2041 )', 'bracket'],
+  ['+49 0151 12345678 ext 12 )', 'bracket'],
+  ['416-555-0199 ext 12 (', 'bracket'],
+  ['( +44 20 7946 0958', 'bracket'],
 ];
 const messageFor = kind => (kind.startsWith('note') ? noteMessage(/ ext/.test(kind), / keypad/.test(kind)) : kind.startsWith('hours:') ? hoursMessage(kind.slice(6))
   : kind.startsWith('blank:') ? blankMessage(kind.slice(6)) : kind.startsWith('stray:') ? strayMessage(kind.slice(6)) : MESSAGES[kind]);
@@ -1490,6 +1516,14 @@ const messageFor = kind => (kind.startsWith('note') ? noteMessage(/ ext/.test(ki
   const missing16 = r16.filter(e => !INVALID.some(row => JSON.stringify(row) === JSON.stringify(e))).map(([raw]) => JSON.stringify(raw));
   check("round 16's inputs are in the table with their sentences: brackets that do not pair up, the field one number without them, where the sentence was 'use only digits…' ('416-555-(0199', '116 123)', '911 988)') or one ')' ends one number ('416-555-0199)', '06221 12345)'), say which bracket has no partner ('the ) has no ( to go with it'); a note's bracket ('416-555-0199 (0900-1700', '988 (24', '9.00-17.00)', '416-555-0199 0900-1700)') the note's sentence, and the number's own ('(416 555-0199', '416) 555-0199') the bracket's, as before",
     missing16.length === 0, missing16.join(', '));
+  // Round 17 (r17-04 and the notes' AI1-AI3), each with its sentence.
+  const r17 = [
+    ['0800-1111)', 'stray:)'], ['0800-0113)', 'stray:)'], ['+55 21 2234-1050)', 'stray:)'], ['2234-1050)', 'stray:)'], ['00 31 1012-0456)', 'stray:)'],
+    ['416-555-0199 ext. 2041 )', 'bracket'], ['416-555-0199 x123 )', 'bracket'], ['416-555-0199 #2041 )', 'bracket'], ['+49 0151 12345678 ext 12 )', 'bracket'],
+    ['9.00-17.00)', 'note'], ['0900-1700)', 'note'], ['8.30-16.30)', 'note'], ['416-555-0199 0900-1700)', 'note'], ['416.555.0199 9.00-17.00)', 'note']];
+  const missing17 = r17.filter(e => !INVALID.some(row => JSON.stringify(row) === JSON.stringify(e))).map(([raw]) => JSON.stringify(raw));
+  check("round 17's inputs are in the table with their sentences: a ')' after a number whose dashed groups only look like times ('0800-1111)', '0800-0113)', '+55 21 2234-1050)', '00 31 1012-0456)') names the bracket ('the ) has no ( to go with it'); a ' )' after an extension ('416-555-0199 ext. 2041 )', '+49 0151 12345678 ext 12 )') the bracket's sentence, as without the space; opening hours on the quarter hour ('9.00-17.00)', '0900-1700)', '8.30-16.30)', '416-555-0199 0900-1700)') the note's, as before",
+    missing17.length === 0, missing17.join(', '));
   // (X1) The sentence never asks for the bracket's partner: doing so would invite closing a note's.
   const partner = [...new Set(INVALID.filter(([, kind]) => kind.startsWith('stray:')).map(([raw]) => phone.dialProblem(raw)))]
     .filter(t => { const rest = t.replace(/the [()] has no [()] to go with it/, ''); return /[()]/.test(rest) || /\b(?:add|close|closing)\b/i.test(rest); });
@@ -2592,5 +2626,11 @@ function issueInputs() {
     '416-555-0199)', '0412 345 678)', '+61 412 345 678)', '07700 900123)', '+44 7700 900123)', '06221 12345)', '+55-11-93456-7890)', '02-8123-4567)',
     '+55 021 3456 7890)', '1-800-273-8255,,2041)', '+353 1 234 5678 ext12)', '416-555-0199 0900-1700)', '416.555.0199 9.00-1700)', '416-555-0199 2041)',
     '416-555-0199 24)', '9.00-17.00)', '(416-555-0199', '(416-555-0199)', '416-555-0199 )', '08-1 )', '116 123 )',
+    // Round 17 (r17-04 and the notes' AI): a ')' after dashed groups that only look like times, and a space
+    // before a ')' after an extension; and the twins the reports tried (without the ')', without the space).
+    '0800-1111)', '0800-0113)', '+55 21 2234-1050)', '2234-1050)', '00 31 1012-0456)', '416-555-0199 ext. 2041 )', '416-555-0199 x123 )',
+    '416-555-0199 #2041 )', '+49 0151 12345678 ext 12 )', '0800-1111', '0800-0113', '+55 21 2234-1050', '00 31 1012-0456', '416-555-0199 x123)',
+    '416-555-0199 #2041)', '+49 0151 12345678 ext 12)', '+49 0151 12345678 ext 12', '0900-1700)', '8.30-16.30)', '416-555-0199 0900-1700)',
+    '416.555.0199 9.00-17.00)', '416-555-0199 9-5)', '416-555-0199 9-17)', '416-555-0199 ext 12 (', '( +44 20 7946 0958', '0800-1111 )',
   ];
 }

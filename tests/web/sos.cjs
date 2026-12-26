@@ -1347,6 +1347,20 @@ const sosStep = page => page.evaluate(() => {
     ['416-555-0199 0900-1700)', null, noteSay(), null, [1]],
     ['9.00-17.00)', null, noteSay(), null, [1]],
     ['416) 555-0199', null, DIAL_SAYS.bracket, null, [1]],
+    // Round 17: opening hours are times on the quarter hour, so a ')' after a number's dashed groups that
+    // only look like times names the bracket too; a space before a ')' after an extension changes nothing
+    // (the bracket's sentence, as without it). Hours on the quarter hour keep the note's sentence.
+    ['0800-1111)', null, straySay(')'), '0800-1111'],
+    ['0800-0113)', null, straySay(')'), null, [1]],
+    ['+55 21 2234-1050)', null, straySay(')'), null, [1]],
+    ['2234-1050)', null, straySay(')'), null, [1]],
+    ['00 31 1012-0456)', null, straySay(')'), null, [1]],
+    ['416-555-0199 ext. 2041 )', null, DIAL_SAYS.bracket, '416-555-0199 ext. 2041'],
+    ['416-555-0199 x123 )', null, DIAL_SAYS.bracket, null, [1]],
+    ['416-555-0199 #2041 )', null, DIAL_SAYS.bracket, null, [1]],
+    ['+49 0151 12345678 ext 12 )', null, DIAL_SAYS.bracket, null, [1]],
+    ['0900-1700)', null, noteSay(), null, [1]],
+    ['8.30-16.30)', null, noteSay(), null, [1]],
     ['(00) 49 6221/12345', 'tel:0049622112345', 'Will dial: (00) 49 6221/12345'],
     ['(00-351) 912/345 678', 'tel:00351912345678', 'Will dial: (00-351) 912/345 678'],
     ['0470/12.34.56', 'tel:0470123456', 'Will dial: 0470/12.34.56'],
@@ -1490,7 +1504,7 @@ const sosStep = page => page.evaluate(() => {
         dial: document.querySelector('#contact-dial')?.textContent.trim() ?? null, warn: document.querySelector('#contact-warn')?.textContent ?? null,
         buttons: [...document.querySelector('[aria-label="Phone number"]').closest('.card').querySelectorAll('button')].map(b => b.textContent),
         describedBy: document.querySelector('[aria-label="Phone number"]').getAttribute('aria-describedby'),
-        name: document.querySelector('input[aria-label="Name"]').value,
+        name: document.querySelector('[aria-label="Name"]').value,
       })));
     }
     const want = [
@@ -1599,6 +1613,88 @@ const sosStep = page => page.evaluate(() => {
     await page.close();
   }
 
+  // ── Round 17 (r17-05, the notes' AJ1): what the contact card says of the number reaches a screen
+  // reader. One unseen status node (role status, aria-atomic) in the card, there from the start and the
+  // same node throughout, says nothing as Settings opens; it is written as the warning shows, when the
+  // typing stops for a second or the field is left, never at a key: the warning sentence, 'Will dial: …'
+  // once the number can be called, nothing for an empty field; and only when it says something new.
+  // At 360x640 at 100% and 200% text.
+  for (const k of [1, 2]) {
+    const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Sam', contactPhone: '416-555-0199' } });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+    await zoom(page, k);
+    const field = page.getByRole('textbox', { name: 'Phone number' });
+    await field.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    // Every write to the status, with the time, the field's value and the visible warning then.
+    const first = await page.evaluate(() => {
+      const card = document.querySelector('[aria-label="Phone number"]').closest('.card');
+      const all = card.querySelectorAll('[role="status"]'), st = all[0];
+      window.__status = { node: st, writes: [], t0: performance.now(), lastKey: 0 };
+      document.querySelector('[aria-label="Phone number"]').addEventListener('input', () => { window.__status.lastKey = Math.round(performance.now() - window.__status.t0); });
+      if (st) new MutationObserver(() => window.__status.writes.push({ at: Math.round(performance.now() - window.__status.t0), text: st.textContent,
+        value: document.querySelector('[aria-label="Phone number"]').value, warn: document.querySelector('#contact-warn')?.textContent ?? null,
+        dial: document.querySelector('#contact-dial')?.textContent.trim() ?? null })).observe(st, { childList: true, characterData: true, subtree: true });
+      const r = st ? st.getBoundingClientRect() : null;
+      return { count: all.length, atomic: st && st.getAttribute('aria-atomic'), text: st ? st.textContent : null, hidden: !!r && r.width <= 1 && r.height <= 1 };
+    });
+    const writes = () => page.evaluate(() => window.__status.writes.splice(0));
+    const now = () => page.evaluate(() => window.__status.node.textContent);
+    const wrong = [];
+    if (first.count !== 1 || first.atomic !== 'true' || first.text !== '' || !first.hidden) wrong.push(`as Settings opens: ${JSON.stringify(first)}`);
+    const clear = async () => {
+      await field.click();
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.press('Backspace');
+      await page.waitForTimeout(1300);
+    };
+    // Typed a key at a time (every 150ms): nothing written on the way; a second after the last key,
+    // the warning, written as it shows.
+    // (Emptied first: nothing to say, as at the start, so nothing is written.)
+    await clear();
+    let w = await writes();
+    if (w.length) wrong.push(`clearing the field: ${JSON.stringify(w)}`);
+    await page.keyboard.type('416-555-0199 mobile', { delay: 150 });
+    const typedAt = await page.evaluate(() => window.__status.lastKey);
+    const during = await writes();
+    if (during.length) wrong.push(`while '416-555-0199 mobile' was typed: ${JSON.stringify(during)}`);
+    await page.waitForTimeout(1300);
+    w = await writes();
+    if (w.length !== 1 || w[0].text !== noteSay() || w[0].warn !== noteSay() || w[0].at - typedAt < 950) wrong.push(`a second after '416-555-0199 mobile': ${JSON.stringify(w)} (the last key at ${typedAt})`);
+    // Mended, by taking ' mobile' away a key at a time: nothing at the keys; 'Will dial' after the pause.
+    for (let i = 0; i < 7; i++) {
+      await page.keyboard.press('Backspace');
+      await page.waitForTimeout(120);
+    }
+    const mid = await writes();
+    if (mid.length) wrong.push(`while ' mobile' was taken away: ${JSON.stringify(mid)}`);
+    await page.waitForTimeout(1300);
+    w = await writes();
+    if (w.length !== 1 || w[0].text !== 'Will dial: 416-555-0199' || w[0].dial !== 'Will dial: 416-555-0199') wrong.push(`a second after '416-555-0199': ${JSON.stringify(w)}`);
+    // A key typed and taken away again: the same thing to say, so nothing is written.
+    await page.keyboard.type('5', { delay: 0 });
+    await page.keyboard.press('Backspace');
+    await page.waitForTimeout(1300);
+    w = await writes();
+    if (w.length) wrong.push(`a key typed and taken away: ${JSON.stringify(w)}`);
+    // Left before the pause: written at once.
+    await page.keyboard.type(' (24', { delay: 100 });
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(150);
+    w = await writes();
+    if (w.length !== 1 || w[0].text !== noteSay() || w[0].warn !== noteSay()) wrong.push(`' (24' typed, then Tab at once: ${JSON.stringify(w)}`);
+    // Emptied: nothing to say.
+    await clear();
+    w = await writes();
+    if (w.length !== 1 || w[0].text !== '') wrong.push(`the field emptied: ${JSON.stringify(w)}`);
+    const same = await page.evaluate(() => window.__status.node.isConnected && document.querySelector('[aria-label="Phone number"]').closest('.card').querySelector('[role="status"]') === window.__status.node);
+    if (!same || (await now()) !== '') wrong.push(`the status node was replaced, or not empty at the end (${await now()})`);
+    check(`Settings at ${k * 100}% (r17-05): one unseen status node in the contact card, there from the start, says nothing as Settings opens or at any key; a second after '416-555-0199 mobile' is typed it says the warning as the warning shows, 'Will dial: 416-555-0199' a second after it is mended, nothing new for a key typed and taken away, the warning at once when the field is left, and nothing once it is empty`,
+      wrong.length === 0, wrong.join(' | '));
+    await page.close();
+  }
+
   // ── Round 14: the phone field shows all of what it holds, 1.15's saved notes too: a field that grows
   // a line at a time (no part of the value scrolled out of sight sideways or below), still asking for
   // the phone keypad, at 320, 360 and 412 wide and 100%, 130% and 200% text, in Android's fonts; the
@@ -1608,8 +1704,11 @@ const sosStep = page => page.evaluate(() => {
     const AF = require('./android-fonts.cjs');
     const VALUES = ['+44 20 7946 0958 (mobile, evenings)', '1-800-273-TALK ask for Dr Montgomery-Fitzgerald', '416 555 0199 mobile', '416-555-0199 ramal 2041',
       '+1 (416) 555-0199 ext. 2041', '0011442079460958123,,20412041 Mum', 'Mum 416-555-0199, Dad 416-555-0200', '13 11 14 Lifeline (24/7, 365 days)', '06 12 34 56 78 Maman (soir)'];
-    const wrong = [];
-    let n = 0;
+    const wrong = [], names = [];
+    let n = 0, nn = 0;
+    // (Round 17, r17-05 and the notes' AJ2: the Name field, where the warning sends notes, shows all it
+    // holds too, a line taller for each line it wraps onto; a short name as high as before, 44px at 100%.)
+    const NAMES = ['Sam (mobile, evenings) ask for Dr Montgomery', 'Alexandra Montgomery-Fitzgerald'];
     for (const [w, h] of [[320, 640], [360, 640], [412, 915]]) for (const text of [1, 1.3, 2]) {
       const where = `${w}x${h} ${text * 100}%`;
       const c = await C.openScene(browser, { id: 'f', w, h, text }, { seed: { storage: { 'ac-settings': { ...C.PHONE, contactName: 'Sam', contactPhone: VALUES[0] } } } });
@@ -1623,7 +1722,7 @@ const sosStep = page => page.evaluate(() => {
         await page.waitForTimeout(300);
         const field = page.getByRole('textbox', { name: 'Phone number' });
         const measure = () => page.evaluate(() => {
-          const f = document.querySelector('[aria-label="Phone number"]'), name = document.querySelector('input[aria-label="Name"]');
+          const f = document.querySelector('[aria-label="Phone number"]'), name = document.querySelector('[aria-label="Name"]');
           const card = f.closest('.card').getBoundingClientRect(), r = f.getBoundingClientRect();
           return { tag: f.tagName, inputMode: f.inputMode, autocomplete: f.getAttribute('autocomplete'), enterKeyHint: f.enterKeyHint, maxLength: f.maxLength, value: f.value,
             sideways: f.scrollWidth - f.clientWidth, below: f.scrollHeight - f.clientHeight, h: Math.round(r.height * 10) / 10, nameH: Math.round(name.getBoundingClientRect().height * 10) / 10,
@@ -1645,6 +1744,25 @@ const sosStep = page => page.evaluate(() => {
         await page.waitForTimeout(100);
         const empty = await measure();
         if (Math.abs(empty.h - empty.nameH) > 0.5 || (text === 1 && Math.round(empty.h) !== 44)) wrong.push(`${where} empty: ${JSON.stringify(empty)}`);
+        const name = page.getByRole('textbox', { name: 'Name', exact: true });
+        for (const v of [...NAMES, 'Mum']) {
+          await name.fill(v);
+          await page.keyboard.press('Tab');
+          await page.waitForTimeout(100);
+          const m = await page.evaluate(() => {
+            const f = document.querySelector('[aria-label="Name"]'), card = f.closest('.card').getBoundingClientRect(), r = f.getBoundingClientRect();
+            return { tag: f.tagName, value: f.value, maxLength: f.maxLength, enterKeyHint: f.enterKeyHint, placeholder: f.placeholder,
+              sideways: f.scrollWidth - f.clientWidth, below: f.scrollHeight - f.clientHeight, h: Math.round(r.height * 10) / 10,
+              inCard: r.left >= card.left - 0.5 && r.right <= card.right + 0.5, pageWider: document.documentElement.scrollWidth - innerWidth };
+          });
+          nn++;
+          if (m.tag !== 'TEXTAREA' || m.value !== v || m.maxLength !== 60 || m.enterKeyHint !== 'next' || m.placeholder !== 'Name' || m.sideways > 0 || m.below > 1
+            || !m.inCard || m.pageWider > 0 || (v === 'Mum' && (Math.abs(m.h - empty.h) > 0.5 || (text === 1 && Math.round(m.h) !== 44)))) names.push(`${where} '${v}': ${JSON.stringify(m)}`);
+          if (w === 360 && text === 2 && v === NAMES[0]) {
+            await name.scrollIntoViewIfNeeded();
+            await page.screenshot({ path: `${OUT}/s07-settings-name-whole-360-200.png` });
+          }
+        }
         if (w === 360 && text === 2) {
           await field.fill(VALUES[0]);
           await page.keyboard.press('Tab');
@@ -1659,6 +1777,29 @@ const sosStep = page => page.evaluate(() => {
     }
     check(`Settings' phone field shows all it holds (${n} values: 1.15's saved notes such as '+44 20 7946 0958 (mobile, evenings)', '1-800-273-TALK ask for Dr Montgomery-Fitzgerald', '416-555-0199 ramal 2041'; at 320, 360 and 412 wide, 100%, 130% and 200% text, Android's fonts): it grows a line at a time, nothing scrolled out of sight sideways or below, inside its card; it still asks for the phone keypad (inputmode tel, autocomplete tel, Enter 'done', 48 characters at most); empty, it is as high as the Name field, 44px at 100%`,
       n === 81 && wrong.length === 0, wrong.join(' | '));
+    check(`Settings' Name field shows all it holds (r17-05: ${nn} values, '${NAMES.join("' and '")}' and 'Mum', at 320, 360 and 412 wide, 100%, 130% and 200% text, Android's fonts): a field that grows a line at a time, nothing out of sight sideways or below, inside its card, 60 characters at most, Enter 'next'; 'Mum' as high as the empty phone field, 44px at 100%`,
+      nn === 27 && names.length === 0, names.join(' | '));
+  }
+
+  // ── Round 17 (AJ2): Enter in the Name field goes on to the phone number; a line break pasted into it is
+  // a space; the name is kept as typed.
+  {
+    const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: '', contactPhone: '416-555-0199' } });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.exercise-title', { hasText: 'Settings' }).waitFor();
+    const name = page.getByRole('textbox', { name: 'Name', exact: true });
+    await name.scrollIntoViewIfNeeded();
+    await name.click();
+    await page.keyboard.insertText('Sam\nmobile');
+    await page.waitForTimeout(100);
+    const pasted = await name.inputValue();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    const after = await page.evaluate(() => ({ focused: document.activeElement.getAttribute('aria-label'), name: document.querySelector('[aria-label="Name"]').value,
+      saved: JSON.parse(localStorage.getItem('ac-settings')).contactName }));
+    check("Settings: a line break pasted into the Name field is a space ('Sam mobile'), Enter goes on to the phone number with no line break added, and the name is saved as typed",
+      pasted === 'Sam mobile' && after.focused === 'Phone number' && after.name === 'Sam mobile' && after.saved === 'Sam mobile', JSON.stringify({ pasted, after }));
+    await page.close();
   }
 
   // ── Typing in Settings with the keyboard up. The stand-in for the keyboard: the field tapped (a real

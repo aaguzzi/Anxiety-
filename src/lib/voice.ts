@@ -7,6 +7,8 @@ import { spokenText } from './pronunciation';
 type NeuralModel = 'piper' | 'kokoro' | 'supertonic';
 
 export type InstalledModels = Record<NeuralModel, boolean>;
+/** The models installed, and the phone's memory in MB (null where it is not known). */
+export type VoiceDevice = InstalledModels & { ramMb: number | null };
 
 /** Everything the phone needs to know about how a line should sound. */
 interface VoiceSpec {
@@ -115,7 +117,8 @@ export function voiceOption(id: string): VoiceOption {
 // Seconds of work per second of speech. About half of a meditation is silence, so a device a little
 // slower than real time still keeps ahead once the first lines are ready.
 const MAX_RTF = 1.2;
-const MIN_RAM_MB = 2500;
+/** Less memory than this (MB), and Automatic uses the phone voice. */
+export const MIN_RAM_MB = 2500;
 
 export interface SessionState {
   status: 'preparing' | 'playing' | 'paused' | 'done' | 'error' | 'stopped' | 'none';
@@ -352,13 +355,14 @@ function systemEngine(speed: number): VoiceEngine {
   };
 }
 
-/** Which natural-voice models are installed in this build of the app. */
-export async function installedModels(): Promise<InstalledModels> {
-  const none = { piper: false, kokoro: false, supertonic: false };
+/** Which natural-voice models are installed in this build of the app, and the phone's memory in MB
+    (null where it is not known), which decides with them what Automatic can use. */
+export async function installedModels(): Promise<VoiceDevice> {
+  const none = { piper: false, kokoro: false, supertonic: false, ramMb: null };
   if (!Capacitor.isNativePlatform()) return none;
   try {
-    const { piper, kokoro, supertonic } = await NeuralVoice.info();
-    return { piper: !!piper, kokoro: !!kokoro, supertonic: !!supertonic };
+    const { piper, kokoro, supertonic, ramMb } = await NeuralVoice.info();
+    return { piper: !!piper, kokoro: !!kokoro, supertonic: !!supertonic, ramMb: typeof ramMb === 'number' && ramMb > 0 ? ramMb : null };
   } catch {
     return none;
   }

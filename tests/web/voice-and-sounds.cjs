@@ -502,6 +502,235 @@ const SCRIPT = 'TITLE: Evening Unwind\n' + Array.from({ length: 8 }, (_, i) => `
       failChecks === 2 && failing.length === 0, failing.join(' | '));
   }
 
+  // ── Round 17 (r17-06, the notes' AK). Voice & sounds, in Android's fonts:
+  //  - AK1: a screen reader is told which voice Automatic uses, in the one status node, once the sample
+  //    is over (never while it is prepared or plays, so TalkBack does not talk over the voice): after
+  //    Automatic is picked, or tries the device for the first time; not after a slider's replay; gone
+  //    when another voice is picked. Automatic's row is described by the line under the voices.
+  //  - AK2: the room the line under the voices keeps is the tallest of what it can say on this phone
+  //    (from NeuralVoice.info(): with 8000MB, the untried sentence and Ruth, Jenny and the phone voice;
+  //    with 2000MB, the low-memory sentence and the phone voice; with Ruth's model missing, no Ruth; with
+  //    the memory unknown, everything), at 320x640, 360x640 and 412x915 at 200% and 360x640 at 100%.
+  //  - AK3: the playing voice's round Stop never touches the letters of the voice's description: at
+  //    320x640, 320x568 and 360x640, 85%, 90% and 100% text, every row with its sample held, at 3x
+  //    pixels, the dot's ink (a shot with the description's letters transparent) shares no pixel and no
+  //    pixel's side or corner with the letters' ink (a shot with the dot hidden); the dot at most 26px,
+  //    its Stop 44px square, centred on the name's first line as before.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const UNTRIED = 'Automatic picks a voice the first time it speaks.';
+    const LOW = "This device doesn't have enough memory for the natural voices, so Automatic uses the phone voice.";
+    const uses = v => `On this device Automatic uses ${v}.`;
+    const scene = async (v, settings, info, dpr = 1) => {
+      const b = dpr === 1 ? browser : { newContext: o => browser.newContext({ ...o, deviceScaleFactor: dpr }) };
+      const c = await C.openScene(b, { id: 'v', ...v }, { seed: { storage: { 'ac-settings': { ...C.PHONE, sounds: {}, ...settings } } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c);
+      await s.load();
+      await c.page.evaluate(() => document.fonts.ready);
+      // (What NeuralVoice.info() says from now on: Voice & sounds asks as it opens.)
+      if (info) await c.page.evaluate(i => { window.__phone.config.info = i; }, info);
+      return { c, s, page: c.page };
+    };
+    const openFrom = async ({ s, page }, way) => {
+      if (way === 'Settings') {
+        await s.tap(page.getByRole('button', { name: 'Settings', exact: true }));
+        await page.locator('#open-voice').waitFor();
+        await page.locator('#open-voice').evaluate(e => e.scrollIntoView({ block: 'center' }));
+        await page.waitForTimeout(200);
+        await s.tap(page.locator('#open-voice'));
+      } else {
+        await s.tab('Meditate');
+        await s.tap(page.locator('.voice-card'));
+      }
+      await page.locator('.voice-panel').waitFor();
+      await page.waitForTimeout(700);
+    };
+
+    // AK1.
+    const said = [];
+    let runs = 0;
+    for (const text of [1, 2]) for (const way of ['Meditate', 'Settings']) {
+      const where = `360x640 ${text * 100}% from ${way}`;
+      // From the Meditate card Ruth is chosen (the device tried); from Settings, Automatic, not yet tried.
+      const sc = await scene({ w: 360, h: 640, text }, way === 'Settings' ? { voiceChoice: 'auto', voiceBench: null } : {});
+      const { page, s, c } = sc;
+      try {
+        await openFrom(sc, way);
+        await s.phone(() => { window.__phone.config.playLineMs = 1500; window.__phone.config.prepareLineMs = 400; });
+        // Every write to the status: its text, and whether a sample was under way then.
+        await page.evaluate(() => {
+          const st = document.querySelector('.voice-panel [role="status"]');
+          window.__st = { node: st, log: [] };
+          new MutationObserver(() => window.__st.log.push({ text: st.textContent, busy: !!document.querySelector('.voice-panel .voice-listen') }))
+            .observe(st, { childList: true, characterData: true, subtree: true });
+        });
+        const log = () => page.evaluate(() => window.__st.log.splice(0));
+        const state = () => page.evaluate(() => {
+          const p = document.querySelector('.voice-panel');
+          const auto = [...p.querySelectorAll('.voice-row')].find(r => r.querySelector('.voice-name').textContent === 'Automatic').querySelector('.voice-pick');
+          const id = auto.getAttribute('aria-describedby'), line = id && document.getElementById(id);
+          return { status: window.__st.node.textContent, same: p.querySelector('[role="status"]') === window.__st.node, busy: !!p.querySelector('.voice-listen'),
+            described: id, line: line ? line.textContent : null, others: [...p.querySelectorAll('.voice-pick[aria-describedby]')].length };
+        });
+        const settle = async () => {
+          for (let i = 0; i < 20 && !(await state()).busy; i++) await page.waitForTimeout(50);
+          for (let i = 0; i < 100 && (await state()).busy; i++) await page.waitForTimeout(100);
+          await page.waitForTimeout(300);
+        };
+        const pick = async name => {
+          await page.locator('.voice-panel .voice-row').filter({ has: page.locator('.voice-name', { hasText: new RegExp(`^${name}$`) }) }).locator('.voice-pick')
+            .evaluate(e => { e.scrollIntoView({ block: 'center' }); e.click(); });
+        };
+        const release = async id => {
+          const input = page.locator(`#${id}`);
+          await input.evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await input.fill(await input.evaluate(e => String(Math.min(Number(e.max), Number(e.value) + Number(e.step)))));
+          await input.dispatchEvent('pointerup');
+        };
+        // (Writes while a sample is under way may only be 'Preparing the sample…' or nothing.)
+        const overVoice = l => l.filter(x => x.busy && x.text !== '' && x.text !== 'Preparing the sample…');
+        let l, m;
+        if (way === 'Settings') {
+          // The first sample with Automatic tries the device: said once it is over.
+          await release('voice-softness');
+          await settle();
+          l = await log(); m = await state();
+          if (overVoice(l).length || m.status !== uses('Ruth') || m.line !== uses('Ruth')) said.push(`${where}, Softness let go of (the first try): ${JSON.stringify({ l, m })}`);
+        } else {
+          await pick('Automatic');
+          await settle();
+          l = await log(); m = await state();
+          if (overVoice(l).length || m.status !== uses('Ruth') || m.line !== uses('Ruth')) said.push(`${where}, Automatic picked: ${JSON.stringify({ l, m })}`);
+        }
+        if (!m.described || m.line !== m.status || m.others !== 1) said.push(`${where}: Automatic's row is described by ${m.described} ('${m.line}'), ${m.others} rows described`);
+        // A slider's replay says nothing new, and takes what was said away.
+        await release('voice-speed');
+        await settle();
+        l = await log(); m = await state();
+        if (overVoice(l).length || m.status !== '' || l.some(x => x.text === uses('Ruth'))) said.push(`${where}, Speaking speed let go of: ${JSON.stringify({ l, m })}`);
+        // Automatic picked again and its sample stopped: said once it stops.
+        await pick('Automatic');
+        await page.waitForTimeout(700);
+        const playing = await state();
+        await page.locator('.voice-panel .voice-listen').evaluate(e => e.click());
+        await page.waitForTimeout(300);
+        l = await log(); m = await state();
+        if (!playing.busy || overVoice(l).length || m.status !== uses('Ruth')) said.push(`${where}, Automatic picked, then its Stop: ${JSON.stringify({ playing, l, m })}`);
+        // Another voice picked: gone.
+        await pick('Ruth');
+        await settle();
+        l = await log(); m = await state();
+        if (m.status !== '' || l.some(x => x.text === uses('Ruth')) || m.described !== null) said.push(`${where}, Ruth picked: ${JSON.stringify({ l, m })}`);
+        if (!m.same) said.push(`${where}: the status node was replaced`);
+        if (c.errors.length) said.push(`${where}: page errors ${c.errors.join('; ')}`);
+        runs++;
+      } catch (e) {
+        said.push(`${where}: ${e.message.split('\n')[0]}`);
+      }
+      await c.context.close();
+    }
+    check(`Voice & sounds (r17-06): which voice Automatic uses is said in the one status node once the sample is over, never over it ('Preparing the sample…' or nothing while it plays): after Automatic is picked, after its first try of the device (from Settings), and when its sample is stopped; not after a slider's replay, and gone when Ruth is picked; Automatic's row is described by the line under the voices (360x640 100% and 200%, from the Meditate card and Settings)`,
+      runs === 4 && said.length === 0, said.slice(0, 6).join(' | '));
+
+    // AK2.
+    const room = [];
+    let rooms = 0;
+    const CASES = [
+      [{}, [UNTRIED, uses('Ruth'), uses('Jenny'), uses('Phone voice')], '8000MB, every model'],
+      [{ ramMb: 2000 }, [UNTRIED, LOW, uses('Phone voice')], '2000MB'],
+      [{ supertonic: false }, [UNTRIED, uses('Jenny'), uses('Phone voice')], "8000MB, no Ruth's model"],
+      [{ ramMb: null }, [UNTRIED, LOW, uses('Ruth'), uses('Jenny'), uses('Phone voice')], 'memory unknown'],
+    ];
+    for (const [w, h, text] of [[320, 640, 2], [360, 640, 2], [412, 915, 2], [360, 640, 1]]) for (const [info, can, what] of CASES) {
+      const where = `${w}x${h} ${text * 100}%, ${what}`;
+      const sc = await scene({ w, h, text }, { voiceChoice: 'auto', voiceBench: null }, info);
+      const { page, c } = sc;
+      try {
+        await openFrom(sc, 'Meditate');
+        const m = await page.evaluate(() => {
+          const p = document.querySelector('.voice-panel .steady-words');
+          const spans = [...p.querySelectorAll('.steady-words-room')];
+          // Each sentence's own height, in its place (laid from the top, not stretched to the room).
+          const heights = spans.map(x => { x.style.alignSelf = 'start'; const hh = x.getBoundingClientRect().height; x.style.alignSelf = ''; return hh; });
+          return { room: p.getBoundingClientRect().height, texts: spans.map(x => x.textContent), heights, now: p.querySelector('.steady-words-now').textContent };
+        });
+        rooms++;
+        const tallest = Math.max(...m.heights);
+        const sameSet = m.texts.length === can.length && can.every(t => m.texts.includes(t));
+        if (!sameSet || Math.abs(m.room - tallest) > 0.5 || m.now !== UNTRIED) room.push(`${where}: room ${m.room.toFixed(1)} for ${JSON.stringify(m.texts.map((t, i) => [t, Math.round(m.heights[i])]))}`);
+      } catch (e) {
+        room.push(`${where}: ${e.message.split('\n')[0]}`);
+      }
+      await c.context.close();
+    }
+    check(`Voice & sounds (r17-06): before Automatic has tried the device, the line under the voices keeps the room of the tallest of what it can say on this phone, no more: with 8000MB the untried sentence and Ruth, Jenny and the phone voice; with 2000MB the low-memory sentence and the phone voice; without Ruth's model no Ruth; everything where the memory is not known (320x640, 360x640 and 412x915 at 200%, 360x640 at 100%)`,
+      rooms === 16 && room.length === 0, room.slice(0, 6).join(' | '));
+
+    // AK3.
+    const touching = [];
+    let rows = 0;
+    for (const [w, h, text] of [[320, 640, 0.85], [320, 640, 0.9], [320, 640, 1], [320, 568, 0.85], [320, 568, 0.9], [360, 640, 0.85], [360, 640, 0.9], [360, 640, 1]]) {
+      const where = `${w}x${h} ${Math.round(text * 100)}%`;
+      const DPR = 3;
+      const sc = await scene({ w, h, text }, {}, null, DPR);
+      const { page, s, c } = sc;
+      try {
+        await openFrom(sc, 'Meditate');
+        for (const name of ['NeuralVoice.prepare', 'NeuralVoice.play', 'TextToSpeech.speak', 'NeuralVoice.benchmark']) await s.hold(name);
+        const n = await page.locator('.voice-panel .voice-row').count();
+        for (let k = 0; k < n; k++) {
+          const row = page.locator('.voice-panel .voice-row').nth(k);
+          await row.evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await row.locator('.voice-pick').evaluate(e => e.click());
+          await page.waitForTimeout(200);
+          const g = await row.evaluate(r => {
+            const d = r.querySelector('.voice-listen-dot'), b = r.querySelector('.voice-listen');
+            if (!d) return null;
+            const rr = r.getBoundingClientRect(), dd = d.getBoundingClientRect(), bb = b.getBoundingClientRect();
+            // (Placed as before round 17: in the row's padding box, inside its border, its middle at the
+            // middle of the name's first line, 10px + 0.6em of its own size down.)
+            const fs = parseFloat(getComputedStyle(b).fontSize), cs = getComputedStyle(r);
+            const top = rr.top + parseFloat(cs.borderTopWidth), right = rr.right - parseFloat(cs.borderRightWidth);
+            return { name: r.querySelector('.voice-name').textContent, clip: { x: rr.left, y: rr.top, width: rr.width, height: rr.height },
+              dot: dd.width, round: Math.abs(dd.width - dd.height) < 0.1, stop: [bb.width, bb.height], right: Math.round((right - bb.right) * 100) / 100,
+              centred: Math.abs((bb.top + bb.bottom) / 2 - (dd.top + dd.bottom) / 2) < 0.6, at: Math.round((bb.top - top - (10 + 0.6 * fs - 22)) * 100) / 100 };
+          });
+          if (!g) { touching.push(`${where}, row ${k}: no Stop while its sample is held`); continue; }
+          const shot = async (dot, letters) => {
+            await row.evaluate((r, [dot, letters]) => { r.querySelector('.voice-listen-dot').style.visibility = dot ? '' : 'hidden'; r.querySelector('.voice-detail').style.color = letters ? '' : 'transparent'; }, [dot, letters]);
+            return (await page.screenshot({ clip: g.clip })).toString('base64');
+          };
+          const [dotOnly, lettersOnly, neither] = [await shot(true, false), await shot(false, true), await shot(false, false)];
+          await row.evaluate(r => { r.querySelector('.voice-listen-dot').style.visibility = ''; r.querySelector('.voice-detail').style.color = ''; });
+          const touch = await page.evaluate(async ([a, b, z]) => {
+            const read = async b64 => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height; const x = cv.getContext('2d'); x.drawImage(img, 0, 0); return { d: x.getImageData(0, 0, img.width, img.height).data, W: img.width, H: img.height }; };
+            const A = await read(a), B = await read(b), Z = await read(z), { W, H } = Z;
+            const ink = (P, i) => Math.abs(P.d[i] - Z.d[i]) + Math.abs(P.d[i + 1] - Z.d[i + 1]) + Math.abs(P.d[i + 2] - Z.d[i + 2]) > 40;
+            const letters = new Uint8Array(W * H);
+            for (let p = 0; p < W * H; p++) if (ink(B, p * 4)) letters[p] = 1;
+            let n = 0;
+            for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+              if (!ink(A, (y * W + x) * 4)) continue;
+              for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < H && xx >= 0 && xx < W && letters[yy * W + xx]) n++; }
+            }
+            return n;
+          }, [dotOnly, lettersOnly, neither]);
+          rows++;
+          if (touch || g.dot > 26.01 || !g.round || Math.abs(g.stop[0] - 44) > 0.1 || Math.abs(g.stop[1] - 44) > 0.1 || Math.abs(g.right) > 0.6 || !g.centred || Math.abs(g.at) > 0.6) {
+            touching.push(`${where}, ${g.name}: ${touch} pixels touching, ${JSON.stringify({ ...g, clip: undefined })}`);
+          }
+        }
+      } catch (e) {
+        touching.push(`${where}: ${e.message.split('\n')[0]}`);
+      }
+      await c.context.close();
+    }
+    check(`Voice & sounds (r17-06): the playing voice's round Stop never touches its description's letters (every voice's sample held, 320x640, 320x568 and 360x640 at 85%, 90% and 100%, Android's fonts, at 3x pixels: no pixel of the dot on or beside one of the letters'); the dot at most 26px, its Stop 44px square at the row's right end, centred on the name's first line (${rows} rows)`,
+      rows >= 100 && touching.length === 0, touching.slice(0, 6).join(' | '));
+  }
+
   check('no page errors', errors.length === 0, errors.join('; '));
   console.log(results.join('\n'));
   await browser.close();

@@ -3671,9 +3671,12 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+/* 26px round from 100% text up; below that, smaller with the text (1.75em of the 15px it is set in:
+   22px at 85%), so its bottom stays clear of the tops of the detail's letters, which run on under it.
+   Its Stop stays 44px, in the same place. */
 .voice-listen-dot {
-  width: 26px;
-  height: 26px;
+  width: min(26px, 1.75em);
+  height: min(26px, 1.75em);
   display: flex;
   align-items: center;
   justify-content: center;

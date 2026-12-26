@@ -287,18 +287,20 @@ function ownBracket(t: string): boolean {
   return /^(?:\d?|\+ *\d{0,3}|(?:00|011)[ .-]*\d{1,3})$/.test(before) || !t.slice(at + 1).trim() || OPENS.test(t);
 }
 
-// Opening hours: from one time to another, '9.00-17.00', '0900-1700', '8.30-16.30)'; not '555-0199'.
-const TIME = String.raw`(?:(?:[01]\d|2[0-4])|(?:[01]?\d|2[0-4])\.)[0-5]\d`;
+// Opening hours: from one time to another, on the quarter hour, '9.00-17.00', '0900-1700', '8.30-16.30)';
+// not a number's groups, '555-0199', '0800-1111', '0800-0113', '2234-1050'.
+const TIME = String.raw`(?:(?:[01]\d|2[0-4])|(?:[01]?\d|2[0-4])\.)(?:00|15|30|45)`;
 const TIMES = new RegExp(String.raw`^${TIME}-${TIME}\)?$`);
 
 /** Why the field is not one number, the first of these that applies; for 'hours', where its group is. */
 function kind(t: string, mk: string): [Problem, number, number] {
   // Brackets that do not pair up, the field one number without them and the bracket the number's:
   // '(416 555-0199', '416) 555-0199'.
-  if (brackets(t) && one(t.replace(/[()]/g, '')) && ownBracket(t)) return ['bracket', 0, 0];
-  // One ')' last and no '(', after one number, but not the number's own: '416-555-0199)', '06221 12345)';
-  // not after opening hours, a note's ('9.00-17.00)', '416-555-0199 0900-1700)').
-  if (/^[^()]*\)$/.test(t) && one(t.slice(0, -1)) && !t.split(' ').some(g => TIMES.test(g))) return ['stray', 0, 0];
+  // (A space the bracket leaves at an end goes: '( +44 20 7946 0958', '416-555-0199 ext. 2041 )'.)
+  if (brackets(t) && one(t.replace(/[()]/g, '').trim()) && ownBracket(t)) return ['bracket', 0, 0];
+  // One ')' last and no '(', after one number, but not the number's own: '416-555-0199)', '06221 12345)',
+  // '0800-1111)'; not after opening hours, a note's ('9.00-17.00)', '416-555-0199 0900-1700)').
+  if (/^[^()]*\)$/.test(t) && one(t.slice(0, -1).trimEnd()) && !t.split(' ').some(g => TIMES.test(g))) return ['stray', 0, 0];
   // An extension's mark with no digits after it, after one number: '416-555-0199,', '416-555-0199 x';
   // the mark is its group.
   const end = blank(t, BLANK);

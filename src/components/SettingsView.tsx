@@ -98,6 +98,18 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
     window.clearTimeout(typingTimer.current);
     setTyping(false);
   };
+  // For a screen reader, what the card now says of the number (the warning, or 'Will dial: …'; nothing
+  // for an empty field), in one status node there from the start: written as the warning shows, when
+  // typing stops for TYPING_PAUSE_MS or the field is left, never at each key (TalkBack says each key
+  // as it is typed), and only when it says something new. Not as Settings opens: nothing has changed.
+  const [cardSays, setCardSays] = useState('');
+  const wasTyping = useRef(false);
+  useEffect(() => {
+    const was = wasTyping.current;
+    wasTyping.current = typing;
+    if (typing || !was) return;
+    setCardSays(!dial ? '' : dial.ok ? `Will dial: ${showDial(settings.contactPhone)}` : dialProblem(settings.contactPhone));
+  }, [typing]); // eslint-disable-line react-hooks/exhaustive-deps
   // The keyboard is up while the number is typed or pasted, and the warning comes under the field:
   // when it first shows (it did not before this change), its first line is brought into view above
   // the keyboard, by as little as that takes, the field's top kept under the top bar. Not the rest of
@@ -343,14 +355,17 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
             <div className="section-label">Trusted contact</div>
             <div className="card settings-card">
               <div className="settings-row-sub mb-4">Someone you can call from the SOS screen.</div>
-              <input
-                type="text"
+              {/* As the phone field, all of the name shows, a line taller for each line it wraps onto:
+                  the warning sends notes here. Enter goes on to the number. */}
+              <AnswerField
                 className="form-input w-full mb-4"
                 placeholder="Name"
                 aria-label="Name"
+                enterKeyHint="next"
                 maxLength={60}
                 value={settings.contactName}
-                onChange={e => { const v = e.target.value; onChange(prev => ({ ...prev, contactName: v })); }}
+                onValue={v => onChange(prev => ({ ...prev, contactName: v }))}
+                onEnter={() => phoneRef.current?.focus()}
               />
               <AnswerField
                 fieldRef={phoneRef}
@@ -375,6 +390,7 @@ export default function SettingsView({ settings, onChange, onDeleteAll, focusKey
               {/* Anything but one phone number is not dialled: say what to change, plainly (never a part
                   to delete). The person's own edit then shows in 'Will dial'. */}
               {warned && <p id="contact-warn" ref={warnRef} className="contact-warn">{dialProblem(settings.contactPhone)}</p>}
+              <p className="sr-only" role="status" aria-atomic="true">{cardSays}</p>
             </div>
           </div>
 
