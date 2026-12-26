@@ -88,10 +88,10 @@ skipped and must be resolved before the feature ships to other people.
   the promise that sensations will pass, and they add a way back when it gets too strong. Blind
   judges preferred the new wording for seven of them. The changed lines are voiced afresh on the
   phone the first time they play.
-- **Screens under an open player or panel are not inert.** With a keyboard, and probably a screen
-  reader, the tab underneath can still be operated (for example its Voice & sounds card while a
-  meditation is playing, which leaves the player unpaused). Making the covered content inert wants
-  trying with TalkBack on a device.
+- **Screens under an open player or panel are now inert** (`src/lib/layers.ts`): a keyboard or a
+  screen reader can no longer reach the tab underneath. This was checked from the browser's
+  accessibility tree, not with TalkBack on a device. Items left from the red-team checks are in
+  `docs/red-team-open-items.md`.
 
 ## Tests
 `tests/run.sh` builds the web app and runs every check: the web app in a browser, the web app against
