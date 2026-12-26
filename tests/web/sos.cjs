@@ -77,6 +77,9 @@ DIAL_SAYS.blankExt = blankSay('the ext', '416-555-0199 ext 2041');
 const noteSay = (ext = false, keypad = false) => "SOS can't call this yet: keep only the phone number here. Notes such as opening hours can go in the Name field."
   + (ext ? " If it has an extension, put a comma before the extension's digits, like 416-555-0199,2041." : '')
   + (keypad ? ' If letters are part of the number (1-800-273-TALK), type their keypad digits instead.' : '');
+// Brackets that do not pair up, not the number's own (round 16): the one with no partner named, or
+// 'its brackets', never asking for the other one.
+const straySay = which => `SOS can't call this yet: ${which === 'both' ? "its brackets don't pair up" : `the ${which} has no ${which === '(' ? ')' : '('} to go with it`}. Check the number, and put any note, such as opening hours, in the Name field.`;
 const hoursSay = g => `SOS can't call this yet: is "${g}" part of the number? If it's opening hours or a note, it can go in the Name field. If it's part of the number, write it with a space: ${g.replace(/[-.]/, ' ')}.`;
 const CANT_CALL = "Your trusted contact's number can't be called from here yet. Fix it in Settings.";
 
@@ -1275,8 +1278,9 @@ const sosStep = page => page.evaluate(() => {
   // Typing the number alone in the field then takes the warning away and 'Will dial' shows it, the
   // focus staying in the field, and Get help calls it. With no number, the tip.
   const GET_HELP_TIP = "Tip: add a trusted contact in Settings so they're one tap away here.";
-  for (const [saved, href, said, plain = null] of [
-    // [as saved, tel: link (null: not dialled), 'Will dial: …' or what Settings says, the number then typed in its place]
+  for (const [saved, href, said, plain = null, zooms = [1, 2]] of [
+    // [as saved, tel: link (null: not dialled), 'Will dial: …' or what Settings says, the number then
+    // typed in its place, the text sizes (100% and 200%, or 100% alone)]
     ['211 (United Way)', null, noteSay(), '211'],
     ['Mum (02) 9876 5432', null, noteSay(), '(02) 9876 5432'],
     ['9.00-17.00: 416 555 0199', null, noteSay(), '416 555 0199'],
@@ -1321,6 +1325,27 @@ const sosStep = page => page.evaluate(() => {
     ['416-555-0199 2041#', null, DIAL_SAYS.blankHash, '416-555-0199 #2041'],
     ['416-555-0199 2041,', null, DIAL_SAYS.blankComma, '416-555-0199,2041'],
     ['+1\u00b7416\u00b7555\u00b70199', null, DIAL_SAYS.other],
+    // Round 16: brackets that do not pair up in what is one number without them, not the number's own
+    // (a bracket inside it, or one ')' after it): the bracket with no partner named. Opening hours
+    // before a ')' keep the note's sentence, and the number's own bracket its own.
+    ['416-555-(0199', null, straySay('('), '416-555-0199'],
+    ['116 123)', null, straySay(')'), '116 123'],
+    ['416-555-0199)', null, straySay(')'), '416-555-0199'],
+    ['416 555) (0199', null, straySay('both'), null, [1]],
+    ['416 555) 0199', null, straySay(')'), null, [1]],
+    ['0412 (345 678', null, straySay('('), null, [1]],
+    ['0800 (1111', null, straySay('('), null, [1]],
+    ['13 11 14)', null, straySay(')'), null, [1]],
+    ['911 988)', null, straySay(')'), null, [1]],
+    ['988 24)', null, straySay(')'), null, [1]],
+    ['0412 345 678)', null, straySay(')'), null, [1]],
+    ['06221 12345)', null, straySay(')'), null, [1]],
+    ['+55-11-93456-7890)', null, straySay(')'), null, [1]],
+    ['02-8123-4567)', null, straySay(')'), null, [1]],
+    ['416-555-0199 2041)', null, straySay(')'), null, [1]],
+    ['416-555-0199 0900-1700)', null, noteSay(), null, [1]],
+    ['9.00-17.00)', null, noteSay(), null, [1]],
+    ['416) 555-0199', null, DIAL_SAYS.bracket, null, [1]],
     ['(00) 49 6221/12345', 'tel:0049622112345', 'Will dial: (00) 49 6221/12345'],
     ['(00-351) 912/345 678', 'tel:00351912345678', 'Will dial: (00-351) 912/345 678'],
     ['0470/12.34.56', 'tel:0470123456', 'Will dial: 0470/12.34.56'],
@@ -1336,7 +1361,7 @@ const sosStep = page => page.evaluate(() => {
     ['\uff10\uff14\uff11\uff12\u00a0345\u2011678', 'tel:0412345678', 'Will dial: 0412 345-678'],
     ['', null, ''],
   ]) {
-    for (const k of [1, 2]) {
+    for (const k of zooms) {
       const page = await open(browser, 360, 640, errors, { settings: { onboarded: true, contactName: 'Help line', contactPhone: saved } });
       await zoom(page, k);
       await page.locator('.sos-fab').click();

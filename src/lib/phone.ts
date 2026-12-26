@@ -34,11 +34,12 @@
 // extension. Anything else is not dialled, and dialProblem says in one sentence what is wrong. It
 // never names a part to delete, and nothing is put in the field's place: which digits are a note's
 // can't be told from the text, so the person edits the field, and 'Will dial' shows what it then
-// dials. While it is typed, dialUnfinished says when more typing may still make it one number ('(416',
-// '416-555-0199 ex'), and Settings waits for a pause before saying what is wrong. tests/web/dial.cjs
-// checks all of this.
+// dials. (So a bracket with no partner is never to be closed, unless it is the number's own: closing
+// a note's would dial the note.) While it is typed, dialUnfinished says when more typing may still
+// make it one number ('(416', '416-555-0199 ex'), and Settings waits for a pause before saying what
+// is wrong. tests/web/dial.cjs checks all of this.
 
-export type Problem = 'bracket' | 'blank' | 'note' | 'hours' | 'slash' | 'ext' | 'two' | 'long' | 'short' | 'other';
+export type Problem = 'bracket' | 'stray' | 'blank' | 'note' | 'hours' | 'slash' | 'ext' | 'two' | 'long' | 'short' | 'other';
 
 export type Reading =
   | {
@@ -56,7 +57,8 @@ export type Reading =
   | {
       ok: false;
       problem: Problem;
-      /** For 'hours': the group, as written ('9-5'); for 'blank', the extension's mark ('#', ',', 'ext.'). */
+      /** For 'hours': the group, as written ('9-5'); for 'blank', the extension's mark ('#', ',', 'ext.'); for
+       * 'stray', the bracket with no partner ('(' or ')'), or '' where more than one has none. */
       group: string;
       /** The letters may be the number's keypad letters ('1-800-273-TALK', '1 800 4 A CHILD'). */
       keypad: boolean;
@@ -214,6 +216,7 @@ function why(t: string, at: (a: number, b: number) => string): Why {
   const mk = t.replace(MARKS, m => '\u0001'.repeat(m.length));
   const [kindOf, a, b] = kind(t, mk);
   if (kindOf === 'slash') return { problem: kindOf, group: '', keypad: false, extension: false };
+  if (kindOf === 'stray') return stray(t);
   const { found, all } = candidates(t, mk);
   // (Marks and digits only, but a number among them: the rest is a note, '416 555 0199 (9:00)',
   // '211 (8:00-20:00)', '988 24*7'; not a mark inside the number, '416_555_0199', '*988', nor one
@@ -222,7 +225,18 @@ function why(t: string, at: (a: number, b: number) => string): Why {
   const p = bodyOf(t), sep = /\d{3}$/.test(p) && p.match(/^\+?\d+( ?[^\d\s().,;:\/+-] ?)\d/u);
   const marked = !!sep && p.split(sep[1]).every(g => /^\+?\d+$/.test(g));
   const problem = kindOf === 'other' && (found.some(f => f.digits >= 7) || found.length && !all && !marked) ? 'note' : kindOf;
+  // (Left as 'other', a field that is one number but for brackets that do not pair up, and not
+  // the number's own (kind): each piece is a number of fewer than 7 digits, '416-555-(0199', '116 123)'.)
+  if (problem === 'other' && brackets(t) && one(t.replace(/[()]/g, ''))) return stray(t);
   return { problem, group: at(a, b), keypad: kindOf === 'note' && keys(t, mk), extension: problem === 'note' && extEnd(mk, found) };
+}
+
+/** Brackets that do not pair up, named: the one with no partner, or '' where more than one has none. */
+function stray(t: string): Why {
+  const open: string[] = [], lone: string[] = [];
+  for (const c of t) if (c === '(') open.push(c); else if (c === ')' && !open.pop()) lone.push(c);
+  const all = [...lone, ...open];
+  return { problem: 'stray', group: all.length === 1 ? all[0] : '', keypad: false, extension: false };
 }
 
 /** The '/' between two digits at i of the number p, when it looks like a number's: once it is held. */
@@ -273,11 +287,18 @@ function ownBracket(t: string): boolean {
   return /^(?:\d?|\+ *\d{0,3}|(?:00|011)[ .-]*\d{1,3})$/.test(before) || !t.slice(at + 1).trim() || OPENS.test(t);
 }
 
+// Opening hours: from one time to another, '9.00-17.00', '0900-1700', '8.30-16.30)'; not '555-0199'.
+const TIME = String.raw`(?:(?:[01]\d|2[0-4])|(?:[01]?\d|2[0-4])\.)[0-5]\d`;
+const TIMES = new RegExp(String.raw`^${TIME}-${TIME}\)?$`);
+
 /** Why the field is not one number, the first of these that applies; for 'hours', where its group is. */
 function kind(t: string, mk: string): [Problem, number, number] {
   // Brackets that do not pair up, the field one number without them and the bracket the number's:
   // '(416 555-0199', '416) 555-0199'.
   if (brackets(t) && one(t.replace(/[()]/g, '')) && ownBracket(t)) return ['bracket', 0, 0];
+  // One ')' last and no '(', after one number, but not the number's own: '416-555-0199)', '06221 12345)';
+  // not after opening hours, a note's ('9.00-17.00)', '416-555-0199 0900-1700)').
+  if (/^[^()]*\)$/.test(t) && one(t.slice(0, -1)) && !t.split(' ').some(g => TIMES.test(g))) return ['stray', 0, 0];
   // An extension's mark with no digits after it, after one number: '416-555-0199,', '416-555-0199 x';
   // the mark is its group.
   const end = blank(t, BLANK);
@@ -440,6 +461,10 @@ export function dialProblem(raw: string): string {
   switch (r.problem) {
     case 'bracket':
       return "SOS can't call this yet: a bracket is missing or extra. Check the ( and ) in the number.";
+    case 'stray':
+      // (Never 'add the other one': that would invite closing a note's bracket, which dials the note.)
+      return `SOS can't call this yet: ${r.group ? `the ${r.group} has no ${r.group === '(' ? ')' : '('} to go with it` : "its brackets don't pair up"}.`
+        + ' Check the number, and put any note, such as opening hours, in the Name field.';
     case 'blank': {
       // (Named as it is written, and the example with it: the phone keypad has ',' and '#'.)
       const [mark, like] = /ext/i.test(r.group) ? ['the ext', '416-555-0199 ext 2041'] : /x/i.test(r.group) ? ['the x', '416-555-0199 x2041']

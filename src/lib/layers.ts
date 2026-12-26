@@ -15,8 +15,11 @@ import { RefObject, useEffect, useLayoutEffect, useRef } from 'react';
  *   it already has focus (Settings back from Voice & sounds, on 'Open Voice & sounds');
  * - a layer closing: back to the control that opened it (the SOS pill, an exercise's card, a
  *   meditation's play button, 'Open Voice & sounds', Settings' button), found again if it was drawn
- *   anew (the SOS pill); where it is gone, to the title of what is now on top, or the tab's first
- *   words;
+ *   anew (the SOS pill), also where focus is on the SOS pill only because SOS closed over the layer;
+ *   where it is gone, to the title of what is now on top, or the tab's first words. A layer that took
+ *   another's place (Voice & sounds opened from Settings, SOS from Welcome's pill) gives that one back
+ *   as it closes: drawn again, it keeps who opened it first, and focus goes back as at a close;
+ *   nothing else is kept of a layer once it has gone;
  * - inside the layer on top, where what had focus goes or can no longer have it (it is taken away,
  *   disabled or hidden) and focus would fall to the page: to what took its place. In its own bar
  *   ([data-focus-group]: Begin to Pause, Stop to Begin), the first control there; else an end
@@ -25,9 +28,12 @@ import { RefObject, useEffect, useLayoutEffect, useRef } from 'react';
  *   ([data-step-start]: its title); else the first words of what came in its place ('Notice it' to
  *   the thought as a thought); else the layer's title.
  * Nothing a sighted person sees changes: focus is moved without scrolling (but back to the opener
- * after a keyboard's use, which may bring it into view), and a heading or words given focus show no
- * ring ([tabindex="-1"]:focus, index.css). A text field is never given focus this way (that would put
- * the keyboard up).
+ * after a keyboard's use, which may bring it into view: Tab, Enter, Space or the arrows, but not what
+ * is typed into a text field, nor the phone's Back), and shows no ring: a heading or words given focus
+ * ([tabindex="-1"]:focus, index.css), and a control given focus while no keyboard is in use (marked
+ * data-quiet-focus until it loses focus or the keyboard's Tab or an arrow is pressed: Chrome rings
+ * what a script focuses after any key, a soft keyboard's too). A text field is never given focus this
+ * way (that would put the keyboard up).
  */
 
 const LAYER = '.exercise-overlay';
@@ -60,11 +66,14 @@ function firstWords(root: Element): HTMLElement | null {
   return null;
 }
 
-/** Focus without scrolling, and without a ring where it is not a control (index.css). */
-function focusOn(el: HTMLElement, preventScroll = true) {
+/** Focus without scrolling (unless `scroll`), and without a ring where it is not a control or `quiet` (index.css). */
+function focusOn(el: HTMLElement, quiet: boolean, scroll = false) {
   if (!el.matches(`${CONTROL}, [tabindex]`)) el.setAttribute('tabindex', '-1');
-  el.focus({ preventScroll });
+  if (quiet) el.setAttribute(QUIET, '');
+  else el.removeAttribute(QUIET);
+  el.focus({ preventScroll: !scroll });
 }
+const QUIET = 'data-quiet-focus';
 
 /** The layer's title, for it opening or where nothing else is left. */
 const titleOf = (layer: HTMLElement) => first(layer.querySelectorAll('[data-layer-title]')) ?? layer;
@@ -96,14 +105,18 @@ const tabStart = (app: HTMLElement) => {
 
 /**
  * In App, with the app's element and what changes when a layer opens or closes (`layers`): keeps
- * the layers modal and focus with them (see above).
+ * the layers modal and focus with them (see above). Returns what the phone's Back calls first: it is
+ * not a keyboard's, so focus going back with it neither scrolls nor shows a ring.
  */
-export function useModalLayers(appRef: RefObject<HTMLElement>, layers: string) {
+export function useModalLayers(appRef: RefObject<HTMLElement>, layers: string): () => void {
   const st = useRef({
     top: null as HTMLElement | null,
     shown: [] as HTMLElement[],
-    // Who opened each layer (by its data-layer), to go back to as it closes.
+    // Who opened each layer (by its data-layer), to go back to as it closes; and the layer each one
+    // took the place of (Settings for Voice & sounds opened from it), to be drawn again as it closes.
+    // Only for layers shown or still to come back (nothing stale makes an opening look like a return).
     openers: new Map<string, Element>(),
+    replaced: new Map<string, string>(),
     // The last controls used or focused, latest last (the opener of a layer opening now: the latest
     // not in it, as the layer may have given focus to something of its own as it was drawn), and
     // whether a keyboard was used last (focus going back may then scroll it into view).
@@ -135,12 +148,20 @@ export function useModalLayers(appRef: RefObject<HTMLElement>, layers: string) {
     // Focus put away by the person (a tap on no control): nothing to put back if what had it goes.
     const onFocusOut = (e: FocusEvent) => {
       const t = e.target;
+      if (t instanceof Element) t.removeAttribute(QUIET);
       window.setTimeout(() => {
         const a = document.activeElement;
         if (s.focus === t && (!a || a === document.body) && t instanceof Element && usable(t)) s.focus = null;
       }, 0);
     };
-    const onKey = (e: KeyboardEvent) => { if (/^(Tab|Enter| |Arrow|Home|End|Page)/.test(e.key)) s.keyed = true; };
+    // A keyboard's keys, but not what is typed into a text field (Enter, the soft keyboard's cursor
+    // arrows; and every key while a soft keyboard composes, keyCode 229): Tab out of one is.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key !== 'Tab' && e.target instanceof Element && e.target.closest(FIELD)) return;
+      if (/^(Tab|Enter| |Arrow|Home|End|Page)/.test(e.key)) s.keyed = true;
+      if (/^(Tab|Arrow)/.test(e.key)) document.querySelectorAll(`[${QUIET}]`).forEach(q => q.removeAttribute(QUIET));
+    };
     const onPointer = () => { s.keyed = false; };
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
@@ -181,37 +202,48 @@ export function useModalLayers(appRef: RefObject<HTMLElement>, layers: string) {
       const before = s.shown;
       const opened = top && !before.includes(top);
       const gone = before.filter(el => !el.isConnected);
-      const insideGone = (el: Element | null) => !!el && gone.some(g => g.contains(el));
       const a = document.activeElement;
       const where = top ?? app.querySelector<HTMLElement>(':scope > .screen');
       const focused = !!a && a !== document.body && a.isConnected && (top ? top.contains(a) : !a.closest(LAYER));
       // Back to who opened the layer that went (found again where it was drawn anew), if it is there.
       const back = () => {
-        const k = kind(s.top);
-        const opener = s.openers.get(k);
-        s.openers.delete(k);
+        const opener = s.openers.get(kind(s.top));
         if (!(opener instanceof HTMLElement)) return false;
         const to = opener.isConnected ? opener
           : opener.matches('.sos-fab') ? pill
           : opener.id ? document.getElementById(opener.id) : null;
         if (!to || !usable(to) || !(to === pill || where?.contains(to))) return false;
-        focusOn(to, !s.keyed);
+        focusOn(to, !s.keyed, s.keyed);
         return true;
       };
+      const wentTop = !!s.top && gone.includes(s.top);
       if (opened && top) {
         // Opened: its title. But a layer drawn again as the one that took its place goes (Settings
-        // after Voice & sounds, Welcome after SOS) keeps who opened it first, and focus goes back to
-        // who opened the one that went, as at a close.
+        // after Voice & sounds, Welcome after SOS), or drawn anew in its own place, keeps who opened it
+        // first, and focus goes back to who opened the one that went, as at a close.
         const k = kind(top);
         const opener = [...s.trail].reverse().find(t => !top.contains(t)) ?? null;
-        const returning = insideGone(opener) && s.openers.has(k);
-        if (!returning) s.openers.set(k, opener ?? document.body);
-        if (!focused && !(returning && back())) focusOn(titleOf(top));
+        const returning = wentTop && (s.replaced.get(kind(s.top)) === k || kind(s.top) === k);
+        if (!returning) {
+          s.openers.set(k, opener ?? document.body);
+          if (wentTop) s.replaced.set(k, kind(s.top));
+          else s.replaced.delete(k);
+        }
+        if (!focused && !(returning && back())) focusOn(titleOf(top), !s.keyed);
+      } else if (pill && a === pill && kind(s.top) !== 'sos') {
+        // Closed with focus on the SOS pill, there only because SOS closed over the layer: back to who
+        // opened the layer, if it is there; else it stays on the pill.
+        back();
       } else if (!focused && !back()) {
         // Closed, and what opened it is gone: the title of what is now on top, or the tab's first words.
         const fallback = top ? titleOf(top) : tabStart(app);
-        if (fallback) focusOn(fallback);
+        if (fallback) focusOn(fallback, !s.keyed);
       }
+      // Nothing is kept of a layer that has gone, unless it may yet be drawn again: one a layer shown
+      // took the place of (and so on).
+      const keep = new Set(now.map(kind));
+      for (const k of [...keep]) for (let r = s.replaced.get(k); r && !keep.has(r); r = s.replaced.get(r)) keep.add(r);
+      for (const m of [s.openers, s.replaced]) for (const k of [...m.keys()]) if (!keep.has(k)) m.delete(k);
       s.top = top;
     }
     s.shown = now;
@@ -240,11 +272,13 @@ export function useModalLayers(appRef: RefObject<HTMLElement>, layers: string) {
       else if ((a === lost || none) && records.some(r => r.type === 'attributes' && r.target.contains(lost))) rescue = !usable(lost);
       if (!rescue) return;
       const added = records.flatMap(r => [...r.addedNodes]).filter((n): n is Element => n instanceof Element && n.isConnected);
-      focusOn(replacement(layer, s.focusGroup, added));
+      focusOn(replacement(layer, s.focusGroup, added), !s.keyed);
     });
     watch.observe(app, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'style', 'class', 'aria-hidden'] });
     return () => watch.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return useRef(() => { st.current.keyed = false; }).current;
 }
 
 /** A click on what is under the layer on top (inert): taken by nothing (a screen reader's or a

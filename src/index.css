@@ -431,6 +431,10 @@ html, body, #root {
 /* Where focus goes when what had it goes ('Undo' after 'Start again'), and a screen's title or a
    step's words given focus for a screen reader (lib/layers.ts): no ring of its own. */
 .exercise-title:focus, [tabindex="-1"]:focus { outline: none; }
+/* A control given focus by the app while no keyboard is in use (back to an exercise's card after a
+   finger's tap or the phone's Back, lib/layers.ts): no ring, though Chrome would ring it after a soft
+   keyboard's keys. The keyboard's Tab or an arrow takes the mark away. */
+[data-quiet-focus]:focus-visible { outline: none; }
 
 .exercise-title {
   font-size: 28px;

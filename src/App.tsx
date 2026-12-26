@@ -121,7 +121,7 @@ export default function App() {
   // to a layer's title as it opens, back to what opened it as it closes, and to what takes the place
   // of what had it inside it (lib/layers.ts).
   const appRef = useRef<HTMLDivElement>(null);
-  useModalLayers(appRef, layer);
+  const layersBack = useModalLayers(appRef, layer);
   const holdSecondTap = (e: React.PointerEvent | React.MouseEvent) => {
     // What is under the screen on top takes nothing (useModalLayers): a screen reader's or a script's
     // click can reach it where a finger cannot.
@@ -190,6 +190,7 @@ export default function App() {
 
   useEffect(() => {
     const listener = CapApp.addListener('backButton', () => {
+      layersBack(); // (no keyboard's: focus going back with it neither scrolls nor shows a ring)
       const { tab: t, activeExercise: ex, overlay: o, activeMeditation: med } = navRef.current;
       if (o === 'voice') closeVoiceRef.current();
       else if (o === 'sos') closeSOS();
