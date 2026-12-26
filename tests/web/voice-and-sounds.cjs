@@ -317,6 +317,191 @@ const SCRIPT = 'TITLE: Evening Unwind\n' + Array.from({ length: 8 }, (_, i) => `
     check(`Voice & sounds at 200% (360x640, 412x915): Softness, Speaking speed, Silences between lines, Room echo and a sound's Volume, each dragged from end to end with a finger, stay where they are on the screen, the value following the finger (${drags} drags)`, drags === 10 && dragged.length === 0, dragged.join(' | '));
   }
 
+  // ── Round 16 (r16-03): nothing in Voice & sounds moves while a sample is prepared, starts, plays or
+  // ends. Every voice row keeps the place of its Stop at the end of the name's first line (the ✓ of
+  // the chosen voice sits there), beside the row's button, not over it; 'Preparing the sample…' is the
+  // sample button's own label (its room kept by unseen copies of every label it has) and is read from
+  // one screen-reader-only status, there from the start; Automatic's line under the voices keeps the
+  // height of all it can say until a voice is picked. With the phone's sample stretched to 5s (and
+  // 0.8s to prepare), real touches (CDP, radius 16), Android's fonts, at 360x640 100% and 200%,
+  // 320x640 130%, 412x915 200% and 85%, from Settings, the Meditate card and the player:
+  //  - voice k tapped, then voice k+1 where it was 300, 1000 and 2500ms later (on its words, and at its
+  //    right end, where the Stop shows): voice k+1 chosen, and no row moved;
+  //  - Softness, Speaking speed and Room echo let go of, with Ruth and with Automatic (not yet tried on
+  //    the device from Settings, so the sample tries it): every row, slider, chip, switch and button
+  //    stays within 1px from letting go until 1s after the sample ends; the button reads 'Preparing the
+  //    sample…', then 'Stop the sample', then 'Play a sample', and the status says 'Preparing the
+  //    sample…' only until it plays.
+  // And at 360x640 100% and 200% from the Meditate card: a sample that couldn't start says so under
+  // the voices and in the status; letting go of a slider then, failing or not, moves nothing.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const PREPARING = 'Preparing the sample…', FAILED = "That voice couldn't start on this device. Try another one.";
+    const touch = async (cdp, x, y, r = 16) => {
+      const p = { x, y, radiusX: r, radiusY: r, force: 1, id: 1 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      await new Promise(res => setTimeout(res, 50));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    // Where everything is, what the sample button and the status say, and whether a sample is under way.
+    const look = sp => sp.evaluate(() => {
+      const p = document.querySelector('.voice-panel');
+      const top = e => Math.round(e.getBoundingClientRect().top * 10) / 10;
+      const rows = [...p.querySelectorAll('.voice-row')];
+      const btn = [...p.querySelectorAll('.btn-outline')].find(b => /sample/.test(b.textContent));
+      const status = p.querySelectorAll('[role="status"]');
+      return {
+        tops: [...p.querySelectorAll('.voice-row, input.slider, .chip, .btn, .sound-row [role=switch]')].map(top),
+        rows: rows.map(r => { const b = r.getBoundingClientRect(); return { name: r.querySelector('.voice-name').textContent, top: top(r), x: b.left, w: b.width, cy: b.top + b.height / 2, chosen: r.querySelector('.voice-pick').getAttribute('aria-pressed') === 'true' }; }),
+        label: btn ? [...btn.querySelectorAll('span')].filter(s => !s.closest('[aria-hidden="true"]') && !s.querySelector('span')).map(s => s.textContent).join('') : null,
+        status: status.length === 1 ? status[0].textContent : `${status.length} status nodes`,
+        statusHidden: status.length === 1 && status[0].getBoundingClientRect().width <= 1 && status[0].getBoundingClientRect().height <= 1,
+        busy: !!p.querySelector('.voice-listen'),
+        foot: [...p.querySelectorAll('.steady-words-now')].map(e => e.textContent).join(' | '),
+        overlaps: rows.filter(r => { const s = r.querySelector('.voice-listen'); if (!s) return false; const a = r.querySelector('.voice-pick').getBoundingClientRect(), b = s.getBoundingClientRect(); return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1; }).length,
+      };
+    });
+    const SIZES = [[360, 640, 1], [360, 640, 2], [320, 640, 1.3], [412, 915, 2], [412, 915, 0.85]];
+    const jobs = [];
+    for (const [w, h, text] of SIZES) for (const way of ['Settings', 'Meditate', 'the player']) jobs.push({ w, h, text, way });
+    const wrong = [], moved = [], said = [], failing = [];
+    let pairs = 0, releases = 0, openings = 0, failChecks = 0;
+    const one = async ({ w, h, text, way }) => {
+      const size = `${w}x${h} ${Math.round(text * 100)}% from ${way}`;
+      // From Settings, Automatic not yet tried on this device; from the Meditate card and the player, Ruth.
+      const seed = way === 'Settings' ? { ...C.PHONE, sounds: {}, voiceChoice: 'auto', voiceBench: null } : { ...C.PHONE, sounds: {} };
+      const c = await C.openScene(browser, { id: 'v', w, h, text }, { seed: { storage: { 'ac-settings': seed, 'ac-meditations': C.MEDITATIONS.slice(0, 1) } } });
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), sp = c.page;
+      try {
+        await s.load();
+        await sp.evaluate(() => document.fonts.ready);
+        const cdp = await c.context.newCDPSession(sp);
+        if (way === 'Settings') {
+          await s.tap(sp.getByRole('button', { name: 'Settings', exact: true }));
+          await sp.locator('#open-voice').waitFor();
+          await sp.locator('#open-voice').evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await sp.waitForTimeout(200);
+          await s.tap(sp.locator('#open-voice'));
+        } else {
+          await s.tab('Meditate');
+          if (way === 'Meditate') await s.tap(sp.locator('.voice-card'));
+          else {
+            await s.phone(() => { window.__phone.config.lineMs = 1e8; });
+            const play = sp.locator('.saved-med .saved-med-main').first();
+            await play.evaluate(e => e.scrollIntoView({ block: 'center' }));
+            await sp.waitForTimeout(200);
+            await s.tap(play);
+            await sp.locator('.player-voice-btn').waitFor();
+            await sp.waitForTimeout(900);
+            await s.tap(sp.locator('.player-voice-btn'));
+          }
+        }
+        await sp.locator('.voice-panel').waitFor();
+        await sp.waitForTimeout(900);
+        openings++;
+        // The status node: one, unseen, there from the start (the same node at the end).
+        await sp.evaluate(() => { document.querySelector('.voice-panel [role="status"]').dataset.first = '1'; });
+        await s.phone(() => { window.__phone.config.playLineMs = 5000; window.__phone.config.prepareLineMs = 800; });
+        // A sample just asked for: until it has begun, then until it has ended.
+        const settle = async () => {
+          for (let i = 0; i < 20 && !(await look(sp)).busy; i++) await sp.waitForTimeout(50);
+          for (let i = 0; i < 150 && (await look(sp)).busy; i++) await sp.waitForTimeout(100);
+          await sp.waitForTimeout(300);
+        };
+        // Let go of a slider; every 100ms until 1s after the sample has ended.
+        const release = async (id, voice, fails = false) => {
+          const input = sp.locator(`#${id}`);
+          await input.evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await sp.waitForTimeout(250);
+          const box = await input.boundingBox();
+          const y = box.y + box.height / 2, x0 = box.x + box.width * 0.3;
+          const before = await look(sp);
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y, radiusX: 8, radiusY: 8, force: 1, id: 1 }] });
+          for (let i = 1; i <= 6; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + i * 6, y, radiusX: 8, radiusY: 8, force: 1, id: 1 }] }); await sp.waitForTimeout(30); }
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          const t0 = Date.now(), seen = [before.label];
+          let worst = 0, began = false, endedAt = null, statusWhilePlaying = '', last = before;
+          while (Date.now() - t0 < 15000) {
+            await sp.waitForTimeout(100);
+            const n = last = await look(sp);
+            worst = Math.max(worst, ...n.tops.map((t, i) => Math.abs(t - before.tops[i])));
+            if (seen[seen.length - 1] !== n.label) seen.push(n.label);
+            if (n.label === 'Stop the sample' && n.status) statusWhilePlaying = n.status;
+            if (n.busy) began = true;
+            if (began && !n.busy && endedAt === null) endedAt = Date.now();
+            if (endedAt !== null && Date.now() - endedAt > 1000) break;
+            if (n.label === 'Preparing the sample…' && n.status !== PREPARING) said.push(`${size}, ${voice}, #${id}: while preparing the status says '${n.status}'`);
+          }
+          releases++;
+          const at = `${size}, ${voice}, #${id} let go of`;
+          if (worst > 1) moved.push(`${at}: something moved ${worst.toFixed(1)}px`);
+          if (endedAt === null) wrong.push(`${at}: the sample did not play and end (labels ${seen.join(' / ')})`);
+          const labels = fails ? 'Play a sample / Preparing the sample… / Play a sample' : 'Play a sample / Preparing the sample… / Stop the sample / Play a sample';
+          if (seen.join(' / ') !== labels) said.push(`${at}: the sample button read ${seen.join(' / ')}`);
+          if (statusWhilePlaying) said.push(`${at}: while it plays the status still says '${statusWhilePlaying}'`);
+          if (fails && (last.status !== FAILED || !last.foot.includes(FAILED))) failing.push(`${at}: after it failed again, the status '${last.status}', under the voices '${last.foot}'`);
+        };
+        for (const id of ['voice-softness', 'voice-speed', 'voice-space']) await release(id, way === 'Settings' ? 'Automatic' : 'Ruth');
+        // The other voice picked (Ruth, or Automatic), then the same again.
+        const other = way === 'Settings' ? 'Ruth' : 'Automatic';
+        await sp.locator('.voice-panel .voice-row').filter({ has: sp.locator('.voice-name', { hasText: new RegExp(`^${other}$`) }) }).locator('.voice-pick').evaluate(e => { e.scrollIntoView({ block: 'center' }); e.click(); });
+        await settle();
+        for (const id of ['voice-softness', 'voice-speed', 'voice-space']) await release(id, other);
+        // Voice k tapped, then voice k+1 where it was.
+        for (const [k, gap, fx] of [[0, 300, 0.4], [2, 1000, 0.4], [4, 2500, 0.4], [6, 1000, 0.93]]) {
+          await sp.locator('.voice-panel .voice-row').nth(k + 1).evaluate(e => e.scrollIntoView({ block: 'center' }));
+          await sp.waitForTimeout(250);
+          const b = await look(sp);
+          await touch(cdp, b.rows[k].x + b.rows[k].w * fx, b.rows[k].cy);
+          await sp.waitForTimeout(gap);
+          const m = await look(sp);
+          await touch(cdp, b.rows[k + 1].x + b.rows[k + 1].w * fx, b.rows[k + 1].cy);
+          await sp.waitForTimeout(250);
+          const a = await look(sp);
+          pairs++;
+          const at = `${size}: ${b.rows[k].name} tapped, then ${b.rows[k + 1].name} where it was ${gap}ms later (${Math.round(fx * 100)}% across)`;
+          const chosen = a.rows.filter(r => r.chosen).map(r => r.name);
+          if (chosen.join() !== b.rows[k + 1].name || !m.busy) wrong.push(`${at}: chosen ${JSON.stringify(chosen)}${m.busy ? '' : ' (no sample under way after the first tap)'}`);
+          const shift = Math.max(...b.rows.map((r, i) => Math.max(Math.abs(m.rows[i].top - r.top), Math.abs(a.rows[i].top - r.top))));
+          if (shift > 1) moved.push(`${at}: a row moved ${shift.toFixed(1)}px`);
+          if (m.overlaps || a.overlaps) wrong.push(`${at}: the Stop is over its row's button`);
+        }
+        await settle();
+        // A sample that couldn't start (from the Meditate card at 360x640).
+        if (way === 'Meditate' && w === 360) {
+          await s.phone(() => { window.__phone.config.prepareLineFails = true; });
+          await sp.locator('.voice-panel .voice-row').filter({ has: sp.locator('.voice-name', { hasText: /^Clara$/ }) }).locator('.voice-pick').evaluate(e => { e.scrollIntoView({ block: 'center' }); e.click(); });
+          await settle();
+          const f = await look(sp);
+          if (!f.foot.includes(FAILED) || f.status !== FAILED) failing.push(`${size}: after a failed sample, under the voices '${f.foot}', status '${f.status}'`);
+          for (const fails of [true, false]) {
+            await s.phone(x => { window.__phone.config.prepareLineFails = x; }, fails);
+            await release('voice-softness', `Clara ${fails ? 'failing again' : 'working again'}`, fails);
+          }
+          failChecks++;
+        }
+        const end = await look(sp);
+        if (!end.statusHidden || !(await sp.evaluate(() => document.querySelector('.voice-panel [role="status"]').dataset.first === '1'))) wrong.push(`${size}: the status is not one unseen node kept from the start (${end.status})`);
+        if (c.errors.length) wrong.push(`${size}: page errors ${c.errors.join('; ')}`);
+      } catch (e) {
+        wrong.push(`${size}: ${e.message.split('\n')[0]}`);
+      }
+      await c.context.close();
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 5 }, async () => { while (next < jobs.length) await one(jobs[next++]); }));
+    check(`Voice & sounds: a voice tapped, then the next voice where it was 300, 1000 or 2500ms later, on its words or at its right end where the Stop shows (a 5s sample; real touches, radius 16; from Settings, the Meditate card and the player; 360x640 100% and 200%, 320x640 130%, 412x915 200% and 85%, Android's fonts): the next voice is chosen, and the Stop is beside the row's button, never over it (${pairs} pairs)`,
+      openings === jobs.length && pairs === 4 * jobs.length && wrong.length === 0, wrong.slice(0, 6).join(' | '));
+    check(`Voice & sounds: nothing moves (every voice row, slider, chip, switch and button within 1px) while a voice's sample is prepared, starts, plays or ends: voices tapped in turn, and Softness, Speaking speed and Room echo let go of with Ruth and with Automatic (not yet tried on the device, from Settings), from letting go until 1s after the 5s sample ends (${releases} releases, ${pairs} pairs)`,
+      releases >= 6 * jobs.length && moved.length === 0, moved.slice(0, 6).join(' | '));
+    check(`Voice & sounds: while a sample is prepared the sample button reads 'Preparing the sample…' (then 'Stop the sample', then 'Play a sample'), and one unseen status node, there from the start, says 'Preparing the sample…' until it plays (${releases} releases)`,
+      releases >= 6 * jobs.length && said.length === 0, said.slice(0, 6).join(' | '));
+    check(`Voice & sounds (360x640 100% and 200%): a sample that couldn't start says so under the voices and in the status, and a slider let go of after it (failing again, or working) moves nothing`,
+      failChecks === 2 && failing.length === 0, failing.join(' | '));
+  }
+
   check('no page errors', errors.length === 0, errors.join('; '));
   console.log(results.join('\n'));
   await browser.close();

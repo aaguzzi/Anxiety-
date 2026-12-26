@@ -759,6 +759,131 @@ const lineAndPause = (page, wasAt) => page.evaluate(wasAt => {
       wrong.length === 0 && nudged === jobs.length && changes >= 5 * jobs.length && taps === jobs.length, `${runs} runs, ${nudged} nudged, ${changes} line changes, ${taps} taps; ${wrong.slice(0, 4).join(' | ')}`);
   }
 
+  // ── Scrolled to just short of the end (round 16, r16-04: a drag that stopped 5-20px before the end
+  //    of line 0 left the words' area growing into the room added above the sounds, so at the first
+  //    later line short enough for everything to fit, the sounds still rose by the shortfall, and a
+  //    low tap on Ocean turned on 'Singing bowls'). The room above the sounds now takes the words'
+  //    area's spare growth too, all at once.
+  //    a. At 412x915 and 412x890 200% and 393x851 185%, a finger drag during line 0 to 5, 12 and 20px
+  //       short of the end: 'Body Scan' through 8 line changes, and 'Leaves on a Stream': every sound
+  //       within 1px of where it was after the drag.
+  //    b. At 412x915 200%, 'Body Scan' at the phone's own pace, finger drags of 135, 140 and 150px
+  //       during line 0: 250ms after the 4th line (index 3) begins, a tap 80% of the way down Ocean turns
+  //       Ocean on.
+  {
+    const C = require('../layout/capture.cjs');
+    const AF = require('./android-fonts.cjs');
+    const wrong = [];
+    let runs = 0, held = 0, taps = 0;
+    const look = page => page.evaluate(() => {
+      const body = document.querySelector('.player-body');
+      if (!body) return null;
+      const v = body.getBoundingClientRect();
+      const caption = body.querySelector('.player-caption'), text = caption.firstElementChild, sounds = body.querySelector('.player-sounds');
+      const bottom = body.scrollTop + body.clientHeight;
+      return {
+        scrollTop: body.scrollTop, max: body.scrollHeight - body.clientHeight, line: window.__phone.session ? window.__phone.session.index : -1, top: v.top, bottom: v.bottom,
+        atSounds: !!text && text.offsetTop + text.offsetHeight <= bottom && sounds.offsetTop < bottom - 24,
+        chips: [...body.querySelectorAll('.player-sounds .chip')].map(c => { const r = c.getBoundingClientRect(); return { name: c.textContent, top: r.top, x: (r.left + r.right) / 2, y80: r.top + r.height * 0.8, on: c.getAttribute('aria-pressed') === 'true' }; }),
+      };
+    });
+    const start = async (w, h, k, med, lineMs, gapScale) => {
+      const c = await C.openScene(browser, { id: 'p', w, h, text: k }, {});
+      await c.page.addInitScript(AF.init, AF.css);
+      const s = C.sceneApi(c), page = c.page;
+      const cdp = await c.context.newCDPSession(page);
+      await s.load();
+      await page.evaluate(() => document.fonts.ready);
+      await s.tab('Meditate');
+      await s.phone(([a, g]) => { window.__phone.config.lineMs = a; window.__phone.config.gapScale = g; }, [lineMs, gapScale]);
+      await page.locator('.saved-med-main', { hasText: med }).first().evaluate(b => { b.scrollIntoView({ block: 'center' }); b.click(); });
+      await s.until(() => window.__phone.session && window.__phone.session.status === 'playing');
+      await page.waitForTimeout(400);
+      // A finger drag up over the words by dy (down where dy < 0), with no fling.
+      const drag = async (x, y0, dy) => {
+        const t = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, radiusX: 12, radiusY: 12 }] });
+        await t('touchStart', y0);
+        for (let i = 1; i <= 10; i++) { await t('touchMove', y0 - dy * i / 10); await page.waitForTimeout(16); }
+        await page.waitForTimeout(80);
+        await t('touchEnd');
+        await page.waitForTimeout(150);
+      };
+      const tap = async (x, y) => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: 12, radiusY: 12 }] });
+        await page.waitForTimeout(80);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      return { c, s, page, drag, tap };
+    };
+    const jobs = [];
+    for (const [w, h, k] of [[412, 915, 2], [412, 890, 2], [393, 851, 1.85]])
+      for (const med of ['Body Scan', 'Leaves on a Stream']) for (const d of [5, 12, 20]) jobs.push({ kind: 'short', w, h, k, med, d });
+    for (const dy of [135, 140, 150]) jobs.push({ kind: 'tap', w: 412, h: 915, k: 2, med: 'Body Scan', dy });
+    const one = async job => {
+      const { w, h, k, med } = job;
+      const where = `${w}x${h} ${Math.round(k * 100)}%, '${med}', ${job.kind === 'short' ? `${job.d}px short of the end` : `a ${job.dy}px drag`}`;
+      let c;
+      try {
+        const natural = job.kind === 'tap';
+        const r = await start(w, h, k, med, natural ? 3500 : 1500, natural ? 1 : 0.3);
+        c = r.c;
+        const { page, drag, tap } = r;
+        runs++;
+        let first = await look(page);
+        const x = w / 2 - 40, y0 = first.top + (first.bottom - first.top) * 0.75;
+        if (job.kind === 'short') {
+          // (Past the touch slop, the words follow the finger.)
+          await drag(x, y0, first.max - job.d + 15);
+          for (let i = 0; i < 3; i++) {
+            const n = await look(page);
+            const off = (n.max - n.scrollTop) - job.d;
+            if (Math.abs(off) <= 1) break;
+            await drag(x, y0 - 100, off + Math.sign(off) * 15);
+          }
+        } else await drag(x, first.top + (first.bottom - first.top) * 0.6, job.dy);
+        first = await look(page);
+        if (first.line !== 0) throw new Error(`the first line had already gone by the end of the drag (line ${first.line})`);
+        if (!first.atSounds) throw new Error(`not down at the sounds after the drag (scrolled ${Math.round(first.scrollTop)} of ${Math.round(first.max)}: what this checks)`);
+        if (job.kind === 'short' && Math.abs(first.max - first.scrollTop - job.d) > 1.5) throw new Error(`the drag stopped ${Math.round(first.max - first.scrollTop)}px short, not ${job.d}`);
+        const ocean = first.chips.find(ch => ch.name === 'Ocean');
+        let line = 0, seen = 0, worst = null;
+        const until = job.kind === 'short' ? 8 : 3;
+        const end = Date.now() + 90000;
+        while (seen < until && Date.now() < end) {
+          await page.waitForTimeout(80);
+          const now = await look(page);
+          if (!now) throw new Error('the player went');
+          for (const [j, ch] of now.chips.entries()) {
+            const dd = ch.top - first.chips[j].top;
+            if (Math.abs(dd) > 1 && !worst) worst = `line ${now.line + 1}: '${ch.name}' moved ${Math.round(dd * 10) / 10}px`;
+          }
+          if (now.line !== line) { seen++; line = now.line; }
+        }
+        if (seen < until) wrong.push(`${where}: only ${seen} line changes seen`);
+        if (worst) wrong.push(`${where}, ${worst}`);
+        else if (job.kind === 'short') held++;
+        if (job.kind === 'tap') {
+          // (The 4th line has begun: 250ms on, a tap low on Ocean, where it was.)
+          await page.waitForTimeout(250);
+          await tap(ocean.x, ocean.y80);
+          await page.waitForTimeout(300);
+          const after = await look(page);
+          const on = after.chips.filter(ch => ch.on).map(ch => ch.name), was = first.chips.filter(ch => ch.on).map(ch => ch.name);
+          taps++;
+          if (!on.includes('Ocean') || on.length !== was.length + 1) wrong.push(`${where}: a tap 80% of the way down Ocean, 250ms after the 4th line began, left on ${JSON.stringify(on)} (before: ${JSON.stringify(was)})`);
+          if (job.dy === 135) await page.screenshot({ path: `${OUT}/p16-sounds-short-412-200.png` });
+        }
+      } catch (e) {
+        wrong.push(`${where}: ${String(e.message).split('\n')[0]}`);
+      }
+      if (c) { for (const e of c.errors) errors.push(e); await c.context.close(); }
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 5 }, async () => { while (next < jobs.length) await one(jobs[next++]); }));
+    check("scrolled down to the background sounds by a finger drag that stops 5, 12 or 20px short of the end during the first line ('Body Scan' through 8 line changes, and 'Leaves on a Stream', at 412x915 and 412x890 200% and 393x851 185%): every sound stays within 1px of where it was; and at 412x915 200% after drags of 135, 140 and 150px, at the phone's own pace, a tap 80% of the way down Ocean 250ms after the 4th line begins turns Ocean on",
+      wrong.length === 0 && runs === jobs.length && held === 18 && taps === 3, `${runs} runs, ${held} held, ${taps} taps; ${wrong.slice(0, 5).join(' | ')}`);
+  }
+
   // ── The finish and voice-error screens at 200% on 360x640: Finish (or 'Choose another voice') is
   //    below the first screen, and the screen says it goes on (a fade with a down arrow at its bottom).
   //    Scrolled until they are whole, Finish and Play again are held at the bottom, taking their own

@@ -1114,13 +1114,21 @@ scene('voice', { seed: { storage: { 'ac-settings': { ...PHONE, sounds: { rain: {
   await s.page.locator('.voice-panel').waitFor();
   await s.page.locator('.voice-panel .voice-pick').first().waitFor();
   await s.shot('voice');
-  await s.hold('NeuralVoice.play');
-  await s.tap(s.page.locator('.voice-panel .voice-pick').filter({ has: s.page.locator('.voice-name', { hasText: /^(✓ )?Clara$/ }) }), 'Clara');
+  // A sample being prepared (its Stop in Clara's row, 'Preparing the sample…' on the sample button),
+  // then playing; then Automatic, with what it uses under the voices.
+  await s.hold('NeuralVoice.prepare');
+  await s.tap(s.page.locator('.voice-panel .voice-pick').filter({ has: s.page.locator('.voice-name', { hasText: /^Clara$/ }) }), 'Clara');
   await s.page.getByRole('button', { name: 'Stop the Clara sample' }).waitFor();
-  await s.page.locator('.voice-panel [role=status]').waitFor();
+  await s.page.locator('.voice-panel .btn-outline', { hasText: 'Preparing the sample…' }).waitFor();
   await s.shot('voice-sample', { focus: '.voice-panel .voice-row.selected' });
-  await s.shot('voice-sample-note', { focus: '.voice-panel [role=status]' });
+  await s.shot('voice-sample-preparing', { focus: '.voice-panel .btn-outline' });
+  await s.hold('NeuralVoice.play');
+  await s.release('NeuralVoice.prepare');
+  await s.page.locator('.voice-panel .btn-outline', { hasText: 'Stop the sample' }).waitFor();
   await s.shot('voice-sample-stop', { focus: '.voice-panel .btn-outline' });
+  await s.tap(s.page.locator('.voice-panel .voice-pick').filter({ has: s.page.locator('.voice-name', { hasText: /^Automatic$/ }) }), 'Automatic');
+  await s.page.getByRole('button', { name: 'Stop the Automatic sample' }).waitFor();
+  await s.shot('voice-sample-auto', { focus: '.voice-panel .steady-words' });
 });
 scene('voice-from-player', {}, async s => {
   await s.load();

@@ -3176,6 +3176,24 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 .mt-2 { margin-top: 8px; }
 .text-center { text-align: center; }
 
+/* Read by a screen reader, never seen, taking no room. At the top left of what it is placed in (a
+   layer, where the scroll area in it is not), not where it would be in the words: there, a long way
+   down a scroll area that does not hold it, it would make the app itself scrollable. */
+.sr-only {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .chip-row {
   display: flex;
   flex-wrap: wrap;
@@ -3572,9 +3590,9 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
 }
 
 .voice-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
   border: 1.5px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -3585,13 +3603,18 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   background: var(--surface-2);
 }
 
+/* The whole row picks the voice. Its right end (44px, .voice-end) is where the Stop is shown while
+   the voice's sample plays, beside the name's first line: the name keeps clear of it in every row,
+   the detail runs on under it (to the row's 12px padding), so the words wrap the same whether the
+   sample plays or not, and the Stop is beside this button, not over it. */
 .voice-pick {
   flex: 1;
   min-width: 0;
+  margin-right: 44px;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 10px 12px;
+  padding: 10px 0 10px 12px;
   background: none;
   border: none;
   text-align: left;
@@ -3600,25 +3623,59 @@ button.sense-check.done::before { background: var(--cat-grounding); border-color
   -webkit-tap-highlight-color: transparent;
 }
 
-.voice-name { font-size: 15px; font-weight: 700; color: var(--text-1); }
-.voice-detail { font-size: 12px; color: var(--text-2); line-height: 1.4; }
+.voice-name { font-size: 15px; font-weight: 700; line-height: 1.2; color: var(--text-1); }
+.voice-detail { margin-right: -32px; font-size: 12px; color: var(--text-2); line-height: 1.4; }
 
-.voice-listen {
-  flex-shrink: 0;
-  min-height: 44px;
-  margin-right: 8px;
-  padding: 7px 12px;
-  border-radius: var(--radius-full);
-  border: none;
-  background: var(--text-1);
-  color: white;
-  font-size: 13px;
+/* Still the pick's (a tap on it picks the voice), over the row's right end. */
+.voice-end {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  padding-top: 10px;
+  display: flex;
+  justify-content: center;
+}
+/* One line of the name tall (its size and line height), the ✓ in its middle. */
+.voice-mark {
+  height: 1.2em;
+  display: flex;
+  align-items: center;
+  font-size: 15px;
   font-weight: 700;
-  font-family: var(--font-sans);
-  cursor: pointer;
+  line-height: 1;
+  color: var(--text-1);
 }
 
-.voice-listen:disabled { opacity: 0.5; }
+/* In the row's right end: 44px to touch, centred on the name's first line (the row's 10px padding
+   and half a line of the name, in the name's size), where the ✓ is. */
+.voice-listen {
+  position: absolute;
+  right: 0;
+  top: calc(10px + 0.6em - 22px);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  font-size: 15px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.voice-listen-dot {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--text-1);
+  color: white;
+}
 
 .voice-group { margin-top: 16px; }
 .voice-group-title {

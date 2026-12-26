@@ -8,6 +8,17 @@ import { DEFAULT_SOUND_VOLUME, playSounds, SOUND_LAYERS, soundsSupported } from 
 
 const SAMPLE = 'Take a slow breath in, and let it go. There is nothing you need to fix right now.';
 
+const PREPARING = 'Preparing the sample…';
+const FAILED = "That voice couldn't start on this device. Try another one.";
+// Every label the sample button has: laid unseen in the same place as the one shown, they keep it as
+// tall as the tallest, so nothing below it moves as a sample is prepared, starts or ends.
+const SAMPLE_LABELS = ['Play a sample', PREPARING, 'Stop the sample'];
+const AUTO_UNTESTED = 'Automatic finds the best voice for this device the first time it speaks.';
+const AUTO_LOW_MEMORY = "This device doesn't have enough memory for the natural voices, so Automatic uses the phone voice.";
+const autoUses = (v: VoiceOption) => `On this device Automatic uses ${v.label}.`;
+// What Automatic can say it uses once it has tried this device (it tries the first time it speaks).
+const AUTO_TRIED = [AUTO_LOW_MEMORY, ...['ruth', 'jenny', 'system'].map(id => autoUses(voiceOption(id)))];
+
 interface Props {
   settings: Settings;
   onChange: (update: (prev: Settings) => Settings) => void;
@@ -88,8 +99,17 @@ function amount(v: number): string {
 /** Voice, pace and background sounds in one place, reachable from the Meditate tab and the player. */
 export default function VoicePanel({ settings, onChange, duringMeditation, keepQueued, onClose }: Props) {
   const [installed, setInstalled] = useState<InstalledModels | null>(null);
+  // The voice whose sample is under way (from the tap until it has been said), and whether it is still
+  // being prepared (a natural voice at its best takes a few seconds before it speaks).
   const [listening, setListening] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  // The last sample couldn't start: said under the voices until the next sample. Its line keeps its
+  // room until another voice is picked, so a sample after it moves nothing below.
+  const [failed, setFailed] = useState(false);
+  const [failRoom, setFailRoom] = useState(false);
+  // Whether Automatic had tried this device when this screen opened or a voice was last picked: if
+  // not, the sample may try it, and the line saying what it uses may then say any of AUTO_TRIED.
+  const [tried, setTried] = useState(() => benchVerdict(settings.voiceBench) !== 'untested');
   const engineRef = useRef<VoiceEngine | null>(null);
   const requestRef = useRef(0);
   const settingsRef = useRef(settings);
@@ -114,7 +134,9 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
 
   const chosen = voiceOption(settings.voiceChoice);
   // A voice this build doesn't include behaves as Automatic, so show it that way.
-  const selected = installed && chosen.model && !installed[chosen.model] ? 'auto' : chosen.id;
+  const shownAs = (v: VoiceOption) => (installed && v.model && !installed[v.model] ? 'auto' : v.id);
+  const selected = shownAs(chosen);
+  const listeningRow = listening === null ? null : shownAs(voiceOption(listening));
   const available = VOICES.filter(v => !v.model || installed?.[v.model]);
   const hasNatural = available.some(v => v.model);
   const pace = PACES.find(p => p.speed === settings.speechSpeed && p.pauseScale === settings.pauseScale);
@@ -122,28 +144,42 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
   async function stopSample() {
     requestRef.current++;
     setListening(null);
+    setPreparing(false);
     await silence();
   }
 
   // Everything here is chosen by ear: picking a voice or letting go of a slider plays the sample.
+  // What it is doing shows where it takes no room of its own (the playing voice's Stop, in the place
+  // every row keeps for it, and the sample button's label), so nothing on the screen moves while it is
+  // prepared, starts, plays or ends.
   async function playSample(using: Settings) {
     await silence();
     const request = ++requestRef.current;
     setListening(using.voiceChoice);
-    setNote(null);
+    setPreparing(false);
+    setFailed(false);
     try {
       const engine = await chooseEngine(using, bench => onChange(prev => ({ ...prev, voiceBench: bench })));
       if (request !== requestRef.current) return;
       engineRef.current = engine;
-      if (using.voiceChoice === 'auto') setNote(`Automatic is using ${engine.voice.label} on this device.`);
-      else if (engine.slowToPrepare) setNote('Preparing the sample…');
+      if (engine.slowToPrepare) {
+        // 'Preparing the sample…' until it is ready to be said, then not while it is.
+        setPreparing(true);
+        engine.preload([{ key: 'sample', text: SAMPLE }]);
+        await engine.whenReady(['sample']);
+        if (request !== requestRef.current) return;
+        setPreparing(false);
+      }
       await engine.speak('sample', SAMPLE);
-      if (request === requestRef.current) setNote(null);
     } catch {
-      if (request === requestRef.current) setNote("That voice couldn't start on this device. Try another one.");
+      if (request === requestRef.current) {
+        setFailed(true);
+        setFailRoom(true);
+      }
     } finally {
       if (request === requestRef.current) {
         setListening(null);
+        setPreparing(false);
         // Hand the speaker back, so music that went quiet for the sample comes up again.
         engineRef.current?.halt();
       }
@@ -151,6 +187,8 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
   }
 
   function choose(voiceId: string) {
+    setFailRoom(false);
+    setTried(benchVerdict(settingsRef.current.voiceBench) !== 'untested');
     onChange(prev => ({ ...prev, voiceChoice: voiceId }));
     playSample({ ...settingsRef.current, voiceChoice: voiceId });
   }
@@ -159,26 +197,47 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
   const replay = () => playSample(settingsRef.current);
 
   function voiceRow(v: VoiceOption) {
-    const playing = listening === v.id;
+    const isSelected = selected === v.id;
+    const playing = listeningRow === v.id;
     return (
-      <div key={v.id} className={`voice-row ${selected === v.id ? 'selected' : ''}`}>
-        <button className="voice-pick" aria-pressed={selected === v.id} onClick={() => choose(v.id)}>
-          <span className="voice-name">{selected === v.id ? '✓ ' : ''}{v.label}</span>
+      // (Its Stop going, focus goes to the voice: lib/layers.ts.)
+      <div key={v.id} className={`voice-row ${isSelected ? 'selected' : ''}`} data-focus-group>
+        <button className="voice-pick" aria-pressed={isSelected} onClick={() => choose(v.id)}>
+          <span className="voice-name">{v.label}</span>
           <span className="voice-detail">{v.detail}</span>
+          {/* The row's right end, beside the name's first line: the chosen voice's ✓, or the place
+              of the Stop shown while this voice's sample plays. The same in every row, whether its
+              sample plays or not, so the words wrap the same either way and no row moves (a tap
+              meant for the next voice never picks this one again); a tap there picks the voice. */}
+          <span className="voice-end" aria-hidden="true">
+            <span className="voice-mark">{isSelected && !playing ? '✓' : ''}</span>
+          </span>
         </button>
         {playing && (
-          <button className="voice-listen" onClick={stopSample} aria-label={`Stop the ${v.label} sample`}>Stop</button>
+          <button className="voice-listen" onClick={stopSample} aria-label={`Stop the ${v.label} sample`}>
+            <span className="voice-listen-dot">
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="1.5" fill="currentColor" /></svg>
+            </span>
+          </button>
         )}
       </div>
     );
   }
 
   const bench = settings.voiceBench;
-  const autoText = !installed || !hasNatural || benchVerdict(bench) === 'untested'
+  // Under the voices while Automatic is chosen (where there are natural voices to choose from): what
+  // it uses on this device. As tall as the tallest it can say until another voice is picked (all it
+  // can say once it has tried the device, if a sample may try it; that a sample couldn't start, once
+  // one hasn't), so a sample's start or end changes its words, never its height.
+  const autoShown = selected === 'auto' && !!installed && hasNatural;
+  const autoText = !autoShown
     ? ''
-    : benchVerdict(bench) === 'low-memory'
-      ? "This device doesn't have enough memory for the natural voices, so Automatic uses the phone voice."
-      : `On this device Automatic uses ${automaticVoice(bench, installed).label}.`;
+    : benchVerdict(bench) === 'untested'
+      ? AUTO_UNTESTED
+      : benchVerdict(bench) === 'low-memory'
+        ? AUTO_LOW_MEMORY
+        : autoUses(automaticVoice(bench, installed!));
+  const footRoom = [...(autoShown ? (tried ? [autoText] : [AUTO_UNTESTED, ...AUTO_TRIED]) : []), ...(failRoom ? [FAILED] : [])];
 
   function setLayer(id: string, patch: { on?: boolean; volume?: number }) {
     onChange(prev => {
@@ -221,8 +280,14 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
                   </div>
                 );
               })}
-              {note && <p className="settings-row-sub mt-2" role="status">{note}</p>}
-              {selected === 'auto' && !note && autoText && <p className="settings-row-sub mt-2">{autoText}</p>}
+              {footRoom.length > 0 && (
+                <p className="settings-row-sub mt-2 steady-words">
+                  {footRoom.map(t => <span key={t} className="steady-words-room" aria-hidden="true">{t}</span>)}
+                  <span className="steady-words-now">{failed ? FAILED : autoText}</span>
+                </p>
+              )}
+              {/* What the sample is doing, for a screen reader: there from the start, so it is read. */}
+              <p className="sr-only" role="status">{preparing ? PREPARING : failed ? FAILED : ''}</p>
               {installed && !hasNatural && (
                 <p className="settings-row-sub mt-2">Natural voices are available in the Android app.</p>
               )}
@@ -322,7 +387,11 @@ export default function VoicePanel({ settings, onChange, duringMeditation, keepQ
               )}
 
               <button className="btn btn-outline w-full mt-4" onClick={listening ? stopSample : replay}>
-                {listening ? 'Stop the sample' : 'Play a sample'}
+                <span className="steady-label">
+                  {SAMPLE_LABELS.map(t => (t === (preparing ? PREPARING : listening ? 'Stop the sample' : 'Play a sample')
+                    ? <span key={t}>{t}</span>
+                    : <span key={t} className="steady-words-room" aria-hidden="true">{t}</span>))}
+                </span>
               </button>
             </div>
           </div>

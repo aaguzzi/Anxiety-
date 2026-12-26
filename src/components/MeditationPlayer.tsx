@@ -567,7 +567,17 @@ export default function MeditationPlayer({
       // much as is short, keeps the sounds where they were.)
       const at = soundsAtRef.current;
       let to = top + soundsTop(body, sounds) - at;
-      // (The words' spare room, where everything fits, takes the first of it: so again until done.)
+      if (to < -0.5) {
+        // Where everything fits, the words' area grows to take the spare room (its flex growth, above
+        // its own lines or its least height), and gives that up first as room is added above the
+        // sounds: so that much again, all at once. (The 'picking up' note is outside the words' area.)
+        const least = parseFloat(getComputedStyle(caption).minHeight) || 0;
+        const grown = Math.max(0, caption.getBoundingClientRect().height - Math.max(least, text.getBoundingClientRect().height));
+        liftRef.current += Math.ceil(-to + grown);
+        sounds.style.setProperty('--lift', `${liftRef.current}px`);
+        to = top + soundsTop(body, sounds) - at;
+      }
+      // (What is left after rounding: again until done.)
       for (let i = 0; i < 3 && to < -0.5; i++) {
         liftRef.current += Math.ceil(-to);
         sounds.style.setProperty('--lift', `${liftRef.current}px`);
